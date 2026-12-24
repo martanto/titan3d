@@ -359,6 +359,10 @@ Titan3D knows only one client: Signals. By default both run on the same server; 
 
 An administrator creates the token once, with `titan3d token create --name signals`. It is valid for 90 days. Send it with every request, as `Authorization: Bearer <token>`.
 
+**For development on one computer, no token is needed.** With `APP_ENV=local`, Titan3D accepts every request, unless `TITAN3D_API_AUTH=token` is set.
+So make the token optional in Signals: when none is set, send no `Authorization` header and skip the renewal, because `/token` and `/token/refresh`
+always answer `401` without a valid token. A real server uses `APP_ENV=production` and a token, also when Signals and Titan3D share it.
+
 - **Store it as a secret,** encrypted, never in the browser, in logs or in the repository. It must be replaceable while Signals runs, so an environment variable alone is not enough.
 - **Renew it automatically.** Once a day read `expires_at` from `GET /api/v1/token`. When less than 30 days are left, call `POST /api/v1/token/refresh`, save the new token, then use it.
 - **Renewal is safe to repeat.** The old token works until the new one is first used, and 24 hours longer. If the answer is lost, ask again with the old token. Let only one process renew at a time.
@@ -454,6 +458,7 @@ Signals depends on this API, so test it automatically:
 - [ ] The Signals backend checks who owns a run, and the browser never receives the token or the address of Titan3D.
 - [ ] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
 - [ ] The grid limit comes from `/capabilities`, and a larger grid shows a message before submitting.
+- [ ] Without a token, Signals works with a local Titan3D and shows no token warning.
 - [ ] The token renews itself, also after a lost answer, and an administrator is warned 14 days before it ends.
 - [ ] While Titan3D is stopped, runs keep their last status and are not shown as failed. They continue to update when it is back.
 - [ ] A running, a failed and a cancelled run show the map of their newest state, with a steady colour scale.
