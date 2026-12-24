@@ -3,8 +3,8 @@
 For whoever builds `/dashboard/titan3d/setup` in Signals (worktree `D:/Projects/signals/.worktrees/design-mockups`,
 branch `ft/titan3d-redesign`). Written 23 December 2026, updated 24 December 2026.
 
-Titan3D 1.0.1 (`main`) accepts everything below, in the API and in YAML. This version was checked against that code and
-the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
+**This needs Titan3D 1.1.0**, which is finished on branch `ft/signals-integration` but not released yet. It accepts everything below, in
+the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
 
 **Corrected in this update**
 
@@ -12,8 +12,9 @@ the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
+- New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
 
-This document covers the Setup page. For the requests the Signals backend sends, with every field, default and
+This document covers the Setup page and the connection to Titan3D. For the requests the Signals backend sends, with every field, default and
 response, use the **[API Reference](../wiki/API-Reference.md)**.
 
 ## 1. The decision
@@ -327,9 +328,13 @@ Read `GET /api/v1/capabilities` when Setup opens and when the window gets focus.
   "engines": [
     {"key": "titan2d-method", "name": "Titan3D", "available": true, "reason": null},
     {"key": "titan2d", "name": "Original Titan2D 4.2.0", "available": false, "reason": "Docker is not running; …"}
-  ]
+  ],
+  "limits": {"max_cells": 5000000, "max_run_hours": 6.0}
 }
 ```
+
+`limits` belongs to the server and an administrator can change it, so do not copy the numbers into Signals. Use `max_cells` for the warning about
+the grid size, in place of the fixed limit in the prototype.
 
 When `titan2d` is not available:
 
@@ -344,19 +349,74 @@ message and offer **Edit as new**.
 `/api/v1/system` still has `titan2d`, a list of four requirements (Docker, engine, image, toolchain) with `ok`,
 `detail` and `fix`, for an administrator page.
 
-## 6. Edge cases
+## 6. Connecting to Titan3D
 
-Settle the first three before connecting the real API: they shape the Signals backend.
+Only the Signals **backend** talks to Titan3D; the browser never does. Signals signs users in and decides who may see, cancel or delete a run.
+Titan3D knows only one client: Signals. By default both run on the same server; make the address of Titan3D a setting in Signals.
+[Titan3D for Signals](../deploy/README.md#titan3d-for-signals) describes the server side.
+
+### Access token
+
+An administrator creates the token once, with `titan3d token create --name signals`. It is valid for 90 days. Send it with every request, as `Authorization: Bearer <token>`.
+
+- **Store it as a secret,** encrypted, never in the browser, in logs or in the repository. It must be replaceable while Signals runs, so an environment variable alone is not enough.
+- **Renew it automatically.** Once a day read `expires_at` from `GET /api/v1/token`. When less than 30 days are left, call `POST /api/v1/token/refresh`, save the new token, then use it.
+- **Renewal is safe to repeat.** The old token works until the new one is first used, and 24 hours longer. If the answer is lost, ask again with the old token. Let only one process renew at a time.
+- **Warn an administrator** when less than 14 days are left, because then renewal has been failing for two weeks.
+- **`401` means the token is wrong, expired or revoked.** Do not retry: tell the administrator to create a new one. Users should see "Titan3D is not available", not a sign-in form.
+
+### Submitting
+
+1. Save the run in Signals, with its owner, scenario and its own ID.
+2. In a background job, send `POST /api/v1/simulations?external_ref=<Signals ID>`. The ID may have 1 to 128 letters, digits, `.`, `_` and `-`; a UUID fits.
+3. Save the `id` from the answer.
+
+| Answer | Meaning | Do |
+|---|---|---|
+| `202` | New run | Save its `id` |
+| `200` | This `external_ref` was already submitted: the existing run | The same; nothing started twice |
+| Timeout, no connection, `502`, `503` | Unknown | Send the **same** request with the **same** `external_ref` again, waiting longer each time |
+| `409` | The DEM is not ready, or the `external_ref` belongs to another request | Show `detail`. In doubt, look the run up with `GET /api/v1/simulations?external_ref=…` |
+| `422` | The scenario is not accepted | Show `detail` in the form. Do not retry |
+
+**Run again** is a new run: give it a new ID, also with `/duplicate`.
+
+### Following a run
+
+- **Poll from the backend,** every 2 seconds or slower, and save the status in Signals. A closed browser then changes nothing.
+- **"Titan3D unreachable" is not "failed".** Keep the last known status, say when it was read, and go on asking.
+- **`interrupted` runs do not continue.** The Titan3D server stopped during the run. Offer **Run again**.
+- **The 6-hour limit** ends a run as `failed`, with the reason in `error`: "Stopped after 6 h, the time limit of this server". Waiting in the queue does not count. A two-phase run takes about an hour, but a larger or longer one may need a higher limit.
+- **After downtime,** compare the two lists: `GET /api/v1/simulations?status=queued&status=running`, page by page with `limit` and `offset`. Match runs by `external_ref`.
+
+### Maps while a run is going
+
+`GET /api/v1/simulations/{id}/frames/{k}/map` returns one saved state in the format of `/result`, so one decoder serves both. The newest state is
+`progress.frames` − 1. It also works for failed, cancelled and interrupted runs: label those maps "Stopped at … s".
+
+- **Keep one colour scale.** `meta.hmax` and `meta.vmax` belong to that state only. Decode with them, then colour with a scale that stays the same during the run and grows only in steps. Otherwise the same colour means another depth in every map.
+- **There is no greatest depth yet.** `hmaxField` is the depth of this state. The greatest depth, the inundated area and the files come with `/result`, after completion.
+- **A saved state never changes.** Load it once.
+
+### Results
+
+When a run is `completed`, copy the files listed in `artifacts` and the `/result` answer to Signals. Then a deletion or an update of Titan3D cannot take a result away.
+Delete a run in Titan3D only after copying it, and only when Signals has checked the user's permission.
+
+### Contract test
+
+Signals depends on this API, so test it automatically:
+
+- Generate the types from [`backend/openapi.json`](../backend/openapi.json) of the version you run, and fail the build when they no longer fit.
+- Import the YAML that Signals exports into Titan3D 1.1.0, with `POST /api/v1/scenarios/import`: each friction law in both engines, and two-phase.
+- Test the answers in the table above, and a renewal whose answer is lost.
+
+## 7. Edge cases
 
 ### Backend
 
-- **Grid size has no limit in Titan3D.** The default Semeru area (22 × 20 km) at 2.5 m has 70 million cells and needs about
-  9 GB by Titan3D's own estimate. The 5-million-cell limit exists only in the browser prototype. Set a limit in the Signals backend, and check
-  `cells` and `memory_mb` from `POST /api/v1/scenarios/estimate` before every submission.
-- **Submitting twice starts two runs.** `POST /api/v1/simulations` does not recognise a repeated request. Disable **Run** while
-  sending, and never retry automatically. After a timeout, look in `GET /api/v1/simulations` before sending again.
-- **Titan3D has no user accounts.** Anyone who can reach its API can cancel or delete every run. Store the owner with the run `id` in
-  Signals and check permission there. Take the run list from Signals too: Titan3D returns at most 1,000 runs, without further pages.
+- **Large grids are refused.** Above `limits.max_cells`, submitting and the estimate with `preflight=true` answer `422`: "The grid has … cells; this server
+  allows 5,000,000. Use a larger grid spacing or a smaller area." The default Semeru area (22 × 20 km) passes at 10 m (4.4 million), but not at 5 m (17.6 million).
 - **The CPU limit is per run.** When the server allows several runs at once, each automatic Titan3D run takes all the allowed CPUs.
 
 ### Setup
@@ -370,34 +430,40 @@ Settle the first three before connecting the real API: they shape the Signals ba
 
 ### Results
 
-- **An unfinished run has no map.** `GET /api/v1/simulations/{id}/result` answers `409` until the run is completed. Show numbers and the timeline from
-  `/frames`. A failed, cancelled or interrupted run never gets a map.
+- **An unfinished run has no `/result`.** It answers `409` until the run is completed. Use the [map of one state](#maps-while-a-run-is-going), and the numbers and timeline from `/frames`.
 - **Arrival can be null.** Show "Not reached", not 0 s.
 - **Discharge can be negative or near zero.** Flow to the left of A to B is negative, and flow both ways cancels. Keep the sign, and call the total "net volume".
 
-## 7. Also ready, not in the prototype
+## 8. Also ready, not in the prototype
 
 - **Material map**: bed friction per surface class, Coulomb only. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
 - **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume, frames and a rough run time. Prefer it to the copy in `estimate()`, whose time step is out of date. With `preflight=true` it also checks the terrain, the engine and the CPUs.
 - **Defaults**: `/api/v1/scenarios/default`. The API default is Coulomb 24°/34°.
 
-## 8. Done when
+## 9. Done when
 
 - [ ] Flow model shows two cards. Engine shows two cards, or only Titan3D when the original is not available. Titan2D-compatible is gone.
 - [ ] Two-phase forces the original engine, asks first, and is named on the page.
 - [ ] Two-phase refuses other friction laws, vents, lines, points, initial speed and different solid fractions, and shows the four fixed material values.
-- [ ] A new draft exports YAML that Titan3D `main` imports, with each friction law in both engines, and in two-phase.
+- [ ] A new draft exports YAML that Titan3D 1.1.0 imports, with each friction law in both engines, and in two-phase.
 - [ ] Vent volumes use ¼ for a falling rate and ½ for a constant one.
 - [ ] A draft saved by the current prototype opens with the same released volume, from both storage keys.
 - [ ] Importing a YAML file with an unknown field fails with a message.
 - [ ] Overview, Runs and Results still show the recorded run.
 - [ ] CPUs offers Automatic and 1 to the server's limit, and a `422` shows at the field.
-- [ ] The Signals backend refuses a grid above its limit, checks who owns a run, and does not submit a run twice.
+- [ ] The Signals backend checks who owns a run, and the browser never receives the token or the address of Titan3D.
+- [ ] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
+- [ ] The grid limit comes from `/capabilities`, and a larger grid shows a message before submitting.
+- [ ] The token renews itself, also after a lost answer, and an administrator is warned 14 days before it ends.
+- [ ] While Titan3D is stopped, runs keep their last status and are not shown as failed. They continue to update when it is back.
+- [ ] A running, a failed and a cancelled run show the map of their newest state, with a steady colour scale.
+- [ ] Results of a completed run still open in Signals after the run is deleted in Titan3D.
+- [ ] The contract test runs automatically.
 - [ ] Vents, lines and points return after switching to two-phase and back.
 - [ ] A `422` from submitting shows in the form, and the draft stays.
 - [ ] Results show "Not reached" and negative discharge correctly.
 - [ ] Runtime ready and runtime missing are both designed, in light and dark, desktop and phone.
 
-## 9. Still open
+## 10. Still open
 
 1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
