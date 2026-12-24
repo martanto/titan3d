@@ -383,7 +383,8 @@ always answer `401` without a valid token. A real server uses `APP_ENV=productio
 | `409` | The DEM is not ready, or the `external_ref` belongs to another request | Show `detail`. In doubt, look the run up with `GET /api/v1/simulations?external_ref=…` |
 | `422` | The scenario is not accepted | Show `detail` in the form. Do not retry |
 
-**Run again** is a new run: give it a new ID, also with `/duplicate`.
+**Run again** is a new run: give it a new ID, also with `/duplicate`. `/duplicate` repeats the scenario unchanged, with the same engine. To change the
+engine or anything else, offer **Edit as new** and submit the scenario as a new run.
 
 ### Following a run
 
@@ -391,7 +392,7 @@ always answer `401` without a valid token. A real server uses `APP_ENV=productio
 - **"Titan3D unreachable" is not "failed".** Keep the last known status, say when it was read, and go on asking.
 - **`interrupted` runs do not continue.** The Titan3D server stopped during the run. Offer **Run again**.
 - **The 6-hour limit** ends a run as `failed`, with the reason in `error`: "Stopped after 6 h, the time limit of this server". Waiting in the queue does not count. A two-phase run takes about an hour, but a larger or longer one may need a higher limit.
-- **After downtime,** compare the two lists: `GET /api/v1/simulations?status=queued&status=running`, page by page with `limit` and `offset`. Match runs by `external_ref`.
+- **After downtime,** compare the two lists: `GET /api/v1/simulations?status=queued&status=running`, page by page with `limit` and `offset`. Match runs by `external_ref`. Each entry also has the run's `engine`.
 
 ### Maps while a run is going
 
