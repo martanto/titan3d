@@ -1014,25 +1014,68 @@ Deleting a run frees its `external_ref`.
 GET /api/v1/simulations
 ```
 
-The most recent simulations first, each as a complete [simulation object](#simulation-object). There are no further pages.
+One page of simulations, the most recent first. Each entry is a short version of the [simulation object](#simulation-object); [get the simulation](#get-a-simulation) for its scenario, provenance and files.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
-| `limit` | query | integer, 1–1000 | `200` | Most simulations to return |
+| `status` | query | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | all | Only these states. Repeat it for several: `status=queued&status=running` |
+| `external_ref` | query | string | | Only the simulation with your own ID |
+| `limit` | query | integer, 1–200 | `50` | Most simulations on one page |
+| `offset` | query | integer, from 0 | `0` | How many simulations to skip |
 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20"
+curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20&offset=20"
 ```
 
-**Response `200`**: an array of [simulation objects](#simulation-object). Runs saved by an incompatible older version are left out.
+**Response `200`**
+
+```jsonc
+{
+  "items": [
+    {
+      "id": "742a39019114",
+      "name": "Slow run",
+      "dem_id": "dem-56c866fad8",
+      "status": "running",
+      "model": "single-phase",
+      "engine": "titan2d-method",
+      "dx": 2.5,
+      "t_end": 30.0,
+      "grid_shape": [880, 880],
+      "progress": {"fraction": 0.133333, "sim_t": 4.0, "frames": 5 /* … */},
+      "parent_job_id": null,
+      "external_ref": "signals-4712",
+      "created_at": "2026-12-24T00:40:18+00:00",
+      "started_at": "2026-12-24T00:40:18+00:00",
+      "finished_at": null,
+      "error": null,
+      "cancel_requested": false
+    }
+    // …
+  ],
+  "total": 134,
+  "limit": 20,
+  "offset": 20
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `items` | array | Simulations on this page. `progress` is as in [progress](#progress), always without `phase` |
+| `items[].model`, `engine`, `dx` | string, string, number | From the scenario. Null when an incompatible older version saved the run |
+| `items[].grid_shape` | array of 2 integers or null | Rows and columns; null until the run starts |
+| `total` | integer | Simulations that match the filters, on all pages |
+| `limit`, `offset` | integer | As requested |
+
+A new run moves the others down, so the same one can appear on two pages. Recognise runs by `id`.
 
 **Errors**
 
 | Status | When |
 |---|---|
-| 422 | `limit` is out of range |
+| 422 | `limit` or `offset` is out of range, or `status` is unknown |
 
 ### Get a simulation
 

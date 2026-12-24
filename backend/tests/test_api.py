@@ -506,9 +506,10 @@ def test_unreadable_saved_run_does_not_break_the_list(
         "oldrun", "old", uploaded, {"numerics": {"coulomb_reference": None}}, 1.0
     )
     client.app.state.dispatcher.jobs.request_cancel("oldrun")
-    listed = client.get("/api/v1/simulations")
-    assert listed.status_code == 200
-    assert "oldrun" not in {j["id"] for j in listed.json()}
+    listed = client.get("/api/v1/simulations").json()["items"]
+    old = next(j for j in listed if j["id"] == "oldrun")
+    assert old["name"] == "old" and old["status"] == "cancelled"
+    assert old["engine"] is None and old["dx"] is None
     response = client.get("/api/v1/simulations/oldrun")
     assert response.status_code == 422 and "incompatible version" in response.text
     assert client.delete("/api/v1/simulations/oldrun").status_code in (200, 204)
@@ -525,8 +526,8 @@ def test_run_of_the_removed_solver_opens_but_cannot_be_repeated(
     jobs = client.app.state.dispatcher.jobs
     jobs.create("titan3drun", "titan3d run", uploaded, saved, 1.0)
     jobs.request_cancel("titan3drun")
-    listed = {j["id"]: j for j in client.get("/api/v1/simulations").json()}
-    assert listed["titan3drun"]["scenario"]["numerics"]["engine"] == "titan3d"
+    listed = {j["id"]: j for j in client.get("/api/v1/simulations").json()["items"]}
+    assert listed["titan3drun"]["engine"] == "titan3d"
     response = client.post("/api/v1/simulations/titan3drun/duplicate")
     assert response.status_code == 422 and "cannot repeat" in response.text
     assert client.post("/api/v1/simulations", json=saved).status_code == 422
@@ -623,6 +624,44 @@ def test_grid_limit(
         assert "3,600 cells; this server allows 3,599" in response.text
 
 
+def test_list_pages_and_filters(client: TestClient, completed: str) -> None:
+    dem_id = client.get(f"/api/v1/simulations/{completed}").json()["dem_id"]
+    jobs = client.app.state.dispatcher.jobs
+    url = "/api/v1/simulations"
+    before = client.get(url).json()["total"]
+    for k in range(5):
+        jobs.create(f"page{k}", f"Page {k}", dem_id, {}, 1.0, external_ref=f"page-{k}")
+        jobs.request_cancel(f"page{k}")
+    whole = client.get(url, params={"limit": 200}).json()
+    assert whole["total"] == before + 5 == len(whole["items"])
+    ids = [j["id"] for j in whole["items"]]
+    assert ids[:5] == [f"page{k}" for k in (4, 3, 2, 1, 0)]
+    paged = []
+    for offset in range(0, whole["total"], 2):
+        page = client.get(url, params={"limit": 2, "offset": offset}).json()
+        assert page["total"] == whole["total"] and page["offset"] == offset
+        paged += [j["id"] for j in page["items"]]
+    assert paged == ids
+
+    found = client.get(url, params={"external_ref": "page-3"}).json()
+    assert [j["id"] for j in found["items"]] == ["page3"] and found["total"] == 1
+    assert client.get(url, params={"external_ref": "none"}).json()["items"] == []
+    done = client.get(url, params={"status": "completed"}).json()
+    assert completed in {j["id"] for j in done["items"]}
+    both = client.get(url, params={"status": ["completed", "cancelled"]}).json()
+    assert both["total"] > done["total"]
+    assert {j["status"] for j in both["items"]} == {"completed", "cancelled"}
+
+    run = next(j for j in done["items"] if j["id"] == completed)
+    assert run["grid_shape"] == [60, 60] and run["dx"] == 100.0
+    assert run["engine"] == "titan2d-method" and run["model"] == "single-phase"
+    assert not {"scenario", "provenance", "artifacts"} & set(run)
+    for bad in ({"limit": 0}, {"limit": 201}, {"offset": -1}, {"status": "done"}):
+        assert client.get(url, params=bad).status_code == 422
+    for k in range(5):
+        client.delete(f"{url}/page{k}")
+
+
 def test_unknown_dem(client: TestClient) -> None:
     assert client.post("/api/v1/simulations", json=scenario("nope")).status_code == 404
 
@@ -657,7 +696,9 @@ def test_simulation_completes_with_progress_and_provenance(
     )
     frames = client.get(f"/api/v1/simulations/{completed}/frames").json()
     assert [f["t"] for f in frames] == [0.0, 5.0, 10.0, 15.0, 20.0]
-    assert any(j["id"] == completed for j in client.get("/api/v1/simulations").json())
+    assert any(
+        j["id"] == completed for j in client.get("/api/v1/simulations").json()["items"]
+    )
 
 
 def test_every_listed_artifact_can_be_downloaded() -> None:

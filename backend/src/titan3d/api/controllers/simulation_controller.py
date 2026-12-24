@@ -6,7 +6,6 @@ import shutil
 from typing import Any
 from pathlib import Path
 
-from loguru import logger
 from pydantic import ValidationError
 
 from titan3d.config import Settings
@@ -18,12 +17,15 @@ from titan3d.api.workers.runner import run_cpus, build_bundle, build_scenario
 from titan3d.api.schemas.scenario import Engine, StoredScenario, ScenarioRequest
 from titan3d.api.schemas.simulation import (
     GridOut,
+    JobStatus,
     ProgressOut,
     RuntimeClass,
     FrameStatsOut,
     SimulationOut,
+    SimulationPage,
     ScenarioEstimate,
     SimulationCreated,
+    SimulationSummary,
 )
 from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.workers.native_titan2d import (
@@ -158,23 +160,7 @@ class SimulationController:
             dem_id=rec.dem_id,
             status=rec.status,
             scenario=scenario,
-            progress=ProgressOut(
-                fraction=rec.progress,
-                sim_t=rec.sim_t,
-                t_end=rec.t_end,
-                steps=rec.steps,
-                frames=rec.frames,
-                elapsed_s=rec.elapsed_s,
-                eta_s=rec.eta_s,
-                hmax=rec.hmax,
-                umax=rec.umax,
-                runout=rec.runout,
-                area=rec.area,
-                vol_in_domain=rec.vol_in_domain,
-                vol_out=rec.vol_out,
-                released_m3=rec.released_m3,
-                phase=latest.get("phase") if latest else None,
-            ),
+            progress=self._progress(rec, latest.get("phase") if latest else None),
             provenance=rec.provenance,
             grid=GridOut.model_validate(rec.grid) if rec.grid else None,
             parent_job_id=rec.parent_job_id,
@@ -187,6 +173,53 @@ class SimulationController:
             artifacts=artifacts,
         )
 
+    @staticmethod
+    def _progress(rec: JobRecord, phase: dict[str, float] | None = None) -> ProgressOut:
+        return ProgressOut(
+            fraction=rec.progress,
+            sim_t=rec.sim_t,
+            t_end=rec.t_end,
+            steps=rec.steps,
+            frames=rec.frames,
+            elapsed_s=rec.elapsed_s,
+            eta_s=rec.eta_s,
+            hmax=rec.hmax,
+            umax=rec.umax,
+            runout=rec.runout,
+            area=rec.area,
+            vol_in_domain=rec.vol_in_domain,
+            vol_out=rec.vol_out,
+            released_m3=rec.released_m3,
+            phase=phase,
+        )
+
+    def _summary(self, rec: JobRecord) -> SimulationSummary:
+        """List entry; also for runs that another version of titan3d saved."""
+        try:
+            scenario = self.scenario_of(rec)
+        except Unprocessable:
+            scenario = None
+        grid = rec.grid or {}
+        return SimulationSummary(
+            id=rec.id,
+            name=rec.name,
+            dem_id=rec.dem_id,
+            status=rec.status,
+            model=scenario.model if scenario else None,
+            engine=scenario.numerics.engine if scenario else None,
+            dx=scenario.numerics.dx if scenario else None,
+            t_end=rec.t_end,
+            grid_shape=(grid["ny"], grid["nx"]) if grid else None,
+            progress=self._progress(rec),
+            parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
+            created_at=rec.created_at,
+            started_at=rec.started_at,
+            finished_at=rec.finished_at,
+            error=rec.error,
+            cancel_requested=rec.cancel_requested,
+        )
+
     def record(self, job_id: str) -> JobRecord:
         """Job or :class:`NotFound`."""
         rec = self.repo.get(job_id)
@@ -195,15 +228,21 @@ class SimulationController:
         return rec
 
     # ------------------------------------------------------------ queries
-    def list_recent(self, limit: int = 200) -> list[SimulationOut]:
-        """Recent simulations; runs this version cannot read are logged and left out."""
-        out = []
-        for rec in self.repo.list_recent(limit):
-            try:
-                out.append(self.to_out(rec))
-            except Unprocessable as exc:
-                logger.warning(str(exc))
-        return out
+    def page(
+        self,
+        limit: int,
+        offset: int,
+        statuses: list[JobStatus],
+        external_ref: str | None,
+    ) -> SimulationPage:
+        """One page of simulations, newest first."""
+        records, total = self.repo.page(limit, offset, statuses, external_ref)
+        return SimulationPage(
+            items=[self._summary(rec) for rec in records],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     def get(self, job_id: str) -> SimulationOut:
         """One simulation with progress."""

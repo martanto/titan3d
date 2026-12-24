@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pathlib import Path
 from datetime import UTC, datetime, timedelta
 from dataclasses import dataclass
-from collections.abc import Mapping
+from collections.abc import Mapping, Collection
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -330,18 +330,35 @@ class JobRepository:
             )
         return None if row is None else JobRecord.from_row(row)
 
-    def list_recent(self, limit: int = 200) -> list[JobRecord]:
+    def page(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        statuses: Collection[str] = (),
+        external_ref: str | None = None,
+    ) -> tuple[list[JobRecord], int]:
+        """Newest jobs first, and how many match in total."""
+        where = []
+        if statuses:
+            where.append(jobs.c.status.in_(statuses))
+        if external_ref is not None:
+            where.append(jobs.c.external_ref == external_ref)
         with self.database.read() as c:
+            total = c.execute(
+                sa.select(sa.func.count()).select_from(jobs).where(*where)
+            ).scalar_one()
             rows = (
                 c.execute(
                     sa.select(jobs)
+                    .where(*where)
                     .order_by(jobs.c.created_at.desc(), jobs.c.sequence.desc())
                     .limit(limit)
+                    .offset(offset)
                 )
                 .mappings()
                 .all()
             )
-        return [JobRecord.from_row(row) for row in rows]
+        return [JobRecord.from_row(row) for row in rows], int(total)
 
     def queued(self) -> list[str]:
         with self.database.read() as c:

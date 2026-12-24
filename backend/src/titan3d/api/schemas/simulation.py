@@ -4,7 +4,8 @@ from typing import Any, Literal
 
 from pydantic import Field, BaseModel
 
-from titan3d.api.schemas.scenario import StoredScenario, ScenarioRequest
+from titan3d.core.params import FlowModel
+from titan3d.api.schemas.scenario import Engine, StoredScenario, ScenarioRequest
 
 
 JobStatus = Literal[
@@ -70,6 +71,41 @@ class SimulationOut(BaseModel):
     artifacts: list[str] = Field(
         default_factory=list, description="Downloadable artifact names"
     )
+
+
+class SimulationSummary(BaseModel):
+    """A simulation in the list; get the simulation itself for its scenario and files."""
+
+    id: str
+    name: str
+    dem_id: str
+    status: JobStatus
+    model: FlowModel | None = Field(description="Flow model; null when unreadable")
+    engine: Engine | Literal["titan3d"] | None = Field(
+        description="Engine; null when unreadable"
+    )
+    dx: float | None = Field(description="Grid spacing [m]")
+    t_end: float = Field(description="Simulated time asked for [s]")
+    grid_shape: tuple[int, int] | None = Field(
+        description="Rows and columns; null until the run starts"
+    )
+    progress: ProgressOut
+    parent_job_id: str | None = None
+    external_ref: str | None = None
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+    cancel_requested: bool = False
+
+
+class SimulationPage(BaseModel):
+    """One page of the simulation list, newest first."""
+
+    items: list[SimulationSummary]
+    total: int = Field(description="Simulations that match the filters, on all pages")
+    limit: int
+    offset: int
 
 
 class FrameStatsOut(BaseModel):

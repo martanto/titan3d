@@ -209,7 +209,7 @@ export interface paths {
         };
         /**
          * List simulations
-         * @description Most recent simulations first.
+         * @description Most recent simulations first, one page at a time.
          */
         get: operations["list_simulations_api_v1_simulations_get"];
         put?: never;
@@ -1664,6 +1664,83 @@ export interface components {
             artifacts?: string[];
         };
         /**
+         * SimulationPage
+         * @description One page of the simulation list, newest first.
+         */
+        SimulationPage: {
+            /** Items */
+            items: components["schemas"]["SimulationSummary"][];
+            /**
+             * Total
+             * @description Simulations that match the filters, on all pages
+             */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * SimulationSummary
+         * @description A simulation in the list; get the simulation itself for its scenario and files.
+         */
+        SimulationSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            /** @description Flow model; null when unreadable */
+            model: components["schemas"]["FlowModel"] | null;
+            /**
+             * Engine
+             * @description Engine; null when unreadable
+             */
+            engine: components["schemas"]["Engine"] | "titan3d" | null;
+            /**
+             * Dx
+             * @description Grid spacing [m]
+             */
+            dx: number | null;
+            /**
+             * T End
+             * @description Simulated time asked for [s]
+             */
+            t_end: number;
+            /**
+             * Grid Shape
+             * @description Rows and columns; null until the run starts
+             */
+            grid_shape: [
+                number,
+                number
+            ] | null;
+            progress: components["schemas"]["ProgressOut"];
+            /** Parent Job Id */
+            parent_job_id?: string | null;
+            /** External Ref */
+            external_ref?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+        };
+        /**
          * StoppingRule
          * @description What brings a single-phase flow to rest.
          *
@@ -2317,7 +2394,12 @@ export interface operations {
     list_simulations_api_v1_simulations_get: {
         parameters: {
             query?: {
+                /** @description Only these states; repeat the parameter for several */
+                status?: ("queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted")[] | null;
+                /** @description Only the simulation with your own ID */
+                external_ref?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -2331,7 +2413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SimulationOut"][];
+                    "application/json": components["schemas"]["SimulationPage"];
                 };
             };
             /** @description Validation Error */

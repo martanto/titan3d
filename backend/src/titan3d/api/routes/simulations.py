@@ -8,8 +8,10 @@ from fastapi.responses import FileResponse
 from titan3d.api.deps import SimulationsDep
 from titan3d.api.schemas.scenario import ScenarioRequest
 from titan3d.api.schemas.simulation import (
+    JobStatus,
     FrameStatsOut,
     SimulationOut,
+    SimulationPage,
     SimulationCreated,
 )
 
@@ -58,10 +60,19 @@ def create_simulation(
 
 @router.get("", summary="List simulations")
 def list_simulations(
-    sims: SimulationsDep, limit: Annotated[int, Query(ge=1, le=1000)] = 200
-) -> list[SimulationOut]:
-    """Most recent simulations first."""
-    return sims.list_recent(limit)
+    sims: SimulationsDep,
+    status: Annotated[
+        list[JobStatus] | None,
+        Query(description="Only these states; repeat the parameter for several"),
+    ] = None,
+    external_ref: Annotated[
+        str | None, Query(description="Only the simulation with your own ID")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**31)] = 0,
+) -> SimulationPage:
+    """Most recent simulations first, one page at a time."""
+    return sims.page(limit, offset, status or [], external_ref)
 
 
 @router.get("/{job_id}", summary="Simulation status and progress")

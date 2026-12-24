@@ -56,7 +56,7 @@ def populate(db: Database) -> None:
 
 def assert_populated(db: Database) -> None:
     jobs = JobRepository(db)
-    assert jobs.list_recent()[0].id == "a"
+    assert jobs.page()[0][0].id == "a"
     assert jobs.get("a").parent_job_id == "z"
     assert jobs.get("z").sim_t == pytest.approx(29.123456789123, abs=1e-12)
     assert jobs.frames("z") == [{"t": 1}]
