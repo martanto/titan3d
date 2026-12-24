@@ -26,8 +26,6 @@ titan3d can run the official Titan2D 4.2.0 program, a Linux binary, in Docker. I
 - **`numerics.dx`** sets the spacing of the output raster, not of the calculation. Leave the numerics of the Python engine at their defaults: Titan2D sets its own pressure, time step, dry depth and curvature.
 - **The edge of the domain is lost.** Titan2D's preprocessor (`createfunky.C`) trims 9.8% of the width from each side, and the same share of the height. The app checks that the sources and the output fit inside.
 
-The [parameter plan](../plan/PLAN-Titan2D-Parameters.md) records how each option was added.
-
 ## Install Docker and the toolchain
 
 [Installation](Installation.md#install-the-original-titan2d-engine-optional) has the short version. You need a Docker engine; the Docker command-line client alone is not enough. Run once, from `backend/`:

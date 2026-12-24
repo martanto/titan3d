@@ -32,9 +32,6 @@
   - [3. Internal-friction shear](Roadmap-3-Internal-Friction-Shear.md)
   - [4. Erosion and entrainment](Roadmap-4-Erosion-Entrainment.md)
   - [5. Probabilistic maps](Roadmap-5-Probabilistic-Maps.md)
-- Plans
-  - [README and wiki](../plan/PLAN-Readme-Slimming.md)
-  - [Titan2D parameters](../plan/PLAN-Titan2D-Parameters.md)
 
 **Science**
 

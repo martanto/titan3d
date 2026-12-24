@@ -3,8 +3,7 @@
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-Status: **done**, 23 December 2026. This is feature F4 of the [parameter plan](../plan/PLAN-Titan2D-Parameters.md). To make a map,
-read the [guide](Material-Map.md).
+Status: **done**, 23 December 2026. To make a map, read the [guide](Material-Map.md).
 
 ## What it is
 

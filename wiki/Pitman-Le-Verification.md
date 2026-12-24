@@ -16,8 +16,7 @@ The [plan](Roadmap-2-Two-Phase.md) has the acceptance limits, which have not cha
 two-phase flow, use the [original engine](Titan2D-Native-Engine.md).
 
 On 23 December 2026 a new uniform 5 m run was stopped at 49 s, because two-phase
-flow can now run in the original Titan2D. It passed all six checks at 47 s. See
-F1 in the [parity plan](../plan/PLAN-Titan2D-Parameters.md).
+flow can now run in the original Titan2D. It passed all six checks at 47 s.
 
 The [native operator audit](Pitman-Le-Operator-Audit.md) checks the original
 per-step calculations and the [interface and terrain audit](Pitman-Le-Interface-Audit.md)

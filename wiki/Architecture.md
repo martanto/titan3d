@@ -41,7 +41,6 @@ output/                 runtime database, uploaded DEMs, runs, logs and backups 
 dem/                    optional DEM tiles for the CLI and tests (local only, git-ignored)
 deploy/                 how to run (uv, service, nginx example, optional Docker)
 wiki/                   documentation
-plan/                   plan documents
 PRODUCT.md, DESIGN.md   product and design context
 ```
 

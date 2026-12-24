@@ -12,4 +12,4 @@ Planned extensions, in order. Finish and verify each one before you start the ne
 
 **Two-phase flow.** The Python solver agrees with the original within the planned limits up to 58 s on the uniform grid and 43 s on the adaptive mesh. Its runout over the full 150 s is unverified, so read the verification report before you interpret its results. The original engine is recommended for two-phase flow.
 
-**Titan2D method.** The default engine passes the Colima screening criteria. The [next steps](Titan2D-Coulomb-Parity.md#next-steps-towards-closer-native-agreement) aim at closer agreement with the original, and the [parameter plan](../plan/PLAN-Titan2D-Parameters.md) tracks its parameters.
+**Titan2D method.** The default engine passes the Colima screening criteria. The [next steps](Titan2D-Coulomb-Parity.md#next-steps-towards-closer-native-agreement) aim at closer agreement with the original.
