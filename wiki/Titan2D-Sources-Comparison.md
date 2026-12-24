@@ -1,4 +1,4 @@
-# Piles, vents and Voellmy: Titan3D against Titan2D
+# Comparison with Titan2D: sources, friction, order and mesh
 
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
@@ -11,8 +11,8 @@ intersection over union of maximum depth > 0.1 m with Titan2D's, on the 10 m ras
 
 ## Progress at a glance
 
-How close the Python engine is to the original Titan2D 4.2.0 after each step of [the plan](PLAN-Titan2D-Parameters.md).
-Colima, 60 s, overlap of the maximum flow extent; 1.00 is identical.
+This table shows how close the Python engine is to the original Titan2D 4.2.0, after each step of
+[the plan](PLAN-Titan2D-Parameters.md): Colima, 60 s, overlap of the maximum flow extent; 1.00 is identical.
 
 | Case | Old Titan3D solver, 10 m | Titan2D method, uniform 10 m (default) | Uniform 5 m | Adaptive 5 m | Original's own mesh, 3.53 m |
 |---|---|---|---|---|---|
@@ -102,8 +102,7 @@ Runout and peak speed for the same runs:
 - **Drag-based stopping changes little in 60 s** in any engine, because the flow is still moving.
 - **The original loses 6 % of the elliptical pile's volume** between 20 and 40 s. It removes 9.8 % of the domain's width
   on each side, and part of this flow crosses that northern edge. The Python engines use the whole domain.
-- **The rest is probably the mesh:** Titan2D refines its grid adaptively. That is step A3 of
-  [the plan](PLAN-Titan2D-Parameters.md).
+- **The mesh explains most of the rest:** Titan2D refines its grid adaptively. See [Adaptive mesh](#adaptive-mesh).
 - **The Titan3D solver runs 10–20 % further at 10 m.** For the cylinder with Coulomb friction, that comes mostly
   from the 10 m grid: at 5 m its runout is 1 % from Titan2D, but the overlap is still only 0.70. See
   [the evidence](PLAN-Titan2D-Parameters.md#one-engine-adopt-first-then-extend). The other cases were not run at 5 m.
@@ -192,14 +191,14 @@ brackets:
 - With 3.53 m finest cells the cylinder case reaches 0.96 (0.90), runout 2,108 m against 2,094 m.
 - The flow used at most about 63,000 cells at 5 m, against 810,000 in the uniform grid. The runs were 1.3–2.0
   times faster (three cases, timed back to back). The gain is smaller than the cell count suggests, because the uniform solver only computes the area around the flow.
-- In second order the peak speed at 5 m is now within 1 % of the original's (55.7 against 56.0 m/s); it was 11 %
+- In second order the peak speed at 5 m is within 1 % of the original's (55.7 against 56.0 m/s); it was 11 %
   above it on the uniform grid.
 - Semeru, 10 m, 120 s: 131,000 cells at most instead of 4.4 million, 106 s instead of 172 s. The two meshes
   overlap by 0.89. There is no original run to compare with.
 
 ## Second order
 
-`numerics.order: second`, Coulomb only. Cylinder, 60 s, same setup as above:
+`numerics.order: second` with Coulomb friction. Other laws are [below](#second-order-for-voellmy-and-pouliquenforterre). Cylinder, 60 s, same setup as above:
 
 | Engine | Volume at 60 s [m³] | Runout [m] | Peak speed [m/s] | Area, h > 0.1 m [km²] | Overlap |
 |---|---|---|---|---|---|

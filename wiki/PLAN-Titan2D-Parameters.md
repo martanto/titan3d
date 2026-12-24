@@ -1,21 +1,22 @@
-# Titan2D parameters in Titan3D: plan and progress
+# Plan: Titan2D parameters in Titan3D
 
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-Approved by Anto on 23 December 2026. Tick items in the [tracker](#progress-tracker) as they finish.
+Approved by Anto on 23 December 2026. Status: **done**, except two items that were dropped or put on hold; see the
+[tracker](#progress-tracker). Later sections keep the wording of the time they were written.
 
-## Context
+## Overview
 
-Titan3D reworks Titan2D so it runs on any platform. **Every Titan2D modelling parameter should therefore be
-available in Titan3D's own Python solver**, with no Docker, WSL or Linux binary.
+Titan3D reworks Titan2D so that it runs on any platform. **Titan3D's own Python solver should therefore offer
+every Titan2D modelling parameter**, without Docker, WSL or a Linux binary.
 
-**End state (Anto, 23 December 2026): one Python engine.** The Titan2D method becomes the default, the current
-standard solver is removed, and so are the original engine, its Docker runtime and toolchain. Until then the
-original engine stays as the reference for checking results.
+**Direction (Anto, 23 December 2026): one Python engine.** The Titan2D method is now the default and the earlier
+standard solver is gone. The original engine was to go too. It stays, because two-phase flow needs it (Anto,
+24 December 2026).
 
-Today some options work only in the Titan2D engine, some only in Titan3D, and some in neither. The original
-engine is also hard to install.
+When the plan started, some options worked only in the original engine, some only in Titan3D and some in neither,
+and the original engine was hard to install.
 
 Decisions made: Docker for the original engine on every platform; a smaller repackaged toolchain that Anto
 uploads to GitHub; cylinder piles, vents and Voellmy first; two-phase, elliptical piles, pile velocity and
@@ -26,9 +27,9 @@ compatibility for old YAML files or saved scenarios, but each break is listed in
 **Results so far:** see the [progress table](Titan2D-Sources-Comparison.md#progress-at-a-glance), which compares each
 step with the original Titan2D, and the [second-order findings](Titan2D-Sources-Comparison.md#second-order-findings-in-the-original).
 
-## Goal table
+## Goals
 
-"Titan3D" means the current standard Python solver, unless the row names the Titan2D method.
+Each Titan2D parameter and where it works now. "The Titan2D engines" are the Titan2D method and the original.
 
 | Titan2D parameter | Titan3D now | Target |
 |---|---|---|
@@ -43,7 +44,7 @@ step with the original Titan2D, and the [second-order findings](Titan2D-Sources-
 | Static friction (not in Titan2D) | yes, option of the Titan2D method | done |
 | First order | yes, in the Titan2D method | done |
 | Second order | yes; as in Titan2D for Coulomb, and extended to the other friction laws in Python | done |
-| Internal friction force | Titan2D method only | done; it comes with the single engine |
+| Internal friction force | yes, in the Titan2D engines | done |
 | Multilevel adaptive mesh | yes, in the Titan2D method (opt-in) | done |
 | Material map (φ_bed per surface class) | yes, in the Titan2D engines (Coulomb only) | done |
 | Pouliquen–Forterre | yes, in both Titan2D engines | done |
@@ -273,7 +274,7 @@ slope, friction and time step also differ.
 - Other candidates: the removed solver's second order (in `b6f90bc`) as an option, and other friction or mesh approaches. Each one
   is an option on the single engine, off by default.
 
-## Follow-ups: findings
+## Follow-ups
 
 Checked on 23 December 2026: `main`, every local and remote branch, `docs/`, `docs/roadmap/` and the wiki.
 

@@ -1,13 +1,12 @@
 # 4. Erosion and entrainment
 
-Status: planned; start after roadmap item 3 is complete.
+Status: **planned.** It is next in the [roadmap](Roadmap.md).
 
 ## Goal and scope
 
-Allow a flow to entrain a finite erodible bed with explicit mass and momentum
-accounting. Select and justify a constitutive law before implementation. Begin
-with entrainment only; deposition and coupled bed evolution require separate
-decisions rather than implicit assumptions.
+Let a flow pick up material from a bed of limited thickness, and account for its mass
+and momentum. Choose and justify an erosion law first. Begin with entrainment only;
+deposition and a changing bed need separate decisions.
 
 ## Implementation plan
 

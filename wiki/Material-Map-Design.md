@@ -1,15 +1,15 @@
-# Material map (F4)
+# Material map design
 
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-Status: **done.** 23 December 2026.
-Replaces `docs/gis-dem-material-map.md` on the unmerged branch `origin/dev/gis-material-map-doc-v2`.
+Status: **done**, 23 December 2026. This is feature F4 of the [parameter plan](PLAN-Titan2D-Parameters.md). To make a map,
+read the [guide](Material-Map.md).
 
 ## What it is
 
 A second raster beside the DEM. Each cell holds a whole number for the ground surface (lava, old PDC deposit,
-river channel), and each number has its own bed friction angle φ_bed. Today one φ_bed applies everywhere.
+river channel), and each number has its own bed friction angle φ_bed. Without a map, one φ_bed applies everywhere.
 
 ## What the original Titan2D does
 
@@ -64,7 +64,7 @@ material:
 - `Grid` gains the class of each cell; the solver turns it into φ_bed per cell.
 - Titan2D method, uniform and adaptive: friction and pressure use the cell's angle, in both orders, and in all
   three stopping rules. The adaptive mesh samples the map at the centre of each cell size.
-- NumPy and Numba versions both change. A run without a map keeps a single value and should not become slower.
+- Both the NumPy and the Numba version support it. A run without a map keeps a single value and its speed.
 - Original engine: `native_titan2d.py` writes the GRASS files and mounts them read-only. Pixels without a class
   become one extra class with `phi_bed_deg`, because the original stops on class 0.
 
@@ -89,7 +89,7 @@ material:
 ## Not included
 
 - **Two-phase and Voellmy with a map.** Titan2D has neither, so there is no reference. Possible later under C1.
-- **φ_int per class,** for the same reason.
+- **φ_int per class.** Titan2D lacks it too.
 - **Polygon uploads** (GeoPackage, shapefile, GeoJSON). Decided on 23 December 2026: GeoTIFF only.
 
 ## Example
@@ -99,7 +99,3 @@ On the command line, `titan3d example colima` saves the same files in a new fold
 
 **The example map is made up.** Its classes are elevation bands, not geology, and the angles come from Titan2D's own
 laboratory-ramp example. Use it to learn the feature, not to assess hazard.
-
-## Making a map
-
-See the guide: [How to build a material map](Material-Map.md).

@@ -1,10 +1,12 @@
 # Pitman–Le error progression — Colima
 
-The full 20 m comparison was screened at each of the 151 common saved times
-from 0 through 150 s. The 10 m uniform and 10–20 m AMR pilots were processed
-the same way, together with an additional five-second 5 m diagnostic pilot.
-The original [verification report](Pitman-Le-Verification.md) retains the
-full-run metrics and acceptance budgets.
+This report shows when the 20 m two-phase run departs from Titan2D. It fails some checks within the
+first second, and fails for good between 14 and 35 s. Finer grids improve the early agreement. The
+results are a historical baseline: later corrections are in the audits linked below, and the final
+results in the [verification report](Pitman-Le-Verification.md).
+
+We screened the 20 m run at each of the 151 saved times from 0 to 150 s, and the 10 m uniform and
+10–20 m AMR pilots in the same way, with an extra 5 m pilot of five seconds.
 The follow-up [native operator audit](Pitman-Le-Operator-Audit.md) records
 the corrected pressure, pile, shear and source operators and compares HLL
 wave-envelope variants. The numerical results below retain the historical
@@ -158,7 +160,10 @@ inventory (99.88%) is below the reference dry cutoff, compared with 20.13% of
 the candidate. Both the spatial resolution and the original dry-front
 treatment warrant controlled tests before another long benchmark.
 
-## Next checkpoint
+## Next steps at the time
+
+The [operator audit](Pitman-Le-Operator-Audit.md) and the
+[interface audit](Pitman-Le-Interface-Audit.md) carried these out.
 
 - Inspect initial pile depth mapping and native-grid slope/pressure terms.
 - Compare the literal HLL bounds and original wet/dry face handling against

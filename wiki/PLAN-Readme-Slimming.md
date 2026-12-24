@@ -113,7 +113,7 @@ Each finished task is one commit, which also ticks its box here.
 - [x] 6. Deployment and layout
 - [x] 7. Rewrite the README
 - [x] 8. Rename the older plan
-- [ ] 9. Edit the wiki
+- [x] 9. Edit the wiki
 - [x] 10. CI trigger
 - [ ] 11. Final check
 

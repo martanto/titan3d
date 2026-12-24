@@ -3,18 +3,17 @@
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-**Status: experimental implementation complete; full-duration refined Colima
-acceptance deferred.** The analytical, per-step operator, software, short
-field-comparison and mesh-consistency checks pass. The original Titan2D
-4.2.0 Colima reference and the corrected 10 m uniform and 10–20 m adaptive
-candidates completed 150 simulated seconds. Both corrected candidates pass
-five of six field criteria and their mesh comparison; maximum wet runout
-exceeds the 10% limit. The refined 5 m uniform and 5–10 m adaptive candidates
-pass every planned stage through 50 s and 35 s respectively, and read-only
-comparisons pass at the final paused times of 58 s and 43 s. The final 150 s
-refined comparisons were deferred on 21 December to complete the experimental
-feature within the available time. The original acceptance limits remain in
-the [plan](Roadmap-2-Two-Phase.md).
+**Status: experimental. The solver has not passed its acceptance test over the
+full 150 s.**
+
+- The analytical, single-step, software, short-run and mesh checks pass.
+- Over 150 s, the 10 m uniform and 10–20 m adaptive runs pass five of six field
+  criteria. Maximum runout is 27% off, against a limit of 10%.
+- The 5 m uniform and 5–10 m adaptive runs pass all six up to 58 s and 43 s. They
+  were stopped there on 21 December, because the full runs take too long.
+
+The [plan](Roadmap-2-Two-Phase.md) has the acceptance limits, which have not changed. For
+two-phase flow, use the [original engine](Titan2D-Native-Engine.md).
 
 On 23 December 2026 a new uniform 5 m run was stopped at 49 s, because two-phase
 flow can now run in the original Titan2D. It passed all six checks at 47 s. See
@@ -23,7 +22,7 @@ F1 in the [parity plan](PLAN-Titan2D-Parameters.md).
 The [native operator audit](Pitman-Le-Operator-Audit.md) checks the original
 per-step calculations and the [interface and terrain audit](Pitman-Le-Interface-Audit.md)
 records the corrected results and native complex-characteristic regimes.
-The earlier benchmark history below is retained for comparison.
+Older results follow the latest ones, for comparison.
 
 ## Latest Colima screening
 
@@ -61,10 +60,9 @@ The uniform candidate has 58 s and 42618 steps; the adaptive candidate has
 Both original histories, the numerical revision and the matching frame,
 checkpoint, manifest and stage-journal SHA-256 hashes are preserved locally in
 `backend/tests/out_pitman_le/paused-refined-colima-20261221-002007/`.
-All prior reports remain available. The deferred release criteria are the
-refined 150 s runout and field/mesh comparisons and the optional 300 s Semeru
-case when its terrain is available. Full-duration runout and scientific
-well-posedness remain unverified.
+All prior reports remain available. Still open are the refined
+150 s comparisons and an optional 300 s Semeru case. Runout over the full
+duration and scientific well-posedness are unverified.
 
 To allow future continuation with the finalized application integration,
 both paused checkpoints were independently replayed for 11 consecutive
@@ -79,8 +77,7 @@ hash-verified backups remain available.
 | `production-native-face-cfl-signed-5m-resume` | 58 s | 42618 |
 | `production-native-face-cfl-signed-amr-5m-resume` | 43 s | 26702 |
 
-When the full-duration research benchmark is resumed, from `backend/` use
-the migrated candidate directories with the staged verifier:
+To resume the benchmark, run the staged verifier from `backend/`:
 
 ```powershell
 uv run --with h5py python tests/pitman_le_staged_verify.py tests/out_pitman_le/production-native-face-cfl-signed-5m-resume --stages 15 25 35 50 150

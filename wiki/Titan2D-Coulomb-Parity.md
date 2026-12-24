@@ -1,10 +1,21 @@
-# Single-phase Titan2D compatibility investigation
+# Titan2D method: Coulomb verification
 
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
 > The "standard" solver mentioned here was removed after commit `b6f90bc`. The compatibility candidate became the
 > default engine, the Titan2D method.
+
+This report derives the Titan2D method for Coulomb friction and compares it with the original Titan2D 4.2.0 on Colima.
+
+- **Single operators match.** Pressure, gravity, curvature, fluxes and forces agree with the original's restart files to
+  round-off.
+- **The full run passes the four screening criteria.** At 5 m and 150 s, runout is 1.12% higher, peak speed 3.08% higher,
+  and the maximum-depth footprint overlaps by 92%.
+- **The deposit differs.** Neither program comes to rest within 300 s, and the uniform grid keeps more material moving.
+- **It is not a field validation.** It compares two programs on one volcano.
+
+[Comparison with Titan2D](Titan2D-Sources-Comparison.md) continues with vents, Voellmy, second order and the adaptive mesh.
 
 ## Frozen reference and scope
 
@@ -439,6 +450,9 @@ observations and independent validation cases.
 
 ## Next steps towards closer native agreement
 
+> **Since this report,** the Titan2D method has gained [Titan2D's multilevel mesh](Titan2D-Sources-Comparison.md#adaptive-mesh). On
+> the original's own mesh a 60 s Colima flow overlaps it by 0.995. The list below shows the plan as written.
+
 The priority is to isolate discretization errors before changing the
 constitutive equations. The direct native audit agrees to roundoff on the
 sampled cells, the matched initial raster gives almost the same final scores,
@@ -495,30 +509,14 @@ and the explicit timestep everywhere, including the slowly moving deposit.
 
 ### Optional execution of the original Titan2D engine
 
-The first native-engine increment is implemented and verified. The
-[original Titan2D engine report](Titan2D-Native-Engine.md) records a replay
-of the independent Colima reference through the application, with identical
-native cell states and 100% footprint IoU. The remaining items above concern
-the independent Python solver.
-
-The engine executes the pinned native Titan2D 4.2.0 binary in an isolated
-Linux container through the normal job runner. It generates the input from
-validated scenario fields, preserves the raw adaptive XDMF/HDF outputs,
-run log, hashes, runtime identity and native cell statistics, and
-conservatively maps saved depth and momentum for playback and GIS export.
-The verified initial scope is first-order single-phase Coulomb with piles
-and a local UTM GeoTIFF. Additional native materials and release types
-require their own verification.
-
-This engine approach directly targets native solver reproducibility, while the
-adaptive Python work targets a closer independent implementation. Both can
-share the application and its configuration/output conventions. A new
-stopping model or changes to material parameters would constitute a separate
-physical-model experiment and need their own validation.
+titan3d can also run the original binary. Its [page](Titan2D-Native-Engine.md) shows a replay of the
+Colima reference with identical cell states. The steps above concern the Python solver. A new
+stopping model or other material parameters would be a separate physical experiment and would
+need its own validation.
 
 ## Artifacts and reproduction
 
-The benchmark directories are git-ignored and kept in the parity worktree.
+Git ignores the benchmark directories; they are kept locally.
 They include the pinned DEM, original raw XDMF/HDF, input scripts, logs,
 candidate per-second depth/momentum, initial terrain, dt arrays, extrema,
 manifests, and reports. Early candidate manifests record core source hashes;

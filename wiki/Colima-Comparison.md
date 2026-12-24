@@ -6,48 +6,9 @@
 > **Historical.** The titan3d solver compared here was removed after commit `b6f90bc`. Its runs cannot be
 > repeated from this repository. Single-phase flow now uses the [Titan2D method](Titan2D-Sources-Comparison.md).
 
-This is the historical uniform-grid comparison. The subsequent
-[AMR verification report](AMR-Verification.md) repeats the original Titan2D run
-and compares experimental titan3d AMR with the unchanged uniform 5 m solver,
-including new figures, numerical checks and measured runtime/memory costs.
-The [Titan2D Coulomb compatibility investigation](Titan2D-Coulomb-Parity.md)
-reproduces this baseline, verifies the original discrete equations against
-native restart files, and reports the opt-in profile against the same four
-screening criteria.
+This report compares the original Titan2D with the earlier titan3d solver on uniform grids. That solver matched the runout within 1 % at 5 m but failed the footprint criterion. Two reports followed: [AMR verification](AMR-Verification.md), which adds an adaptive mesh, and the [Coulomb verification](Titan2D-Coulomb-Parity.md), which led to today's engine.
 
-## Reading the terminology
-
-**AMR (Adaptive Mesh Refinement)** changes cell sizes during a simulation:
-smaller cells resolve fronts and other changing features, while larger cells
-reduce work elsewhere. Titan2D used AMR in this comparison, with a smallest saved
-cell size of about **3.533 m**. titan3d used separate uniform **10, 5 and 2.5 m**
-grids. Its active window changes the region evaluated, not the cell size.
-
-**First order / second order** describe the numerical method's expected error
-scaling, separately from mesh spacing. The selected Titan2D run is first order;
-titan3d uses MUSCL reconstruction and SSP-RK2 time integration. Limiters and sharp
-flow fronts can reduce the achieved order, so a second-order label alone does
-not establish closer agreement. An adaptive CFL time step changes time-step
-length; it does not make a fixed grid adaptive.
-
-The [wiki terminology page](Terminology.md) also defines DEM, UTM, CFL,
-MUSCL, SSP-RK2, leaf cells, sampled envelopes, runout, IoU, MAE, RMSE and mass
-balance. See [output and comparison metrics](Terminology.md#outputs-and-comparison-metrics)
-when interpreting the figures and screening results.
-
-## Plan
-
-- [x] Create `dev/colima-solver-comparison`.
-- [x] Inspect the upstream Colima case and identify release-shape differences.
-- [x] Confirm Docker availability and download the official Titan2D 4.2.0 binary.
-- [x] Establish a reproducible Linux container runtime and record binary/DEM hashes.
-- [x] Run Titan2D on the Colima DEM for 150 s, with saved states at shared times.
-- [x] Run titan3d with matched cylinder geometry and material inputs at 5 m;
-  include a coarser resolution check and explicitly document remaining model differences.
-- [x] Extract adaptive-cell state statistics, conservatively rasterise depth on
-  a common UTM grid, and compare footprints and depth errors.
-- [x] Produce maximum-depth/difference maps and speed/runout/volume time series.
-- [x] Test extraction and metrics on known synthetic data; publish results and limitations.
+Titan2D ran first order on an adaptive mesh, with a smallest saved cell of about **3.533 m**. titan3d ran second order (MUSCL, SSP-RK2) on uniform grids of **10, 5 and 2.5 m**. [Terminology](Terminology.md#outputs-and-comparison-metrics) defines the metrics.
 
 ## Comparison contract
 
@@ -82,13 +43,12 @@ Sources: [official release](https://github.com/TITAN2D/titan2d/releases/tag/v4.2
 
 ## Results — 2026-10-07
 
-Titan2D 4.2.0 was executed successfully in Docker Desktop's Linux engine.
-The comparison used the production titan3d solver, with a cylinder initialised
-only in the test harness. No production physics, friction values or parameters
-were fitted to the reference results. All four runs reached 150 s.
+Titan2D 4.2.0 ran in Docker Desktop's Linux engine. titan3d ran its production
+solver, with a cylinder that only the test harness could set up. We fitted no physics,
+friction value or parameter to the reference. All four runs reached 150 s.
 
-The 5 m run reproduces the general flow paths and final front distance closely,
-but does **not** pass all similarity screening criteria. The maximum-depth
+The 5 m run follows the same flow paths and comes close in final front distance,
+but it does **not** pass every screening criterion. The maximum-depth
 footprint overlaps by 68.09%, below the specified 70%; final deposit overlap is
 only 39.01%. Close runout alone does not establish numerical equivalence.
 Across all shared times, the 5 m front-distance RMSE is 80.16 m and speed RMSE
@@ -158,9 +118,9 @@ numbers are not a controlled performance comparison.
   defaults; its missing internal-friction shear term remains on the roadmap.
   Gravity is 9.8 m/s² in the upstream configuration and 9.81 m/s² in titan3d;
   dry-depth handling also differs. These effects have not been isolated here.
-- The web-app example in `Colima-Example.md` remains a 10 m **paraboloid adaptation**.
-  This benchmark bypasses that source shape in the test harness. The benchmark
-  results do not establish parity for the web-app example.
+- The web-app example was then a 10 m **paraboloid**; the harness used the cylinder.
+  These results therefore do not apply to that example. Today's
+  [Colima example](Colima-Example.md) uses the cylinder.
 
 ## Comparison figures
 
@@ -186,13 +146,9 @@ Published data accompanying the figures:
 - [Run environment and provenance (JSON)](../assets/colima-solver-comparison/provenance.json)
 - [Shared-state time series (CSV)](../assets/colima-solver-comparison/time_series.csv)
 
-The footprint screening criterion still fails as reported above; these figures
-illustrate the measured agreement and differences.
-
 ## Local artifacts
 
-Harness-generated artifacts remain local and git-ignored. Running the
-harness creates these files; published copies are linked above:
+The harness writes these files, which git ignores. The copies linked above are published:
 
 - Maximum-depth and difference figure: `backend/tests/out_colima_comparison/maximum-depth.png`
 - Speed, front distance and volume figure: `backend/tests/out_colima_comparison/time-series.png`
@@ -209,6 +165,9 @@ before extra environment fields were added to the harness, so the environment
 was recorded afterward in `provenance.json`. Core code remained unchanged.
 
 ## Reproduce on Windows with Docker Desktop
+
+The first block still works, and other reports use it to make the Titan2D reference. The
+titan3d commands document the original runs; their solver and `colima_report.py` were removed.
 
 Prerequisites: running Linux Docker engine, backend environment installed with
 `uv sync`, and `dem/colimafinemini.tif` from the documented upstream example.
@@ -255,7 +214,7 @@ plots from an already extracted, unchanged reference run; omit it after rerunnin
 Titan2D. `--check` reports a failed screening criterion with a nonzero exit code
 but still writes the plots and metrics.
 
-## Verification and next work
+## Tests
 
 Ten synthetic harness tests passed with HDF5 dependencies available: conservative
 transfer, clipping/dry cells, wet-union errors, three-resolution cylinder volume,
@@ -265,7 +224,6 @@ HDF5 test was run separately and passed. All 46 circular-import checks, ruff,
 formatting and backend ty checks passed. Pytest's output-directory exclusion
 prevents collecting the downloaded external Python 2 runtime.
 
-Next isolate differences using controlled gravity/terrain/stress experiments,
-then add planar analytic cases, other friction settings and Voellmy comparisons.
-Do not adjust physical parameters solely to match this footprint. These figures
+The [Coulomb verification](Titan2D-Coulomb-Parity.md) then isolated the causes of the
+differences, without changing physical parameters to fit this footprint. These figures
 compare model outputs and are not official hazard maps or field validation.

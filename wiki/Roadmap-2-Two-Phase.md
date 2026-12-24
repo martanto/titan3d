@@ -3,10 +3,9 @@
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-Status: experimental implementation complete; refined 150 s scientific
-acceptance deferred by the owner on 21 December 2026.
-Root checkout: `dev/pitman-le-plan`. Implementation:
-`ft/pitman-le-two-phase` in `.worktrees/pitman-le-two-phase`, retained until completion.
+Status: **complete as an experimental feature.** The owner deferred the refined 150 s acceptance runs
+on 21 December 2026 and ended the work on 24 December. For two-phase flow, use the
+[original engine](Titan2D-Native-Engine.md). The [verification](Pitman-Le-Verification.md) has the results.
 
 ## Goal and scope
 
@@ -15,10 +14,6 @@ The governing equations, closures and numerical method require a documented
 review of primary sources before coding. A rheology switch alone is insufficient.
 
 ## Implementation plan and progress tracker
-
-Resume from the same worktree and latest checkpoint commit. Update this checklist
-with test outcomes, remaining issues and the next action after each increment.
-Commit tested increments and record completed work in the daily changelog.
 
 - [x] **0. Planning:** record scope, time-step strategy and acceptance budgets
   in the root checkout.
@@ -212,6 +207,8 @@ build. Store test output under `backend/tests/out_pitman_le/`. Publish
 and the tracker, and log completed increments.
 
 ## Checkpoint log
+
+The log as written at the time, oldest entry first.
 
 - 2026-12-18 — Plan and acceptance criteria recorded in root checkout. Next:
   create feature worktree and establish development environment.

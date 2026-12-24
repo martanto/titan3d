@@ -8,20 +8,18 @@
 
 ## Scope
 
-The opt-in solver uses square parent cells of width `2 dx` and rectangular
-2 × 2 child patches of width `dx`. `dx` remains the finest solver and output
-spacing. There is one refinement level, a shared time step and no subcycling.
-The existing uniform solver remains the default and the fine-grid reference.
+The mesh has square parent cells of width `2 dx`, each of which can split into 2 × 2
+children of width `dx`. `dx` is the finest spacing and the spacing of the output. There
+is one refinement level, and all cells share one time step. The uniform solver is the
+default and the reference for the fine grid.
 
-Each location belongs to exactly one leaf cell. An explicit face graph joins
-leaves; a coarse face is split into two fine-length segments. This replaces
-duplicated patch ghost storage with direct neighbour reads. Every segment has
-one numerical flux, used by both owners. Consequently no separate post-step
-reflux register is needed: coarse updates already use the sum of fine fluxes
-at **both** RK stages. Boundary faces use transmissive exterior states.
+Each location belongs to exactly one leaf cell. A graph of faces joins the leaves, so a
+cell reads its neighbours directly and needs no ghost copies. A coarse face splits into
+two segments of fine length. Both owners of a segment use the same flux, at **both** RK
+stages, so the scheme conserves without a reflux register. Boundary faces use
+transmissive exterior states.
 
 ## Calculations to verify
-
 
 For leaf area A and segment length L, the finite-volume update is
 `dU/dt = -sum(sign F L)/A + S`. Internal mass and flat-bed momentum fluxes
@@ -76,8 +74,8 @@ The existing Colima reference uses Titan2D's first-order scheme.
 establish conservative coarse/fine flux matching.
 [Audusse et al. (2004)](https://doi.org/10.1137/S1064827503431090)
 provide the hydrostatic reconstruction and positivity/well-balancing framework.
-These references motivate the design; tests must establish the implemented
-properties, particularly at changing mesh interfaces.
+These references motivate the design. Tests must show that the code has these
+properties, above all where the mesh changes.
 
 ## Predeclared verification budgets
 

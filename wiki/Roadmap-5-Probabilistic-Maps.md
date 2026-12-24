@@ -1,13 +1,13 @@
 # 5. Probabilistic hazard maps from parameter sweeps
 
-Status: planned; start after roadmap item 4 is complete.
+Status: **planned.** Start after [erosion and entrainment](Roadmap-4-Erosion-Entrainment.md).
 
 ## Goal and scope
 
-Run reproducible ensembles and aggregate threshold exceedance on a common grid.
-Distinguish an unweighted scenario frequency from a probability estimated under
-specified parameter distributions and weights. Every map must state its sampling
-assumptions and retain the project's unofficial model-output caption.
+Run many scenarios with different parameters, and map how often the flow exceeds a
+threshold at each place. The share of scenarios is a probability only if the parameters
+have stated distributions and weights, so keep the two apart. Every map must state how
+its scenarios were chosen, and that it is not an official hazard map.
 
 ## Implementation plan
 

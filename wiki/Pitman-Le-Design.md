@@ -1,8 +1,12 @@
 # Pitman–Le two-phase numerical design
 
+This page derives the equations and the numerical method of titan3d's experimental two-phase solver. The
+[verification](Pitman-Le-Verification.md) reports how well it works; for two-phase flow we recommend the
+[original engine](Titan2D-Native-Engine.md).
+
 ## Reference
 
-The first increment implements the full original depth-averaged model of
+The solver implements the full original depth-averaged model of
 [Pitman and Le (2005), equations 3.25–3.28 and section 3(e)](https://doi.org/10.1098/rsta.2005.1596),
 using the six-state formulation of [Titan2D 4.2.0](https://github.com/TITAN2D/titan2d/tree/v4.2.0).
 In particular, its [fluxes](https://github.com/TITAN2D/titan2d/blob/v4.2.0/src/datstr/element2.C)
@@ -84,9 +88,9 @@ The shared-face CFL used in reference-scale application runs retains the
 Jacobian interval, uses the doubled sound increment at wet/dry interfaces
 and respects the native time-step cap. The application also selects the
 signed curvature-corrected normal stress from the upstream corrector.
-The normal-stress floor and other face-wave variants remain available for
-controlled solver diagnostics. The application uses the same operators as
-the passing refined Colima stages. The explicit reference-scale profile
+The normal-stress floor and other face-wave variants remain for
+diagnostics. The application uses the same operators as the refined Colima
+stages that passed. The explicit reference-scale profile
 records nonhyperbolic states while the dimensional profile rejects them.
 The reference calculation uses those terms and the upstream componentwise
 curvature correction on solid basal friction. It retains a conservative
@@ -97,7 +101,7 @@ projection described below.
 `tests/test_pitman_le_reference.py` independently translates upstream
 nondimensional fluxes in both directions, wave estimates, terrain source
 terms and drag into SI and checks the corresponding Python calculations.
-This detects scaling and state-layout errors before full-domain comparison.
+This finds errors in scaling and state layout before a full-domain comparison.
 The [native operator audit](Pitman-Le-Operator-Audit.md) replays stored
 Titan2D velocities, slopes, fluxes, corrector states and time-step estimates.
 
@@ -203,7 +207,7 @@ original full-depth normalization.
 ## Verification
 
 Use the predeclared budgets, time steps, Colima reference and runtime budget
-in [the roadmap tracker](Roadmap-2-Two-Phase.md). Test fluxes and
+in [the plan](Roadmap-2-Two-Phase.md). Test fluxes and
 source updates independently, the analytical drag relaxation invariant,
 constant-concentration hydrostatic rest, symmetry, wet/dry propagation,
 phase volumes with sources/outflow, and actual directional eigenvalues.

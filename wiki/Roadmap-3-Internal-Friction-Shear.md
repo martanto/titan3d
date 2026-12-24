@@ -1,13 +1,12 @@
 # 3. Internal-friction shear term
 
-Status: implemented and verified in the opt-in uniform Titan2D 4.2.0 Coulomb
-profile. See [derivation and numerical verification](Titan2D-Coulomb-Parity.md).
-Reference-compatible AMR and additional model combinations remain future work.
+Status: **complete** for Coulomb friction. The Titan2D method, the default engine, includes the term on
+the uniform and the [adaptive mesh](Titan2D-Sources-Comparison.md#adaptive-mesh). See the
+[derivation and verification](Titan2D-Coulomb-Parity.md).
 
 ## Goal and scope
 
-Review and add the missing lateral/internal shear contribution where supported
-by the governing model. Existing Savage–Hutter earth-pressure coefficients use
+Add the missing internal shear term where the governing model supports it. Existing Savage–Hutter earth-pressure coefficients use
 the internal friction angle; distinguish that contribution from the new term
 to prevent double counting.
 

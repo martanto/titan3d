@@ -1,9 +1,6 @@
 # Backend
 
-`backend/` is a [uv](https://docs.astral.sh/uv/) project (Python 3.12) with the package `titan3d` in a src layout.
-
-For definitions of solver acronyms and data fields, see
-[Terminology](Terminology.md).
+`backend/` is a [uv](https://docs.astral.sh/uv/) project with the package `titan3d` in a src layout. It needs Python 3.11 or later; a checkout uses 3.12. [Terminology](Terminology.md) defines the solver terms and data fields.
 
 ```bash
 cd backend
@@ -37,11 +34,13 @@ src/titan3d/
 | `numerics.py` | Shared helpers: minmod limiter, velocity with dry cells |
 | `measurements.py` | Discharge across lines, depth and speed at points, from the saved states |
 | `rheology.py` | Savage–Hutter `k_act/k_pas` for two-phase flow |
+| `cpu.py` | Number of CPUs for a run: all but two, or fewer with `numerics.n_jobs` |
 | `curvature.py` | Slope cosine and second derivatives of the bed, from the grid or as Titan2D samples them from the DEM |
 | `sources.py` | Paraboloid and cylinder piles, reference nine-node paraboloid/cylinder integration; `SampledVents` (Titan2D's rules) and, for two-phase flow, `FluxSources`, which integrates influx exactly over any time step |
-| `titan2d_method.py`, `titan2d_method_numba.py`, `titan2d_method_solver.py` | Titan2D method: Coulomb or Voellmy, vents, first- or second-order HLL, projected gravity, reference pressure, cross-shear, directional curvature, explicit corrector and scaled timestep/dry cutoff; NumPy and Numba, uniform float64 |
+| `titan2d_method.py`, `titan2d_method_numba.py`, `titan2d_method_solver.py` | Titan2D method: Coulomb, Voellmy or Pouliquen–Forterre; piles and vents; first- or second-order HLL; projected gravity, reference pressure, cross-shear and directional curvature; explicit corrector; scaled time step and dry depth. NumPy and Numba, uniform grid, float64 |
 | `titan2d_method_mesh.py`, `titan2d_method_adaptive.py` | Titan2D's multilevel adaptive mesh for the Titan2D method: quadtree with upstream's refinement, buffer and merging rules; conservative fluxes between cell sizes; output on the regular grid. Numba only |
 | `native_output.py` | Read complete native adaptive XDMF/HDF cell states, integrate native statistics, map conserved depth and momentum to the output raster |
+| `pitman_le.py`, `pitman_le_kernels.py`, `pitman_le_numerics.py`, `pitman_le_sparse.py` | Experimental two-phase solver; see its [design](Pitman-Le-Design.md) |
 | `amr_mesh.py` | Mesh of two-phase flow: one-level parent/child leaf ownership, shared face segments, conservative restriction and equilibrium-aware water-fill prolongation |
 | `terrain.py` | Synthetic volcano and inclined plane (tests, demos) |
 | `dem.py` | `inspect_tiles`, `stitch_tiles` → `MosaicInfo`, `load_domain` (local UTM, coverage check, gap fill), `preview_grid`, `utm_crs_for`, coordinate transforms |
@@ -49,17 +48,7 @@ src/titan3d/
 | `stats.py` | `FrameStats` and `frame_stats` (volume fractions, hmax, umax, area, runout) |
 | `export.py` | Viewer bundle and terrain preview (quantised, zlib + base64), GeoTIFF writer, inundation GeoJSON and KML |
 
-Use the core directly:
-
-`run_scenario` uses the Titan2D method unless `FlowParams(model=FlowModel.PITMAN_LE)`
-selects two-phase flow. `titan2d_method=Titan2DMethodParams(...)` sets its scales and order. Use `load_domain(...,
-reference_terrain=True)` for a georeferenced grid, `PileSource` with the desired
-`PileShape`, and `FluxSource` for vents. Add `amr=True`, and `adaptive=True` in `load_domain`, for
-Titan2D's adaptive mesh. It accepts float64 single-phase
-flow, Coulomb with Savage–Hutter or Voellmy with hydrostatic pressure, and reports its resolved scales, actual
-timestep extrema and mass residual. See the
-[Colima verification](Titan2D-Coulomb-Parity.md) for the matched native
-operator audit, results and adaptive-mesh limitations.
+To call the core directly:
 
 ```python
 from pathlib import Path
@@ -75,23 +64,32 @@ res = run_scenario(sc, Path("out"))
 print(res.stats[-1], res.h_max.max())
 ```
 
+- `run_scenario` uses the Titan2D method. `FlowParams(model=FlowModel.PITMAN_LE)` selects two-phase flow.
+- `titan2d_method=Titan2DMethodParams(...)` sets the scales and the order.
+- `load_domain(..., reference_terrain=True)` samples slopes and curvature as Titan2D does.
+- `PileSource` takes a `PileShape`; `FluxSource` describes a vent.
+- For Titan2D's adaptive mesh, pass `adaptive=True` to `load_domain` and `amr=True` to the scenario.
+
+Single-phase flow needs float64. A run reports its resolved scales, its shortest and longest time steps, and its mass residual. The [Coulomb verification](Titan2D-Coulomb-Parity.md) compares its operators with the original's.
+
 ### `api/`: the web layer
 
 | Part | Files | Role |
 |---|---|---|
 | App | `main.py` | `create_app()` and `create_api_app()`: versioned routes, database ownership and migration checks, orphan recovery, DEM registration, dispatcher, trusted hosts, CORS, gzip, optional basic auth, frontend cache headers and `AppError` handler |
-| Routes | `routes/health.py`, `queue.py`, `dems.py`, `simulations.py`, `scenarios.py`, `system.py` | HTTP only, under `/api/v1`: parse, call a controller, return a model or file |
+| Routes | `routes/health.py`, `queue.py`, `capabilities.py`, `dems.py`, `simulations.py`, `scenarios.py`, `system.py` | HTTP only, under `/api/v1`: parse, call a controller, return a model or file |
 | Controllers | `controllers/dem_controller.py`, `simulation_controller.py`, `scenario_controller.py`, `system_controller.py` | Upload streaming, stitching thread, previews; submit with coverage check, list, cancel, duplicate, delete, artifacts; estimate; YAML; system health (psutil disk/memory/CPU, SQLite/MySQL probe, queue, Numba, DEM store, storage sizes; cached 5 min; clear regenerable caches) |
 | Schemas | `schemas/scenario.py`, `scenario_yaml.py`, `simulation.py`, `dem.py`, `system.py` | `ScenarioRequest` and sub-models, YAML import/export, response models, system health and typed queue snapshot |
 | Workers | `workers/runner.py`, `dispatcher.py` | `execute_run` (shared with the CLI), `worker_main` (child process), `build_bundle`; `Dispatcher` (launch, reap, recover, report readiness from recent successful polls) |
-| Native worker | `workers/native_titan2d.py` | Validate pinned official binary/runtime, generate input, execute labelled isolated Docker container, stream native states, handle cancellation and preserve provenance |
+| Original engine | `workers/native_titan2d.py` | Checks the pinned binary and runtime, writes the input, runs a labelled container without network access, reads the states as they arrive, cancels, and records provenance |
 | Titan2D setup | `workers/titan2d_setup.py` | Checklist shared by `titan2d setup --check` and the System page; installs Docker, the image and the toolchain |
-| Errors | `errors.py` | `BadRequest` 400, `NotFound` 404, `Conflict` 409, `PayloadTooLarge` 413, `Unprocessable` 422, `ServiceUnavailable` 503 |
+| Example data | `workers/example_data.py` | Downloads and checks the Colima example |
+| Errors | `errors.py` | `BadRequest` 400, `NotFound` 404, `Conflict` 409, `PayloadTooLarge` 413, `Unprocessable` 422, `BadGateway` 502, `ServiceUnavailable` 503 |
 | DI | `deps.py` | Controllers from `app.state` via `Annotated[..., Depends]` |
 
 ### `db/`: persistence
 
-SQLAlchemy Core provides process-local engines for SQLite and MySQL. SQLite retains WAL, a 30 s busy timeout and foreign keys. Alembic tracks revisions in `titan3d_alembic_version`.
+Each process has its own SQLAlchemy Core engine, for SQLite or MySQL. SQLite uses WAL, a 30 s busy timeout and foreign keys. Alembic records revisions in `titan3d_alembic_version`.
 
 | Table | Key columns |
 |---|---|
@@ -99,7 +97,7 @@ SQLAlchemy Core provides process-local engines for SQLite and MySQL. SQLite reta
 | `jobs` | id, name, dem_id, status (`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`), scenario_json, provenance_json, grid_json, parent_job_id, pid, timestamps, heartbeat_at, progress columns (sim_t, steps, frames, elapsed_s, eta_s, hmax, umax, runout, area, vol_in_domain, vol_out, released_m3), error, cancel_requested |
 | `job_frames` | job_id, k, stats_json |
 
-`repositories.py` owns application CRUD and job status transitions. Alembic and offline database commands manage schema and catalog copies. Job claims are atomic (`UPDATE … WHERE status = 'queued'`). Each server holds an exclusive ownership lock for its output directory and catalog for its lifetime. Local startups apply pending Alembic revisions automatically; staging and production require an explicit `database migrate`.
+`repositories.py` holds all application queries and job status changes; Alembic and the offline `database` commands handle the schema and copies. A worker claims a job atomically (`UPDATE … WHERE status = 'queued'`). While it runs, a server locks its output directory and catalog for itself. With `APP_ENV=local` it applies pending Alembic revisions at startup; staging and production need an explicit `database migrate`.
 
 ## Run artifacts
 
@@ -128,27 +126,11 @@ The **project folder** is `TITAN3D_HOME` (or `titan3d --home`) if set, else the 
 
 ## CLI
 
-The [CLI Reference](CLI-Reference.md) explains every command and option. `tests/test_cli_docs.py` fails when it misses one.
-
-Database administration uses `uv run titan3d database --help`. See [deployment and migration instructions](../deploy/README.md#database-management).
-
-| Command | Purpose |
-|---|---|
-| `titan3d serve [--host] [--port] [--reload]` | Run the API and UI with uvicorn (`create_app` factory) |
-| `titan3d api serve [--host] [--port] [--reload]` | Run the versioned API only (`create_api_app` factory) |
-| `titan3d run --dem PATH [-c scenario.yaml] [--engine titan2d-method\|titan2d] [--dx] [--amr / --no-amr] [--backend] [--precision] [--n-jobs N] [--material MAP.tif] [-o OUT]` | Headless run through `execute_run`, with progress lines |
-| `titan3d example colima [-o FOLDER] [--archive FILE]` | Download the Colima terrain, made-up material map and scenario (2 MB) |
-| `titan3d titan2d setup [--check] [--yes] [--archive FILE]` | Check for Docker and the original Titan2D engine, and install what is missing |
-| `titan3d env init [--force]` | Create `.env` in the project folder; keeps an existing file unless `--force` |
-| `titan3d init-config [-o scenario.yaml]` | Commented default scenario |
-| `titan3d stitch-dem INPUTS... -o mosaic.tif` | Stitch tiles or folders |
-| `titan3d openapi [-o openapi.json]` | Regenerate the committed API schema |
-| `titan3d build` | Make and check the PyPI package with the UI (git checkout only); see [Releasing](Releasing.md) |
-| `titan3d database <command>` | Migrate, status, check, history, revision, backup, restore, transfer and maintenance |
+The [CLI Reference](CLI-Reference.md) explains every command and option; `tests/test_cli_docs.py` fails when it misses one. For `titan3d database`, see also [database management](../deploy/README.md#database-management).
 
 ## Tests
 
-Run `uv run pytest` in `backend/`. After API v1 and database integration, the combined SQLite/MySQL suite passed 321 tests with one optional real-DEM test skipped on 22 December 2026. [MySQL testing](../deploy/README.md#mysql-integration-tests) requires a disposable catalog. Saved Titan2D results for comparison are in `backend/tests/titan2d_reference/`. Outputs are written next to tests as `tests/out_*`, which is git-ignored.
+Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests) has the latest totals and the options for MySQL and real terrain. Tests write to `tests/out_*`, which git ignores. Saved Titan2D results are in `backend/tests/titan2d_reference/`.
 
 | File | Covers |
 |---|---|

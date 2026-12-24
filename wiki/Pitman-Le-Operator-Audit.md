@@ -1,11 +1,15 @@
 # Pitman–Le native parameter and operator audit
 
-18 December 2026. Reference is the preserved official Titan2D 4.2.0
-Colima two-phase run. The calculations below replay the last integration
+18 December 2026. This audit replays single time steps of the official Titan2D 4.2.0 Colima
+two-phase run and compares each operator with the Python version. **All selected cells and faces
+match.** The audit also led to the corrections listed in [section 2](#2-numerical-step). It does not
+show agreement over a full run; for that, see the [verification](Pitman-Le-Verification.md).
+
+The calculations below replay the last integration
 step at the saved physical times 1, 5, 14, 32 and 50 s, using the native
 HDF5 previous state, derivatives, gravity, curvature, flux and time-step
-arrays. These are individual native steps, not averages over the output
-intervals. The earlier 150 s candidate and its error trace remain available.
+arrays. Each is an individual native step, not an average over an output
+interval.
 
 ## 1. Input parameters
 

@@ -41,7 +41,7 @@ the places that differ.
 
    Write the number **without quotes**. The Table tab saves new values as text, which the next step can't read.
 4. Choose **Export → GeoJSON** and save the file as `classes.geojson`.
-5. Convert it, from the `backend/` folder:
+5. Convert it. `rio` comes with the source code; run it from the `backend/` folder:
 
    ```bash
    uv run rio rasterize classes.geojson material.tif --property code --res 0.0001
@@ -50,7 +50,7 @@ the places that differ.
 `--res 0.0001` is the pixel size in degrees, about 11 m. For narrow channels use `0.00005`.
 
 **Outlines from GIS software:** export them as GeoJSON in longitude/latitude (EPSG:4326), with a whole-number field
-`code`, then run step 5. We have not tested an export from QGIS or ArcGIS.
+`code`, then run step 5. Exports from QGIS and ArcGIS are untested.
 
 ### Option B: use a land-cover map
 
@@ -98,8 +98,8 @@ broken up or missed, however detailed the map is.
 
 ## 4. Calibrate the angles
 
-There is no reliable table of angles for surface types. The best angle depends on the flow and the terrain data as well
-as the surface. For the 2005 block-and-ash flow in Colima's La Arena ravine, Titan2D studies with one angle found:
+No reliable table of angles for surface types exists. The best angle depends on the flow and the terrain data as much
+as on the surface. For the 2005 block-and-ash flow in Colima's La Arena ravine, Titan2D studies with one angle found:
 
 | Terrain resolution | Best φ<sub>bed</sub> |
 |---|---|

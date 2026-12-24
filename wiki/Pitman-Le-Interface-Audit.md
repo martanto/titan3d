@@ -3,8 +3,22 @@
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-18 December 2026. Follow-up to the [native operator audit](Pitman-Le-Operator-Audit.md)
-at checkpoint `6550597`. The 10 m default full-domain Colima pilot uses the
+This is the working record of 18–21 December 2026, in the order the work was done. It continues the
+[native operator audit](Pitman-Le-Operator-Audit.md). The [verification report](Pitman-Le-Verification.md) has
+the final results.
+
+**What it found:**
+
+- The Python fluxes match the original at 530,379 interfaces. What differs is a safeguard for very thin solid layers.
+- Sampling the terrain as Titan2D does, on its original 20 m grid, improved every field comparison at 15 s.
+- With that terrain, signed normal stress and the shared-face time step, the 10 m grid passes all six checks up to 50 s.
+- At 150 s the 10 m grids fail one check, maximum runout (27%). They miss a small, late pool that finer grids reproduce
+  when they start from the original's state.
+- The 5 m runs pass every check up to 58 s (uniform) and 43 s (adaptive), where they were stopped.
+
+## Starting point
+
+The audit starts at checkpoint `6550597`. The 10 m default full-domain Colima pilot uses the
 same reference-scale profile and preserves a one-second exact checkpoint
 through each saved output. Its first 16 float32 frames, t = 0–15 s, match
 the previous cropped 10 m literal-wave diagnostic bit for bit.
@@ -247,8 +261,8 @@ The optional shared-face CFL has also been integrated into the solver and
 its first six production frames match the independent diagnostic exactly.
 The benchmark runner's `--native-terrain`, `--face-cfl` and `--signed-normal`
 switches explicitly identify the selected operators in the checkpoint
-signature. The combined signed-normal/face-CFL production diagnostic is
-being checked through 35 s before a long-duration extension.
+signature. The combined signed-normal/face-CFL case is
+[reported at 35 s](#combined-production-profile-at-35-seconds).
 
 The full backend regression suite passed 198 tests, with two optional
 skips. The HDF5 extraction test also passed separately with `h5py` enabled;
@@ -271,8 +285,8 @@ envelope and final runout match the uniform result exactly (IoU 1,
 zero depth error and zero relative runout error). All saved time-step
 counts match, and the six-state frames match through t=13 s; small
 momentum/state differences appear at 14–15 s without changing the
-sampled depth envelope. The adaptive case resumes its own exact 15 s
-checkpoint for the 35 s verification.
+sampled depth envelope. The adaptive case continued from its own exact 15 s
+checkpoint to 35 s.
 
 The staged verification tool preserves every prior checkpoint, creates
 per-stage screening reports, checks phase conservation, and advances only
@@ -360,10 +374,7 @@ occurred during 8645 steps and remain a scientific limitation.
 
 The complete report is preserved in
 `backend/tests/out_pitman_le/production-native-face-cfl-signed-10m-full-35-report/`.
-The exact uniform checkpoint passed all staged gates and is extending to
-50 s. The 10–20 m adaptive checkpoint is extending to 35 s, with the
-agreed uniform/adaptive comparison applied after the adaptive stage completes.
-The original 150 s reference and all earlier failed cases remain preserved.
+The exact uniform checkpoint passed all staged gates. The original 150 s reference and all earlier failed cases remain preserved.
 
 The complete backend suite with HDF5 enabled passed 199 tests and skipped
 only the optional local Semeru DEM test. The 35 s time-resolved error
@@ -381,8 +392,7 @@ and concentration MAE 0.34 pp. The adaptive and uniform 10 m maximum
 depth envelopes have IoU 0.999964, RMSE 0.000198 m and maximum absolute
 difference 0.00791 m. Final and maximum sampled runout are identical.
 The maximum phase budget error is 5.11e-16. The adaptive journal and mesh
-comparison both pass. The next adaptive stage begins after the uniform
-50 s screening completes.
+comparison both pass.
 
 ## Uniform and adaptive production comparison at 50 seconds
 
@@ -402,13 +412,10 @@ comparison gate at 50 s. All tolerances remain unchanged.
 The uniform run completed 16076 steps in 5037.6 s. Adaptive completed
 16079 steps in 5241.2 s. The meshes also pass their two comparison
 budgets (maximum-depth IoU 0.998738 and zero runout difference).
-Both exact checkpoint extensions toward 150 s are active.
 
-By 06:51 ICT, uniform has reached 67 s and adaptive 63 s. The computational
-cost increases with the active-window area and decreasing CFL time step.
-The four-hour target for the full suite has been exceeded. The saved
-checkpoints and staged verification remain active. Both trajectories
-continue to record complex directional characteristics.
+The cost grows with the area of the active window and as the CFL time step
+shrinks. The full suite exceeded its four-hour target. Both runs still
+recorded complex directional characteristics.
 
 ## Post-50 s depth diagnostic
 
@@ -428,9 +435,8 @@ that the reduced candidate wet area arises during numerical evolution.
 The 5 m raster retains 30900 m². The native phase inventories at 65 s
 are 99922 and 43054 m³, close to the candidate 99749 and 42750 m³.
 Late native inventories increase further; candidate conservation
-remains separately measured. A same-state front replay at 10 m, 5 m
-and 2.5 m and conservative raster-resolution audit through 150 s
-are underway to quantify spatial discretization effects.
+remains separately measured. The next section measures the effect of
+resolution with a same-state front replay and a raster audit through 150 s.
 
 ## Resolution-controlled front replay
 
@@ -458,8 +464,8 @@ simulated seconds:
 
 The 10 m and 5 m wet-area errors are 10.25% and 2.77%; peak-depth
 errors are 21.18% and 3.61%. Phase budgets are below 4e-16, including
-the recorded crop outflow. The independent 2.5 m two-second replay
-remains in progress. These short, common-initial-state tests measure
+the recorded crop outflow. The 2.5 m replay is
+[reported below](#arithmetic-equivalent-acceleration-and-continuation). These short, common-initial-state tests measure
 local numerical diffusion and support the need for a resolution
 assessment without replacing the original full-history comparison.
 
@@ -498,13 +504,11 @@ The original benchmark directories remain preserved, including their
 original numerical digest. The migration records contain both digests,
 checkpoint SHA-256 values and parity traces.
 
-The current production continuations are
+The runs continued in
 `production-native-face-cfl-signed-10m-full-accelerated` and
 `production-native-face-cfl-signed-amr-10m-full-accelerated`, both
 under `backend/tests/out_pitman_le/`. Their restart frames at 69 s
-and 65 s match the originals exactly. The detached stage supervisor
-continues both to 150 s and compares the two meshes after completion.
-All field and phase-volume acceptance budgets are unchanged.
+and 65 s match the originals exactly. All field and phase-volume acceptance budgets are unchanged.
 
 ```powershell
 uv run python tests/pitman_le_acceleration_parity.py <checkpoint> --baseline-package <original-package-root> --output <proof.json>
@@ -518,12 +522,9 @@ module import checks, ruff and ty checks pass.
 The first full output interval after migration completed in 488.3 s
 for uniform (69–70 s) and 561.2 s for adaptive (65–66 s), consistent
 with the independent performance comparison. At 70 s the uniform
-wet runout is 6952 m versus native 6630 m (4.86% error). A detached
-read-only intermediate reporter generates complete reference and
-mesh comparison traces at common saved times 75, 90, 105, 120 and
-135 s while the original 150 s acceptance supervisor continues.
+wet runout is 6952 m versus native 6630 m (4.86% error).
 
-The 2.5 m front replay completed at 07:46 ICT. At 67 s, it retains
+At 67 s, the 2.5 m front replay retains
 24156.25 m² of wet area (1.00% error), peak depth 0.27979 m (14.43%
 error), and wet runout 6178.90 m (0.29% error). Its 2680 steps take
 2768.7 s on the independently replayed original numerical source,
@@ -539,16 +540,13 @@ maximum-depth footprint IoU 0.76958, NRMSE 8.39%, and fraction
 MAE 0.333 pp. The cumulative phase budget is <= 1.03e-15.
 The candidate wet extent at 75 s is smaller than the reference
 (9100 versus 34613 m²), while the interval depth-envelope and
-runout criteria pass. The adaptive calculation reached 70 s at
-08:06 ICT. Common 75 s reference and mesh screening is queued.
+runout criteria pass.
 
 The accelerated adaptive 75 s prefix also passes every native criterion:
 runout error 2.25%, peak solid/fluid 0.48%/1.32%, IoU 0.76924, depth
 NRMSE 8.39%, fraction MAE 0.334 pp. The common 75 s mesh comparison
 passes all gates (sampled maximum-depth IoU 0.996835, final and maximum
-runout error 0.196%, phase budget <= 1.20e-15). The detached intermediate
-reporting monitor completed the first stage successfully at 08:58 ICT.
-Uniform 80 s and adaptive 75 s remain active toward 150 s.
+runout error 0.196%, phase budget <= 1.20e-15).
 
 ## Completed 150 s uniform comparison and late runout diagnosis
 
@@ -572,8 +570,7 @@ maximum is 9965.51 m at 134 s. The candidate's final wet output is
 78 s. Both mesh modes passed five field gates at the common 90 s
 comparison, with dry candidates and a wet native endpoint. Their
 depth-envelope IoU is 0.99619 and their maximum sampled runout
-difference is 0.194%. The adaptive full calculation reached 102 s
-at 14:16 ICT and remains active.
+difference is 0.194%.
 
 The downstream native maximum lies at (640330.17, 2149143.16) m.
 An exact 410 m square audit around this location finds that the
@@ -626,22 +623,17 @@ reaching 9947.09 m with a 0.185% maximum sampled runout error relative
 to the native 9965.51 m. It is dry at 145 s, as is the native local
 solution. All these replays start from the native 130 s state, so
 they demonstrate feasibility of spatial resolution without establishing
-full-history acceptance. A new full-domain 5 m uniform candidate
-began at 14:28 ICT, using the same production numerical digest, original
-pile, material, geometry and timestep policy. Its 15, 25 and 35 s
-stages will advance only when each reference and phase gate passes.
-The 10–20 m adaptive 150 s calculation continues independently.
+full-history acceptance. A new full-domain 5 m uniform run therefore
+started with the same numerical digest, pile, material, geometry and
+time-step policy. Each stage began only after the previous one passed.
 
 The full-domain 5 m pilot passes all six 15 s reference criteria:
 runout error 2.34%, peak solid/fluid speed error 2.58%/2.66%,
 maximum-depth IoU 0.97272, NRMSE 5.18%, fraction MAE 0.203 pp.
 It completes 3969 steps in 393.5 s and phase budget remains
-below 4.38e-16. The exact continuation to 25 s has started.
-The HDF5-enabled full backend regression in the normal workstation
+below 4.38e-16. The HDF5-enabled full backend regression in the normal workstation
 context passes all 200 tests with one optional Semeru DEM skip.
-All 51 module-import checks pass. The managed sandbox's Windows
-performance-counter access limitation was resolved by running the
-system-health checks in the normal workstation context.
+All 51 module-import checks pass.
 
 ## Directional characteristics of the original Colima states
 
@@ -672,7 +664,7 @@ nonhyperbolic frozen directional states, including during the late
 runout-defining ponding. Numerical agreement with it assesses the
 compatibility experiment. The strict dimensional solver retains the
 directional guard. These findings complete the direct native regime
-assessment while full-history runout validation remains open.
+assessment. Full-history runout remains unvalidated.
 
 ```powershell
 uv run --with h5py python tests/pitman_le_native_characteristics.py --output tests/out_pitman_le/native-characteristics-audit.json
@@ -689,8 +681,8 @@ the final comparison.
 The full-domain 5 m pilot passed the 25 s screening gate with runout
 error 1.46%, peak solid/fluid speed errors 1.59%/0.16%, footprint IoU
 0.89657, depth NRMSE 5.98%, and fraction MAE 0.206 pp. The phase
-budget remains below 5.84e-16. Its cumulative 10447 steps took 1813.0 s;
-the exact checkpoint has resumed to 35 s. Both the 5 m and 10 m
+budget remains below 5.84e-16. Its cumulative 10447 steps took 1813.0 s.
+Both the 5 m and 10 m
 profiles meet the early interval tolerances, with different local
 depth and footprint errors.
 
@@ -755,10 +747,8 @@ both numerical revisions are preserved in the migration record:
 The full HDF5 regression passes 203 tests, with one optional Semeru
 terrain skip. The 52 circular-import checks, 41 focused solver checks,
 ruff and ty all pass. The actual continuation starts from the exact
-35 s comparison frame and automatically evaluates 50 and 150 s gates.
-An initial Windows output-file lock during the frame check was resolved
-by restarting from the intact 35 s checkpoint. The resumed output
-matches the preserved original frame exactly.
+35 s comparison frame, and its output matches the preserved original
+frame exactly.
 
 The 5–10 m adaptive pilot completes the 15 s stage in 3969 steps and
 408.0 s. All reference gates pass, with runout error 2.34%, footprint
@@ -769,8 +759,7 @@ wet-area footprint (IoU 1.0), zero runout difference, and maximum
 depth RMSE 0.000609 m. The initial comparison used the preserved
 old-revision uniform directory and was correctly rejected by the
 provenance check. The migrated uniform directory carries the same
-numerical revision and the exact preserved frames. The 25 s
-adaptive continuation is active.
+numerical revision and the exact preserved frames.
 
 The refined adaptive 25 s stage also passes all six native field gates
 and all three same-grid mesh gates. The 10449-step history takes 1982.2 s
@@ -780,22 +769,20 @@ solid-fraction MAE 0.206 pp and phase budget <= 5.84e-16. The migrated
 uniform comparison has IoU 0.999941, zero final and maximum sampled
 runout difference and maximum-depth RMSE 0.000590 m. The reports are
 `production-native-face-cfl-signed-amr-5m-pilot-25-report/metrics.json`
-and `production-signed-5m-mesh-25-report/mesh-metrics.json`. The exact
-25 s adaptive checkpoint resumes toward 35 s with unchanged gates.
+and `production-signed-5m-mesh-25-report/mesh-metrics.json`.
 
 The read-only 40 s report of the sparse uniform continuation passes
 all six reference field gates. Runout error is 1.30%, solid/fluid
 peak-speed errors 0.75%/1.91%, maximum-depth footprint IoU 0.80607,
 depth NRMSE 6.53% and solid-fraction MAE 0.218 pp. The phase-budget
 bound through 42 s is <= 1.03e-15. The report is
-`production-native-face-cfl-signed-5m-full-sparse-40-report/metrics.json`;
-the formal 50 s stage continues without changes to the solver or gates.
+`production-native-face-cfl-signed-5m-full-sparse-40-report/metrics.json`.
 
 A read-only thread-scaling check from the frozen 5 m 35 s state
 compares four and eight Numba threads for 21 steps. The state, time
 steps, phase budgets, historical maxima and characteristic diagnostics
 are identical. Twenty timed steps with both long runs active take
-11.64 s with four threads and 12.55 s with eight. Keep four threads;
+11.64 s with four threads and 12.55 s with eight, so the runs kept four;
 see local `5m-35-thread-check.json` and the two detailed captures.
 
 The refined adaptive 35 s stage passes all six native reference
@@ -807,9 +794,6 @@ three gates, with footprint IoU 0.999525, zero final and maximum sampled
 runout difference and maximum-depth RMSE 0.002345 m. Reports:
 `production-native-face-cfl-signed-amr-5m-pilot-35-report/metrics.json`
 and `production-signed-5m-mesh-35-report/mesh-metrics.json`.
-The full adaptive supervisor confirms the passing stage and waits for
-the uniform 50 s reference gate before continuing from its exact 35 s
-checkpoint.
 
 The refined uniform 50 s gate passes all six reference field criteria
 and the phase budget. The full-domain 33828-step run takes 16667.2 s
@@ -817,18 +801,15 @@ cumulative wall. Runout error is 3.30%, solid/fluid peak-speed errors
 3.82%/1.91%, maximum-depth footprint IoU 0.78225, depth NRMSE 6.75%,
 solid-fraction MAE 0.235 pp and phase budget <= 1.20e-15. Report:
 `production-native-face-cfl-signed-5m-full-sparse-50-report/metrics.json`.
-The uniform 150 s continuation and adaptive 50 s continuation both
-start from their exact verified checkpoints. Full-duration dry-endpoint
-runout acceptance remains the outstanding gate.
+Full-duration runout at the dry endpoint remains the outstanding gate.
 
 A further profile of twenty cached reference steps from the frozen
 35 s state separates transport (2.64 s), shared-face time-step work
 (1.43 s), characteristic diagnostics (1.55 s) and maxima (1.36 s).
 An isolated changed-cell maxima prototype retains exact state and
 historical maxima over 21 steps. Timed step work is 9.01 s versus
-9.34 s with the current solver (1.04x). The modest improvement does
-not warrant a new numerical revision during the ongoing full-duration
-runs. The local proof is `5m-35-sparse-maxima-prototype.json`.
+9.34 s with the current solver (1.04x), too small a gain for a new
+numerical revision. The local proof is `5m-35-sparse-maxima-prototype.json`.
 
 ## Experimental completion and deferred full-history screening
 

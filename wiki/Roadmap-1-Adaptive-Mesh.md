@@ -6,16 +6,12 @@
 > This single-phase increment was removed with the earlier solver after commit `b6f90bc`. Its leaf mesh serves
 > two-phase flow; single-phase flow uses [Titan2D's multilevel mesh](Titan2D-Sources-Comparison.md#adaptive-mesh).
 
-Status: complete for the experimental one-level increment on `ft/adaptive-mesh-refinement`.
-The uniform solver remains the default. See [verification and measured limits](AMR-Verification.md).
+Status: **complete**, as an experimental mesh with one level. See the [verification](AMR-Verification.md).
 
-Numerical contract: [AMR design](AMR-Design.md). The implemented first increment
-uses 2 × 2 child patches, a shared leaf-face graph and one shared time step.
-`dx` is the finest cell and output spacing; parent cells have width `2 dx`.
-
-AMR means **Adaptive Mesh Refinement**: changing computational cell sizes where
-detail is needed. See [Terminology](Terminology.md#mesh-and-resolution)
-for its distinction from active windows, adaptive time steps and numerical order.
+The [design](AMR-Design.md) has the numerical contract. Parent cells of `2 dx` split into 2 × 2
+children of `dx`, which is also the output spacing, and all cells share one time step.
+[Terminology](Terminology.md#mesh-and-resolution) explains how an adaptive mesh differs from an active
+window, an adaptive time step and numerical order.
 
 ## Goal and scope
 

@@ -6,10 +6,10 @@
 > **Historical.** The titan3d solver compared here was removed after commit `b6f90bc`. Its runs cannot be
 > repeated from this repository. Single-phase flow now uses the [Titan2D method](Titan2D-Sources-Comparison.md).
 
-Verified on 2026-10-07/08 on `ft/adaptive-mesh-refinement`. This completes the
-first, **experimental** AMR increment: one 2:1 refinement level and a shared
-time step. The uniform solver remains the default. The numerical contract and
-predeclared budgets are in [AMR-Design.md](AMR-Design.md).
+Verified on 2026-10-07/08. This report covers the first, **experimental** adaptive mesh:
+one 2:1 refinement level with a shared time step. The mesh now serves two-phase flow.
+The [design](AMR-Design.md) has the numerical contract and the limits, which were set
+before the runs.
 
 ## What passed, and what did not
 
@@ -25,10 +25,10 @@ footprint check (68.09%). Introducing mesh adaptation does not remove the
 remaining physics, terrain and scheme differences documented in
 [Colima-Comparison.md](Colima-Comparison.md).
 
-The initial implementation is **slower and uses more process memory** than the
-uniform active-window solver. It retains dense finest-grid terrain, ownership,
-state/output and maximum arrays; it rebuilds a leaf-face graph and transfers
-between leaves and raster states. Fewer leaves do not imply a speedup.
+The adaptive mesh was **slower and used more memory** than the uniform solver. It keeps
+full arrays of terrain, ownership, state and maxima at the finest spacing, rebuilds the
+graph of cell faces, and transfers states between cells and raster. Fewer cells did not
+make it faster.
 
 ## Mathematical checks
 
@@ -74,8 +74,7 @@ order at changing mixed-size interfaces is not established by these tests.
 Use the same EPSG:32613 DEM and complete 4,500 × 4,500 m domain, release centre
 (644956, 2157970) m, cylinder radius 55 m and height 30 m, Coulomb basal/internal
 friction 27°/37°, zero initial speed and shared saved states at 0, 1, …, 150 s.
-The source cylinder is integrated by the existing comparison harness; the
-production web example remains a paraboloid adaptation.
+The comparison harness integrates the cylinder.
 
 Run original Titan2D again in the existing pinned Docker runtime, using its
 official 4.2.0 portable binary, first-order AMR and four OpenMP threads. Run
@@ -123,8 +122,7 @@ existing bound, explaining part of the step-count difference.
 
 ## Figures and data
 
-Artifacts below are local, git-ignored test outputs. Reproduction creates them;
-they are not bundled with the source checkout.
+The files below are local test output, which git ignores.
 
 *Titan2D, uniform and AMR maximum-depth maps and AMR minus Titan2D difference:* `backend/tests/out_amr/maximum-depth.png`
 
@@ -159,7 +157,10 @@ Manifests record code hashes, baseline git commit and working-tree diff hash,
 since the feature was tested before commit. Some harness formatting changed
 during testing; production numerical code for the completed AMR run was unchanged.
 
-## Reproduce
+## How it was run
+
+These commands document the original runs. The titan3d scripts were removed with the solver,
+so only the Titan2D part still works.
 
 First prepare the portable Titan2D runtime and Colima DEM using
 [the baseline instructions](Colima-Comparison.md#reproduce-on-windows-with-docker-desktop).
@@ -193,37 +194,9 @@ artifacts. `--reuse-reference` uses the extracted unchanged reference; omit it
 after rerunning Titan2D. Keep generated artifacts, DEM and binary distribution
 out of git.
 
-## Use and limits
+## Limits
 
-In the web UI, open **Setup → Resolution and time** and check **Adaptive mesh
-refinement (experimental)**. Expand **Numerics** to change the advanced settings.
-
-From `backend/`, run a scenario with AMR enabled:
-
-```powershell
-uv run titan3d run --config scenario.yaml --amr
-```
-
-Alternatively, enable it in the scenario YAML:
-
-```yaml
-numerics:
-  dx: 20
-  amr: true
-```
-
-This example uses adaptive 20–40 m cells and a 20 m output raster. The other
-scenario sections (terrain, sources, material and time) are still required.
-
-`--no-amr` overrides a YAML file to use the uniform solver. `dx` always denotes
-the finest spacing. Advanced controls expose gradient, buffer, mesh-update
-interval and coarsening delay. Results and exported captions state the cell-size
-range and conservative output raster; provenance records the settings.
-
-The first increment has no multilevel adaptation, time subcycling, MPI or sparse
-terrain/output storage. Coarse terrain is averaged from the fixed finest DEM;
-finer output pixels do not add unresolved terrain or flow detail. Uniform cost
-estimates in Setup are labelled as uniform references when AMR is selected.
-Use the uniform solver for production performance and retain it for accuracy
-comparisons. AMR is an opt-in experimental method, not field validation or an
-official hazard map.
+This mesh has one refinement level, one time step for all cells and full-size arrays.
+Coarse cells average the terrain of the finest grid, so finer output pixels add no
+detail. The results compare solvers. They are not field validation or an official
+hazard map.

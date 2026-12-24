@@ -1,52 +1,42 @@
-# Original Titan2D engine in titan3d
+# Original Titan2D engine
 
-The optional **Original Titan2D 4.2.0** engine executes the official Linux
-portable binary with its first- or second-order solver and multilevel AMR.
-It is the reference for checking the
-[Titan2D method](Titan2D-Coulomb-Parity.md), the Python engine.
+titan3d can run the official Titan2D 4.2.0 program, a Linux binary, in Docker. It uses its own first- or second-order solver and adaptive mesh. Choose it for two-phase flow, or as the reference for the [Titan2D method](Titan2D-Coulomb-Parity.md), the engine in Python.
 
-It is also the recommended engine for two-phase flow.
+- [What it supports](#what-it-supports)
+- [Install Docker and the toolchain](#install-docker-and-the-toolchain)
+- [Run Colima](#run-colima)
+- [Output](#output)
+- [Verification against the frozen Colima reference](#verification-against-the-frozen-colima-reference)
+- [Two-phase replay](#two-phase-replay)
 
-## Supported configuration
+## What it supports
 
-- Single-phase Coulomb with Savage–Hutter pressure and valid basal/internal
-  angles, or Voellmy–Salm (μ, ξ) with hydrostatic pressure, which is what
-  Titan2D uses for it. Directional curvature is always on.
-- Cylinder or paraboloid piles, circular or elliptical, with an optional initial speed; vents, or both. Vents always decay
-  linearly to zero. The app converts their direction from clockwise-from-north
-  to Titan2D's counter-clockwise-from-east. Something must be released at 0 s: Titan2D stops at once otherwise, so
-  the app rejects a scenario whose vents all start later and which has no pile.
-- Native adaptive mesh, with the original `number_of_cells_across_axis`
-  control. The default is 16; the original Colima case uses first order.
-- `numerics.order: second` for Coulomb. Titan2D 4.2.0 can crash when it is combined with vents; see the
-  [comparison](Titan2D-Sources-Comparison.md#second-order).
-- North-up, square-pixel, single-band GeoTIFF with finite elevations in
-  the release's local UTM CRS. Prepare geographic DEMs as projected rasters
-  before selecting the native engine. The input DEM is supplied to Titan2D
-  directly; the display raster is independently prepared.
-- `numerics.dx` controls the output raster spacing, and the requested
-  physical domain comes from the release anchor and extents. Native GIS
-  `region_limits` selects a subdomain if necessary. The original
-  `createfunky.C` preprocessor trims 9.8% of the GIS region width from each
-  side, and analogously in y. The app validates that pile and vent footprints and
-  output coverage fit this interior.
-- Two-phase flow (piles only, one solid fraction, no initial speed) and
-  Pouliquen–Forterre friction are supported; see F5 in [the plan](PLAN-Titan2D-Parameters.md). The native engine uses its own pressure, timestep, dry
-  threshold, curvature and mesh; leave Python numerics at their defaults.
+| | |
+|---|---|
+| Friction | Coulomb with Savage–Hutter pressure; Voellmy–Salm and Pouliquen–Forterre with hydrostatic pressure, as in Titan2D. Curvature is always on |
+| Material map | With Coulomb friction |
+| Sources | Paraboloid or cylinder piles, circular or elliptical, with an optional initial speed; vents; or both |
+| Two-phase flow | Piles only, with one solid fraction and no initial speed |
+| Order | First, or second for Coulomb. Second order with vents [can crash](Titan2D-Sources-Comparison.md#second-order) |
+| Mesh | Titan2D's adaptive mesh. `cells_across_axis` sets its resolution; the default is 16 |
+| Terrain | A north-up, single-band GeoTIFF with square pixels, no empty cells, in the local UTM projection of the release |
+
+- **Vents** always decay linearly to zero, and Titan2D stops at once if nothing is released at 0 s. The app therefore rejects a scenario without a pile whose vents all start later.
+- **Directions** in titan3d are clockwise from north. The app converts them to Titan2D's counter-clockwise from east.
+- **`numerics.dx`** sets the spacing of the output raster, not of the calculation. Leave the numerics of the Python engine at their defaults: Titan2D sets its own pressure, time step, dry depth and curvature.
+- **The edge of the domain is lost.** Titan2D's preprocessor (`createfunky.C`) trims 9.8% of the width from each side, and the same share of the height. The app checks that the sources and the output fit inside.
+
+The [parameter plan](PLAN-Titan2D-Parameters.md) records how each option was added.
 
 ## Install Docker and the toolchain
 
-The [README](Installation.md#install-the-original-titan2d-engine-optional) has the short version.
-
-The standard Python application runs without Docker. The official Titan2D
-binary is a Linux program, so native execution needs a Docker engine; the
-Docker command-line client alone is not enough. Run once from `backend/`:
+[Installation](Installation.md#install-the-original-titan2d-engine-optional) has the short version. You need a Docker engine; the Docker command-line client alone is not enough. Run once, from `backend/`:
 
 ```powershell
 uv run titan3d titan2d setup
 ```
 
-It lists what is present and then handles only what is missing:
+The command lists what is present and installs only what is missing:
 
 | Requirement | If missing |
 |---|---|
@@ -80,11 +70,11 @@ Maintainers rebuild it with `backend/scripts/build_titan2d_runtime.py`.
 | Official archive it is built from | `4d173502994dc745eaa9392f1e914175fd4a7f0b8b01c3e3fa1ad677e167befc` |
 | `bin/titan` | `d7c355954f03128b0e033a9a33b6ca9a3c5eaffb8d84bb82aa87bbdf75c79784` |
 
-Before each run the worker checks the installed package and the binary, and
-resolves the image to its immutable local ID. The application uses h5py to
-import the native results; `uv sync` installs it automatically.
+Before each run, titan3d checks the package and the binary against these hashes, and resolves the image to its local ID.
 
-Server settings (process environment or project-root `.env`):
+### Server settings
+
+Set these in the environment or in `.env`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -92,44 +82,22 @@ Server settings (process environment or project-root `.env`):
 | `TITAN3D_NATIVE_TITAN2D_IMAGE` | `ubuntu:18.04` at a pinned digest | Runtime image |
 | `TITAN3D_NATIVE_TITAN2D_THREADS` | `4` | Native OpenMP threads, recorded with each run |
 
-Each job gets its own output directory and a labelled Docker container.
-The native executable receives a generated input script made from the
-validated scenario, the toolchain and DEM are mounted read-only, and
-the container runs with network access disabled. Cancellation and dispatcher
-recovery remove only the container associated with that run. Failed or
-incomplete executions retain their logs and raw outputs. The initial
-implementation uses the upstream 100,000 iteration cap and rejects incomplete
-scheduled output sequences.
+### How a run is isolated
+
+Each run has its own output directory and its own labelled container, without network access. The container gets the terrain and the toolchain read-only, and an input script that titan3d writes from the validated scenario. Cancelling a run, or recovering after a restart, removes only that run's container. A failed run keeps its logs and raw output. titan3d rejects a run whose output times are incomplete.
 
 ## Run Colima
 
-Choose **Coulomb** as the material and **Original Titan2D 4.2.0** as the
-solver engine in Examples. Reuse a registered `colimafinemini` terrain with
-the matching grid or upload the original GeoTIFF, and review Setup.
-Setup checks the pinned binary, Linux Docker engine, local image and native
-DEM geometry before enabling Run. The System page reports native readiness;
-a failed check can be retried in the Estimate section after addressing its
-message. Submission validates the runtime again and checks the full output
-raster. Engine-specific numerical settings are saved in the browser draft. The engine selector can also switch
-between the two Python engines and the native engine. Use the native
-`cells_across_axis` setting to control computation; output spacing is for
-visualization and GIS products.
+In Examples, choose **Coulomb** and **Original Titan2D 4.2.0**, then open Setup. Setup checks Docker, the image, the binary and the terrain before it enables Run. If a check fails, follow its message and retry in the Estimate section. The System page shows the same checks.
 
-The exact scenario is available in
-[`backend/tests/colima_titan2d_native.yaml`](../backend/tests/colima_titan2d_native.yaml).
-From `backend/`:
+The scenario is also in [`backend/tests/colima_titan2d_native.yaml`](../backend/tests/colima_titan2d_native.yaml). From `backend/`:
 
 ```powershell
 uv sync
 uv run titan3d run --config tests/colima_titan2d_native.yaml --dem ../dem/colimafinemini.tif --out tests/out_native_colima
 ```
 
-`--engine titan2d` selects this engine for any compatible scenario without
-editing its YAML. `titan2d-method` and `titan3d` select the Python engines.
-The scenario's own engine settings are kept, and the reference scales carry
-over between the two Titan2D engines.
-
-The REST API uses the same scenario via `numerics.engine`:
+`--engine titan2d` runs any compatible scenario with this engine, without a change to its YAML. In YAML and in the API, set `numerics.engine`:
 
 ```yaml
 numerics:
@@ -140,72 +108,19 @@ numerics:
   cells_across_axis: 16
 ```
 
-## Application workflow verification
+## Output
 
-The UI review follow-up verifies that the visible scenario controls and the
-latest estimate must be valid before Run. Switching engines retains each
-engine's numerical settings in the draft. Changing pile shape preserves the
-analytic release volume using the chosen fixed dimension; switching to
-the original engine requires a choice if constant vents need conversion.
+**Files.** The `native/` directory holds Titan2D's own output: XDMF/HDF states on the adaptive mesh, outlines and logs. Three records describe the run: `native-input.py`, `native.log` and `native-manifest.json`, with the hashes, scales, threads, cell widths and change in volume. You can [download them](API-Reference.md#download-a-file) from Results or the API. The usual configuration, playback and GIS files are there too.
 
-A browser-driven 2 s native Colima rerun completed at 67 steps with three saved
-frames. The maximum-depth and maximum-speed raster arrays were identical to the
-previous 2 s native run (zero absolute difference at all 900 × 900 cells). This
-verifies the application preflight and submission path; the 150 s frozen
-reference replay below remains the full scientific comparison.
+**A successful two-phase run deletes its mesh files** (`native/vizout`), because they are very large; the manifest then has `mesh_files_deleted: true`. The run still needs the space while it works. Failed and cancelled runs keep the files, and so do all single-phase runs.
 
-## Two-phase replay
+**Rasters.** titan3d transfers depth and momentum from the adaptive cells to the output grid by exact overlap of the cells, and checks that the totals agree. Speed on the raster is momentum divided by depth, above the scaled dry depth.
 
-On 23 December 2026 the 150 s two-phase Colima example ran through the app, started from Examples, and
-was compared with the direct Titan2D run in [the verification report](Pitman-Le-Verification.md) at
-all 151 saved seconds:
+**Statistics** come from the adaptive cells themselves. Speed, area and runout count flow deeper than 0.1 m.
 
-| | App | Direct Titan2D |
-|---|---|---|
-| Maximum runout | 9,967.2 m | 9,965.5 m |
-| Peak solid / fluid speed | 137.1 / 134.0 m/s | 137.1 / 134.0 m/s |
-| Time steps | 44,614 | 44,552 |
-| Computing time | 54 min | 65 min |
+**Maxima** and the inundation outline come from the saved states, and the files say so. A peak between two saved states is missing.
 
-- The solid and fluid depths on the 20 m raster are identical (float32) up to 118 s. The largest difference
-  after that is 6 mm, at 134 s.
-- The maximum-depth map over the whole run is identical, so its overlap is 100%.
-- The cause of the late differences is not established. They start when almost all the flow is thinner than 0.1 m.
-- Titan2D's volume grows by 6.8% during this run, in both cases.
-- Titan2D's own mesh files took 1.9 GB. The app now deletes them after a successful two-phase run, which
-  leaves about 40 MB.
-
-## Output semantics
-
-The raw `native/` directory holds the original XDMF/HDF adaptive states,
-mesh geometry, outline data and ancillary output files. The server-side
-`native-input.py`, `native.log` and `native-manifest.json` record the actual
-invocation, binary, DEM, container and input hashes, scales, thread count,
-native wet-cell widths and cell-integrated volume change. The standard
-configuration, result bundle and GIS artifacts remain available. For
-single-phase runs the native raw XDMF/HDF files stay on the server for scientific
-replay. **A successful two-phase run deletes them** (`native/vizout`), because they are
-much larger; the manifest then has `mesh_files_deleted: true`. Failed and cancelled
-runs keep them. A run needs that space while it is running.
-The three execution records can be downloaded from Results or the API
-(see [artifact downloads](API-Reference.md#download-a-file)).
-
-The importer conservatively transfers cell-averaged depth and both momenta
-to the regular output grid by exact rectangular overlap, checking their
-integrated budgets before saving float32 raster frames. Raster speed is
-the magnitude of the transferred momentum divided by raster depth above
-the scaled dry cutoff. The native statistics use the actual adaptive
-cell depths, momenta, centres and areas. In particular, speed, inundation
-area and runout use the 0.1 m wet threshold as in the frozen Colima report.
-Output times are matched to the requested schedule, with additional native
-iteration-triggered states retained in the raw directory.
-
-The GeoTIFF maximum fields and inundation outline use the shared saved
-states, and their metadata records this basis. The original binary also
-retains its separate native outline diagnostics. Native XDMF provides
-cell-integrated volume, but no independently measured boundary flux. The
-app reports `vol_out: null` and native volume change separately, preserving
-the original small mass drift without interpreting it as physical outflow.
+**Volume.** Titan2D reports no outflow, so `vol_out` is `null`. titan3d reports the change in volume separately and does not call it outflow.
 
 ## Verification against the frozen Colima reference
 
@@ -259,7 +174,7 @@ Reproduce the comparison using the frozen independent reference from
 uv run python tests/native_colima_report.py tests/out_colima_comparison/titan2d tests/out_native_colima
 ```
 
-The benchmark output directories are git-ignored. The initial integrated CLI
+Git ignores the benchmark directories. The initial integrated CLI
 run is preserved in `backend/tests/out_native_colima_cli/` with
 `native-comparison.json`. The final implementation replay is preserved in
 `backend/tests/out_native_colima_final/`, including native input, raw states,
@@ -269,16 +184,24 @@ A subsequent live cancellation of an original-engine job returned
 `cancelled` and the labelled container was removed. Browser captures and
 cancellation results are in `backend/tests/out_native_ui_*`.
 
-Software verification passed 253 backend tests (1 skipped), including the
-native input/schema, conservative import, output scheduling, export-spacing
-independence, incomplete execution, failure and cancellation tests. Circular
-imports, lint, format, type checking, regenerated API types and frontend
-build passed. Actual Edge desktop/mobile application checks had no console
-errors; native output provenance is included in the map caption and downloads.
+titan3d's tests cover the input, the import, the output times, incomplete runs, failure and cancellation.
 
-## Next independent Python milestones
+## Two-phase replay
 
-Use the native engine as the reference oracle for matched mesh and timestep
-tests, coarse/fine face audits, conservative reference AMR, and late-time
-motion comparisons. The full scientific roadmap remains in
-[Titan2D-Coulomb-Parity.md](Titan2D-Coulomb-Parity.md#next-steps-towards-closer-native-agreement).
+On 23 December 2026 the 150 s two-phase Colima example ran through the app, started from Examples, and
+was compared with the direct Titan2D run in [the verification report](Pitman-Le-Verification.md) at
+all 151 saved seconds:
+
+| | App | Direct Titan2D |
+|---|---|---|
+| Maximum runout | 9,967.2 m | 9,965.5 m |
+| Peak solid / fluid speed | 137.1 / 134.0 m/s | 137.1 / 134.0 m/s |
+| Time steps | 44,614 | 44,552 |
+| Computing time | 54 min | 65 min |
+
+- The solid and fluid depths on the 20 m raster are identical (float32) up to 118 s. The largest difference
+  after that is 6 mm, at 134 s.
+- The maximum-depth map over the whole run is identical, so its overlap is 100%.
+- The cause of the late differences is not established. They start when almost all the flow is thinner than 0.1 m.
+- Titan2D's volume grows by 6.8% during this run, in both cases.
+- Titan2D's own mesh files took 1.9 GB. Without them, about 40 MB remain.
