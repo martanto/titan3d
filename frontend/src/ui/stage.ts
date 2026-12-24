@@ -241,7 +241,7 @@ export class Stage {
 
   // ---------------------------------------------------------------- chrome
   showMessage(kind: "loading" | "error" | "empty", title: string, body?: string, action?: HTMLElement): void {
-    this.message.className = `stage-message ${kind}`;
+    this.message.className = kind === "error" ? "stage-message error" : "stage-message";
     this.message.replaceChildren(
       h(
         "div",

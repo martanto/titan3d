@@ -168,7 +168,16 @@ def build_package() -> None:
     click.echo("Building the package")
     shutil.rmtree(DIST, ignore_errors=True)
     with _bundle():
-        _run(uv, "build", "--out-dir", DIST, cwd=_BACKEND_ROOT, env=_clean_env())
+        # The project's uv cache is inside the build folder; leave it out of the build.
+        _run(
+            uv,
+            "build",
+            "--no-cache",
+            "--out-dir",
+            DIST,
+            cwd=_BACKEND_ROOT,
+            env=_clean_env(),
+        )
     wheels = list(DIST.glob("*.whl"))
     _expect(len(wheels) == 1, "one wheel is built")
 
