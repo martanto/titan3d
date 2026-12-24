@@ -1,9 +1,9 @@
 # Handover: Titan3D flow models in the Signals Setup page
 
 For whoever builds `/dashboard/titan3d/setup` in Signals (worktree `D:/Projects/signals/.worktrees/design-mockups`,
-branch `ft/titan3d-redesign`). Written 23 December 2026, updated 24 December 2026.
+branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 2026.
 
-**This needs Titan3D 1.1.0**, which is finished on branch `ft/signals-integration` but not released yet. It accepts everything below, in
+**This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
 the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
 
 **Corrected in this update**
