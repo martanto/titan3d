@@ -24,8 +24,8 @@ the rest as follow-ups; the Pitman–Le version on `main` is the two-phase line 
 profile by default, with constant rate as an option. **Breaking changes are allowed**: no backward
 compatibility for old YAML files or saved scenarios, but each break is listed in the changelog and docs.
 
-**Results so far:** see the [progress table](Titan2D-Sources-Comparison.md#progress-at-a-glance), which compares each
-step with the original Titan2D, and the [second-order findings](Titan2D-Sources-Comparison.md#second-order-findings-in-the-original).
+**Results so far:** see the [progress table](../wiki/Titan2D-Sources-Comparison.md#progress-at-a-glance), which compares each
+step with the original Titan2D, and the [second-order findings](../wiki/Titan2D-Sources-Comparison.md#second-order-findings-in-the-original).
 
 ## Goals
 
@@ -55,7 +55,7 @@ Each Titan2D parameter and where it works now. "The Titan2D engines" are the Tit
 
 **Part 0: Plan**
 - [x] Worktree and branch from updated `main`
-- [x] `wiki/PLAN-Titan2D-Parameters.md`, links and changelog
+- [x] This plan, links and changelog
 - [x] Carry over `--engine` and `titan2d setup`; tests pass
 
 **Part 1: Original engine setup (PR 1)**
@@ -72,7 +72,7 @@ Each Titan2D parameter and where it works now. "The Titan2D engines" are the Tit
 - [x] Titan2D vent profile as default in Titan3D, constant rate as option
 - [x] Vents and Voellmy in the original engine
 - [x] Setup form: same shared sections for every engine
-- [x] [Comparison report](Titan2D-Sources-Comparison.md); API types, README and wiki
+- [x] [Comparison report](../wiki/Titan2D-Sources-Comparison.md); API types, README and wiki
 - [x] PR 2 merged (#24)
 
 **Stage A: adopt Titan2D's calculation (one PR each, in this order)**
@@ -180,7 +180,7 @@ slope, friction and time step also differ.
 - The Titan2D method already matches Titan2D closely on a uniform 10 m grid, without the adaptive mesh.
 - The Titan3D method's longer runout comes mostly from its 10 m grid. Its different footprint does not.
 - Internal friction has a small effect here: removing it from the Titan2D method lowers the overlap from 0.96
-  to 0.93 over the first 20 s ([ablation](Titan2D-Coulomb-Parity.md#factor-isolation-first-20-s-on-5-m-grid)).
+  to 0.93 over the first 20 s ([ablation](../wiki/Titan2D-Coulomb-Parity.md#factor-isolation-first-20-s-on-5-m-grid)).
 
 ### A1. Vents and Voellmy in the Titan2D method
 - Rename the engine to "Titan2D method" (breaking: `coulomb_reference`, `--engine titan2d-reference`).
@@ -189,7 +189,7 @@ slope, friction and time step also differ.
 - Accept each against the original engine with the four cases in the comparison report.
 - Keep constant-rate vents as an option. When all of this passes, make it the default (B1).
 - **Result:** in all four cases the footprint overlap is 0.88–0.93 at 10 m and 0.91–0.95 at 5 m, runout is
-  within 3 %, and volumes agree within 0.5 % ([report](Titan2D-Sources-Comparison.md)).
+  within 3 %, and volumes agree within 0.5 % ([report](../wiki/Titan2D-Sources-Comparison.md)).
 - Two small additions to Titan2D's vents: a vent that opens during a time step counts only for the time it is
   open, and a very slow vent may take longer first steps. Without the first, an idle step on a dry grid
   released material early.
@@ -206,7 +206,7 @@ slope, friction and time step also differ.
   `clipped_volume_m3`; it was zero in every Colima run.
 - Without internal friction the error falls at second order. With it, Titan2D's jumps between active and passive
   pressure and in the shear direction reduce both orders, and amplify round-off.
-- Results: [comparison report](Titan2D-Sources-Comparison.md#second-order). An earlier study on the unmerged
+- Results: [comparison report](../wiki/Titan2D-Sources-Comparison.md#second-order). An earlier study on the unmerged
   `origin/dev/titan2d-colima-comparison` compared both orders of the original engine over 150 s.
 
 ### H1. Holding material at rest: done
@@ -221,7 +221,7 @@ slope, friction and time step also differ.
   - Cells that friction can stop within one step use the pressure coefficient of rest, 1. Otherwise it jumps between
     active and passive in neighbouring slow cells and keeps a deposit moving.
 - **Result:** a pile on a slope flatter than φ_bed does not move at all; a steep pile slumps, then stops completely. See
-  [the Colima results](Titan2D-Sources-Comparison.md#static-friction). Without the option, results are bit-identical to before.
+  [the Colima results](../wiki/Titan2D-Sources-Comparison.md#static-friction). Without the option, results are bit-identical to before.
 - Limits: a step in the deposit of up to about 2 Δx tan φ_bed can stand between two cells, so steep fronts depend on the
   grid. The first merge of the adaptive mesh still averages depths.
 
@@ -230,7 +230,7 @@ slope, friction and time step also differ.
   (`hadpt.C`, `unrefine.C`): every fifth step it refines where flux changes are large, at the flow edge and around
   vents, adds five buffer layers, and merges cells elsewhere. There is nothing to tune. Numba only.
 - **It reproduces the original.** On the original's own mesh, first order overlaps it by 0.99 (Coulomb) and 1.00
-  (Voellmy) after 60 s. See [the results](Titan2D-Sources-Comparison.md#adaptive-mesh).
+  (Voellmy) after 60 s. See [the results](../wiki/Titan2D-Sources-Comparison.md#adaptive-mesh).
 - **The mesh explained most of the remaining difference** in first order. At 5 m the adaptive mesh is closer to the
   original than the uniform grid in all five cases, and 1.3–2.0 times faster (three cases timed). At 10 m it is less close.
 - The uniform 10 m grid stays the default.
@@ -265,11 +265,11 @@ slope, friction and time step also differ.
 - **C1a, done:** `material.pouliquen_forterre.depth_gradient: corrected` leaves out Titan2D's second push of the depth
   gradient (F6). Titan2D has no such option, so it is checked against exact cases: with equal angles it equals Voellmy
   without turbulence, and without friction it gives the exact dam break. Results are in
-  [the comparison](Titan2D-Sources-Comparison.md#pouliquenforterre-with-the-depth-gradient-counted-once).
+  [the comparison](../wiki/Titan2D-Sources-Comparison.md#pouliquenforterre-with-the-depth-gradient-counted-once).
 - **C1b, done:** `numerics.order: second` also works with Voellmy and Pouliquen–Forterre in `titan2d-method`. The half-step
   predictor uses each law's own friction, and friction at least as large as the inertia stops a momentum component, as in
   their corrector. The original engine still rejects it. Results are in
-  [the comparison](Titan2D-Sources-Comparison.md#second-order-for-voellmy-and-pouliquenforterre).
+  [the comparison](../wiki/Titan2D-Sources-Comparison.md#second-order-for-voellmy-and-pouliquenforterre).
 - Not planned: comparison with a real event (Anto, 24 December 2026).
 - Other candidates: the removed solver's second order (in `b6f90bc`) as an option, and other friction or mesh approaches. Each one
   is an option on the single engine, off by default.
@@ -312,7 +312,7 @@ Checked on 23 December 2026: `main`, every local and remote branch, `docs/`, `do
   velocity, and average it by depth where piles overlap. The original engine rejects several piles with speed.
 - **Vent with speed on dry ground:** Titan2D's first time step can be several cells long, which shortens the runout by
   about 10 m. Ours is limited to half a cell. The shape of the vent does not matter. Evidence is in
-  [the comparison](Titan2D-Sources-Comparison.md#first-step-of-a-moving-vent).
+  [the comparison](../wiki/Titan2D-Sources-Comparison.md#first-step-of-a-moving-vent).
 - Both phases of a two-phase pile start with the same velocity. This was not compared with Titan2D's two-phase.
 
 ### F3. Stopping criterion: done
@@ -325,13 +325,13 @@ Checked on 23 December 2026: `main`, every local and remote branch, `docs/`, `do
   native-compatible AMR, late-time motion, independent validation).
 
 ### F4. Material map: done
-- Description: [`Material-Map-Design.md`](Material-Map-Design.md). It replaces the older one on `origin/dev/gis-material-map-doc-v2`.
+- Description: [`Material-Map-Design.md`](../wiki/Material-Map-Design.md). It replaces the older one on `origin/dev/gis-material-map-doc-v2`.
 - The original engine runs a material map on Colima with GeoTIFF terrain, so there is a direct reference. On the
   original's own mesh our overlap is 0.994.
 - Titan2D offers it for Coulomb only, not for two-phase or Voellmy.
 
 ### F4a. Guide: how to build a material map
-- **Done:** [the guide](Material-Map.md), linked from Setup → Material. Tested on Semeru: ESA WorldCover uploaded
+- **Done:** [the guide](../wiki/Material-Map.md), linked from Setup → Material. Tested on Semeru: ESA WorldCover uploaded
   uncropped, and polygons converted with `rio rasterize`. Not tested: exports from QGIS or ArcGIS.
 - Contents: choosing three to five classes by roughness; where to get data (geological and hazard maps, outlines of
   recent deposits, land cover such as ESA WorldCover); drawing the map with and without GIS software; codes, CRS
@@ -353,7 +353,7 @@ Checked on 23 December 2026: `main`, every local and remote branch, `docs/`, `do
   2.5 m. Output every 2 to 3 s in fast flow can add an error of 5 to 10%.
 - **Restart files:** Titan2D writes the first one after its XDMF entry. Reading it too early made Titan2D crash, so a file is
   read only when a later one exists.
-- **150 s two-phase run through the app:** matches the direct Titan2D run; see [the replay](Titan2D-Native-Engine.md#two-phase-replay).
+- **150 s two-phase run through the app:** matches the direct Titan2D run; see [the replay](../wiki/Titan2D-Native-Engine.md#two-phase-replay).
 - Not done: forces at points, and measurements in two-phase flow.
 
 **Order:** as in the tracker. F1 can run in parallel, because its next step is mostly long computation.

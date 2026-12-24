@@ -37,7 +37,7 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Frontend](Frontend.md) | Work on the web app |
 | [Releasing](Releasing.md) | Publish a version on PyPI |
 | [Roadmap](Roadmap.md) | See what is planned |
-| Plans | [README and wiki](PLAN-Readme-Slimming.md), [Titan2D parameters](PLAN-Titan2D-Parameters.md) |
+| Plans | [README and wiki](../plan/PLAN-Readme-Slimming.md), [Titan2D parameters](../plan/PLAN-Titan2D-Parameters.md) |
 
 ## Check the science
 

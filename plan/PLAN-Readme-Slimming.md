@@ -85,7 +85,8 @@ Write the short README from what is left. Update the links to README sections in
 
 ### 8. Rename the older plan
 
-Rename `Titan2D-Parameter-Plan.md` to `PLAN-Titan2D-Parameters.md` and update its links, including `AGENTS.md`.
+Rename `Titan2D-Parameter-Plan.md` to `PLAN-Titan2D-Parameters.md` and update its links, including `AGENTS.md`. Both plans later moved
+from `wiki/` to `plan/`.
 
 ### 9. Edit the wiki
 

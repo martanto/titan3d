@@ -17,7 +17,7 @@ two-phase flow, use the [original engine](Titan2D-Native-Engine.md).
 
 On 23 December 2026 a new uniform 5 m run was stopped at 49 s, because two-phase
 flow can now run in the original Titan2D. It passed all six checks at 47 s. See
-F1 in the [parity plan](PLAN-Titan2D-Parameters.md).
+F1 in the [parity plan](../plan/PLAN-Titan2D-Parameters.md).
 
 The [native operator audit](Pitman-Le-Operator-Audit.md) checks the original
 per-step calculations and the [interface and terrain audit](Pitman-Le-Interface-Audit.md)
