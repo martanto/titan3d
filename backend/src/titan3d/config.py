@@ -100,6 +100,12 @@ class Settings(BaseSettings):
         description="Root for the SQLite DB, uploaded DEMs, run artifacts and logs.",
     )
     max_concurrent_runs: int = Field(default=1, ge=1)
+    max_cells: int = Field(
+        default=5_000_000, ge=1, description="Largest grid the API accepts."
+    )
+    max_run_hours: float = Field(
+        default=6, ge=0, description="Time limit of a run in the queue; 0 for none."
+    )
     max_upload_file_mb: int = Field(default=1024, ge=1)
     max_upload_files: int = Field(default=64, ge=1)
     trusted_hosts: list[str] = Field(

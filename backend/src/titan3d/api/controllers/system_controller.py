@@ -24,6 +24,7 @@ from titan3d.api.schemas.system import (
     Health,
     QueueOut,
     EngineOut,
+    LimitsOut,
     SystemOut,
     ServiceOut,
     Thresholds,
@@ -482,6 +483,10 @@ class SystemController:
                     reason=problem,
                 ),
             ],
+            limits=LimitsOut(
+                max_cells=self.settings.max_cells,
+                max_run_hours=self.settings.max_run_hours,
+            ),
         )
 
     def snapshot(self, refresh: bool = False) -> SystemOut:

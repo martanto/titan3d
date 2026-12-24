@@ -569,6 +569,7 @@ export interface components {
             cpu: components["schemas"]["CpuOut"];
             /** Engines */
             engines: components["schemas"]["EngineOut"][];
+            limits: components["schemas"]["LimitsOut"];
         };
         /**
          * CpuOut
@@ -872,6 +873,22 @@ export interface components {
             loc: string;
             /** Msg */
             msg: string;
+        };
+        /**
+         * LimitsOut
+         * @description Largest run this server accepts.
+         */
+        LimitsOut: {
+            /**
+             * Max Cells
+             * @description Grid cells; larger grids are refused
+             */
+            max_cells: number;
+            /**
+             * Max Run Hours
+             * @description A run is stopped as failed after this time [h]; 0 means no limit
+             */
+            max_run_hours: number;
         };
         /**
          * LocationIn

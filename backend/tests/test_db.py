@@ -1,5 +1,6 @@
 """SQLite repositories: job lifecycle, concurrency, recovery, DEM records."""
 
+import time
 import threading
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from titan3d.db.database import Database
 from titan3d.db.migration import drop
 from titan3d.db.repositories import DemRepository, JobRepository
 from titan3d.config import Settings
+from titan3d.api.workers import dispatcher
 from tests.conftest import DATABASE_BACKENDS, mysql_options
 
 
@@ -147,3 +149,33 @@ def test_concurrent_reads_during_writes(db: Database) -> None:
     t.join()
     assert not errors
     assert jobs.get("w").steps == 199  # type: ignore[union-attr]
+
+
+def _stuck_worker(job_id: str, settings: Settings) -> None:
+    time.sleep(60)
+
+
+def test_time_limit_stops_a_stuck_run_and_starts_the_next(db, out_path, monkeypatch):
+    monkeypatch.setattr(dispatcher, "worker_main", _stuck_worker)
+    settings = Settings(_env_file=None, output_dir=out_path("dispatcher"))
+    jobs = JobRepository(db)
+    jobs.create("first", "first", "d1", {}, 10.0)
+    jobs.create("second", "second", "d1", {}, 10.0)
+    runs = dispatcher.Dispatcher(settings, database=db)
+    try:
+        runs.tick()
+        runs.tick()
+        assert jobs.get("first").status == "running"
+        runs._launched["first"] -= 7 * 3600
+        monkeypatch.setattr(settings, "max_run_hours", 0)  # no limit
+        runs.tick()
+        assert jobs.get("first").status == "running"
+        monkeypatch.setattr(settings, "max_run_hours", 6)
+        runs.tick()
+        stopped = jobs.get("first")
+        assert stopped.status == "failed" and stopped.error.startswith("Stopped after 6 h")
+        assert jobs.get("second").status == "running"
+        assert list(runs.procs) == ["second"]
+    finally:
+        for proc in runs.procs.values():
+            proc.kill()

@@ -233,7 +233,14 @@ class SimulationController:
             )
 
     def validate_domain(self, req: ScenarioRequest, *, preflight: bool = False) -> None:
-        """Check DEM coverage on a coarse grid so bad domains fail at submit time."""
+        """Check the grid size, and DEM coverage on a coarse grid, at submit time."""
+        ny, nx = req.grid_shape()
+        limit = self.settings.max_cells
+        if ny * nx > limit:
+            raise Unprocessable(
+                f"The grid has {ny * nx:,} cells; this server allows {limit:,}. "
+                "Use a larger grid spacing or a smaller area."
+            )
         rec = self.dems.ready(req.dem_id)
         self._check_material(req, rec)
         try:

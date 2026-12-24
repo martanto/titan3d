@@ -599,6 +599,30 @@ def test_parallel_submissions_create_one_run(client: TestClient, uploaded: str) 
     client.post(f"/api/v1/simulations/{ids.pop()}/cancel")
 
 
+def test_grid_limit(
+    client: TestClient, uploaded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = client.app.state.settings
+    limits = client.get("/api/v1/capabilities").json()["limits"]
+    assert limits == {"max_cells": 5_000_000, "max_run_hours": 6}
+    request = scenario(uploaded)  # 60 x 60 cells
+    preflight = "/api/v1/scenarios/estimate?preflight=true"
+    monkeypatch.setattr(settings, "max_cells", 3600)
+    assert client.post(preflight, json=request).status_code == 200
+    created = client.post("/api/v1/simulations", json=request).json()["id"]
+    client.post(f"/api/v1/simulations/{created}/cancel")
+    monkeypatch.setattr(settings, "max_cells", 3599)
+    native = request | {"numerics": {"engine": "titan2d", "dx": 100.0}}
+    for response in (
+        client.post(preflight, json=request),
+        client.post(preflight, json=native),
+        client.post("/api/v1/simulations", json=request),
+        client.post(f"/api/v1/simulations/{created}/duplicate"),
+    ):
+        assert response.status_code == 422
+        assert "3,600 cells; this server allows 3,599" in response.text
+
+
 def test_unknown_dem(client: TestClient) -> None:
     assert client.post("/api/v1/simulations", json=scenario("nope")).status_code == 404
 

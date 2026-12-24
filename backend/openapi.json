@@ -1278,12 +1278,16 @@
             },
             "type": "array",
             "title": "Engines"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsOut"
           }
         },
         "type": "object",
         "required": [
           "cpu",
-          "engines"
+          "engines",
+          "limits"
         ],
         "title": "CapabilitiesOut",
         "description": "What this server can run now."
@@ -1876,6 +1880,27 @@
         ],
         "title": "ImportErrorItem",
         "description": "One field-level validation problem in an imported config."
+      },
+      "LimitsOut": {
+        "properties": {
+          "max_cells": {
+            "type": "integer",
+            "title": "Max Cells",
+            "description": "Grid cells; larger grids are refused"
+          },
+          "max_run_hours": {
+            "type": "number",
+            "title": "Max Run Hours",
+            "description": "A run is stopped as failed after this time [h]; 0 means no limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_cells",
+          "max_run_hours"
+        ],
+        "title": "LimitsOut",
+        "description": "Largest run this server accepts."
       },
       "LocationIn": {
         "properties": {

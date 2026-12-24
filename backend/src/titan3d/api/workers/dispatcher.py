@@ -28,6 +28,7 @@ class Dispatcher:
         self.jobs = JobRepository(database or settings)
         self.poll_s = poll_s
         self.procs: dict[str, BaseProcess] = {}
+        self._launched: dict[str, float] = {}
         self._ctx = mp.get_context("spawn")
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
@@ -76,6 +77,7 @@ class Dispatcher:
                 jid, "interrupted", "Server stopped while the job was running"
             )
         self.procs.clear()
+        self._launched.clear()
 
     def wake(self) -> None:
         """Check the queue now instead of waiting for the next poll."""
@@ -98,10 +100,20 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ work
     def tick(self) -> None:
-        """Reap finished workers, recover orphans, launch queued jobs."""
+        """Reap finished workers, stop overlong ones, recover orphans, launch queued jobs."""
         for jid, proc in list(self.procs.items()):
             if proc.is_alive():
-                continue
+                if not self._over_time(jid):
+                    continue
+                hours = self.settings.max_run_hours
+                logger.warning("stopping job {}: over the limit of {:g} h", jid, hours)
+                self.kill(jid)
+                # Leaves the status alone if the run finished in the meantime.
+                self.jobs.finish(
+                    jid,
+                    "failed",
+                    f"Stopped after {hours:g} h, the time limit of this server",
+                )
             proc.join(0)
             rec = self.jobs.get(jid)
             if rec is not None and rec.status == "running":
@@ -110,6 +122,7 @@ class Dispatcher:
                     jid, "failed", f"Worker exited unexpectedly (code {proc.exitcode})"
                 )
             del self.procs[jid]
+            self._launched.pop(jid, None)
         for rec in self.jobs.running():
             if rec.id not in self.procs:
                 cleanup_native_container(self.settings.runs_dir / rec.id)
@@ -131,7 +144,12 @@ class Dispatcher:
             )
             proc.start()
             self.procs[jid] = proc
+            self._launched[jid] = time.monotonic()
             logger.info("launched job {} (pid {})", jid, proc.pid)
+
+    def _over_time(self, job_id: str) -> bool:
+        limit = self.settings.max_run_hours * 3600
+        return limit > 0 and time.monotonic() - self._launched[job_id] > limit
 
     def kill(self, job_id: str) -> bool:
         """Terminate a worker immediately (hard cancel)."""

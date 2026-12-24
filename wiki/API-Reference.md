@@ -838,7 +838,7 @@ curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json 
 |---|---|
 | 404 | `preflight`: the DEM does not exist |
 | 409 | `preflight`: the DEM is not ready |
-| 422 | The scenario is invalid, or with `preflight` it does not fit the DEM or asks for too many CPUs |
+| 422 | The scenario is invalid, or with `preflight` it does not fit the DEM, has too many cells or asks for too many CPUs |
 
 ### Export a scenario as YAML
 
@@ -998,7 +998,7 @@ More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-
 |---|---|
 | 404 | The DEM does not exist |
 | 409 | The DEM is not ready, or `external_ref` belongs to a different request |
-| 422 | A field is invalid, a combination is not allowed, the domain is not covered by the DEM, a source lies outside the domain, or the original engine is not installed. See [Errors](#errors) |
+| 422 | A field is invalid, a combination is not allowed, the domain is not covered by the DEM, a source lies outside the domain, the grid has too many cells, or the original engine is not installed. See [Errors](#errors) |
 
 #### Safe retries
 
@@ -1523,8 +1523,8 @@ For administrators. In a shared installation, block these two paths for other us
 GET /api/v1/capabilities
 ```
 
-Tells which engines can run now and how many CPUs one run may use. Read it when a setup form opens: offer only the available
-engines, and limit `numerics.n_jobs` to `cpu.limit`. It is fast, because the Docker check is reused for 15 seconds.
+Tells which engines can run now, how many CPUs one run may use, and the largest run. Read it when a setup form opens: offer only the available
+engines, limit `numerics.n_jobs` to `cpu.limit`, and warn when the grid exceeds `limits.max_cells`. It is fast, because the Docker check is reused for 15 seconds.
 
 **Request:** no parameters.
 
@@ -1547,7 +1547,8 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
       "available": false,
       "reason": "Docker is not running; start it or run `titan3d titan2d setup`"
     }
-  ]
+  ],
+  "limits": {"max_cells": 5000000, "max_run_hours": 6.0}
 }
 ```
 
@@ -1560,6 +1561,8 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
 | `engines[].name` | string | Name to show |
 | `engines[].available` | boolean | Whether the engine can run now |
 | `engines[].reason` | string or null | What is missing when it cannot |
+| `limits.max_cells` | integer | Most grid cells (rows × columns). Larger grids get `422`. Set with `TITAN3D_MAX_CELLS` |
+| `limits.max_run_hours` | number | After this time a run is stopped and ends as `failed`; waiting in the queue does not count. 0 means no limit. Set with `TITAN3D_MAX_RUN_HOURS` |
 
 ### Get the system status
 
