@@ -106,7 +106,7 @@ pages section by section, and run the documentation tests.
 Each finished task is one commit, which also ticks its box here.
 
 - [x] 1. Installation page
-- [ ] 2. User guide
+- [x] 2. User guide
 - [ ] 3. Parameters and model
 - [ ] 4. Verification page
 - [ ] 5. Troubleshooting and roadmap pages

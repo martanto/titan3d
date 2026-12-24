@@ -103,19 +103,7 @@ SQLAlchemy Core provides process-local engines for SQLite and MySQL. SQLite reta
 
 ## Run artifacts
 
-`output/runs/<id>/` in the [project folder](#configuration) (override with `TITAN3D_OUTPUT_DIR`):
-
-| File | Content |
-|---|---|
-| `frames/NNNN.npz` | `h`, `speed` (float32) per output time |
-| `grid.npz`, `maxima.npz` | Bed and georeference; per-step maximum depth and speed |
-| `stats.json`, `meta.json`, `summary.json` | Frame stats; bundle metadata (sources, parameters, provenance); run summary |
-| `max_depth.tif`, `max_speed.tif` | Full-resolution GeoTIFFs in the run's UTM zone |
-| `max_solid_depth.tif`, `max_fluid_depth.tif`, `max_solid_speed.tif`, `max_fluid_speed.tif`, `final_solid_fraction.tif` | Pitman–Le phase outputs |
-| `native.log`, `native-input.py`, `native-manifest.json` | Optional original Titan2D execution records |
-| `inundation.geojson`, `.kml` | h<sub>max</sub> > 0.1 m outline (WGS 84), with area |
-| `scenario.yaml`, `run.log` | Reloadable config; solver log |
-| `bundle_<N>.json.gz` | Browser playback bundle per detail level, built on demand |
+Each run writes to `output/runs/<id>/` in the [project folder](#configuration). The user guide lists [every file](User-Guide.md#output-files).
 
 ## Configuration
 

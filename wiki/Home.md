@@ -38,71 +38,9 @@ titan3d serve                             # http://127.0.0.1:8000
 
 See [Installation](Installation.md) for the source code, updates, and the original Titan2D engine, which two-phase flow needs.
 
-### 2. Prepare a DEM
+### 2. Run a simulation
 
-You need one or more **GeoTIFF** tiles with elevation in metres.
-- Tiles without a CRS are accepted when their bounds are longitude/latitude, as with Indonesian DEMNAS tiles.
-- Tiles in different CRSs are warped to the first tile's CRS.
-- Nodata, NaN and sentinels below −1000 m count as missing.
-
-You can supply them in either way:
-- upload them in the app (Setup → **Terrain** → **Upload**). Several adjacent files at once are fine; upload distant areas as separate DEMs; or
-- pass a file or folder to the command line with `--dem PATH`.
-
-There is no built-in DEM, so a new installation starts empty.
-
-### 3. Start the server
-
-From the repository root:
-
-```bash
-cd backend
-uv run titan3d serve            # http://127.0.0.1:8000  (UI + API; API docs at /api/v1/docs)
-```
-
-For the API service alone, use `uv run titan3d api serve` from `backend/`. For an API-only installation, a frontend build and Node.js are optional. Copy the project-root [configuration example](../.env.example) to `.env` to configure storage, SQLite/MySQL and API access. For a shared server, see [deployment](../deploy/README.md) and the [nginx example](../deploy/nginx.conf.example).
-
-### 4. Your first simulation (about 1 minute)
-
-1. **Setup:** the map shows your DEM, and a pile sits at the highest point.
-   - Press **Place** on *Pile 1* and click the summit or crater on the map.
-   - Leave the volume at 8.5 × 10⁶ m³, or type a new one.
-   - Under *Resolution and time*, choose **Quick 40 m** and set *Simulated time* to 120 s.
-   - Check the **Estimate**: grid size, memory and a runtime class (it should say *seconds*).
-   - Press **Run simulation**.
-2. **Run:** watch the phases (domain, kernels, solving, outputs), the progress bar and the live runout and speed curves. The first run compiles the Numba kernels, which takes about 10 s.
-3. **Results:** the run opens on the maximum-depth envelope in plan view.
-   - Press play to watch depth or speed, and switch to **3D**.
-   - Read **runout** and **H/L**, and compare H/L with tan φ<sub>bed</sub>.
-   - **Export figure** saves a PNG with its caption. The download list has the GeoTIFF, GeoJSON and KML files.
-
-Then refine:
-- lower φ<sub>bed</sub> for longer runout;
-- use **Standard 20 m** or **Fine 10 m** for detail;
-- add vents;
-- download the YAML config to rerun or share it.
-
-### 5. Headless runs
-
-From the repository root:
-
-```bash
-cd backend
-uv run titan3d init-config -o scenario.yaml     # commented template
-uv run titan3d run --config scenario.yaml --dem PATH --dx 20 --n-jobs 4
-```
-
-See the [CLI Reference](CLI-Reference.md#titan3d-run) for every option.
-
-### 6. Use the API
-
-For an API-only deployment, choose this mode instead of the combined server in step 3. From `backend/`:
-
-```bash
-uv run titan3d api serve --host 127.0.0.1 --port 8000
-```
-
-Open Swagger at http://127.0.0.1:8000/api/v1/docs. Liveness is at `/api/v1/health`, readiness at `/api/v1/health/ready`, and queue capacity at `/api/v1/queue`. See [API Reference](API-Reference.md#typical-workflow) for uploading DEMs and submitting scenarios programmatically.
+Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **Terrain**. Then follow [Your first simulation](User-Guide.md#your-first-simulation).
 
 ## FAQ
 
@@ -114,4 +52,4 @@ Open Swagger at http://127.0.0.1:8000/api/v1/docs. Liveness is at `/api/v1/healt
 
 **Is the natural-colour terrain a satellite image?** No. It is synthesised from the DEM (elevation, slope, curvature) and labelled as such in every caption. Results default to a greyscale hillshade so colour stays reserved for data.
 
-**Where are my outputs?** In `output/runs/<run id>/`, in the repository root of a git checkout or in the folder where you started an installed copy, and downloadable from the Results panel. Choose another folder with `titan3d --home PATH` or `TITAN3D_OUTPUT_DIR`. See [Backend → Run artifacts](Backend.md#run-artifacts) and [moving existing data](../deploy/README.md#moving-existing-data).
+**Where are my outputs?** In `output/runs/<run id>/`, in the repository root of a git checkout or in the folder where you started an installed copy, and downloadable from the Results panel. Choose another folder with `titan3d --home PATH` or `TITAN3D_OUTPUT_DIR`. See [Output files](User-Guide.md#output-files) and [moving existing data](../deploy/README.md#moving-existing-data).
