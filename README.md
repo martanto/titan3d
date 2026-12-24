@@ -202,7 +202,7 @@ uv run titan3d titan2d setup --check
 
 **Without internet on the server:** download [`titan2d-runtime-4.2.0-r1.tar.gz`](https://github.com/martanto/titan3d/releases/tag/titan2d-runtime-4.2.0-r1) on another computer and pass it with `--archive FILE`. The runtime image must then already be in Docker.
 
-The toolchain goes to `output/titan2d-toolchain/`; `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN` changes that. More detail: [original engine guide](docs/TITAN2D-NATIVE-ENGINE.md). Problems: [Troubleshooting](#troubleshooting).
+The toolchain goes to `output/titan2d-toolchain/`; `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN` changes that. More detail: [original engine guide](wiki/Titan2D-Native-Engine.md). Problems: [Troubleshooting](#troubleshooting).
 
 ## Files to prepare
 
@@ -384,7 +384,7 @@ A finished run opens on the **briefing figure**: the maximum flow depth over the
 
 ### Examples and model guide
 
-The **Examples** page provides the Colima reference DEM and scenario presets for Coulomb, Voellmy and Pitman–Le, plus the original Titan2D engine when its runtime is available. It can download the terrain for you (2 MB), and includes a Coulomb case with a made-up material map. See [the Colima example](docs/COLIMA.md). The **Model guide** explains simulation parameters and motion using interactive figures and equations.
+The **Examples** page provides the Colima reference DEM and scenario presets for Coulomb, Voellmy and Pitman–Le, plus the original Titan2D engine when its runtime is available. It can download the terrain for you (2 MB), and includes a Coulomb case with a made-up material map. See [the Colima example](wiki/Colima-Example.md). The **Model guide** explains simulation parameters and motion using interactive figures and equations.
 
 ### System
 
@@ -407,7 +407,7 @@ API consumers can use `GET /api/v1/health/ready` to check readiness and `GET /ap
 
 ## Parameters
 
-The Setup form, YAML file and API share the `ScenarioRequest` validation schema. Defaults describe a single-phase summit collapse at Semeru. Set `model: pitman-le` for two-phase flow, with `numerics.engine: titan2d` for the original engine or `titan2d-method` for the experimental Python solver ([verification](docs/PITMAN-LE-VERIFICATION.md)).
+The Setup form, YAML file and API share the `ScenarioRequest` validation schema. Defaults describe a single-phase summit collapse at Semeru. Set `model: pitman-le` for two-phase flow, with `numerics.engine: titan2d` for the original engine or `titan2d-method` for the experimental Python solver ([verification](wiki/Pitman-Le-Verification.md)).
 
 ### Release sources
 
@@ -483,14 +483,14 @@ with single-phase flow: Coulomb friction with Savage–Hutter pressure and bed f
 internal friction, or Voellmy with hydrostatic pressure. It uses a uniform float64 grid
 and calculates its own timestep and dry depth, so leave `cfl` and `h_dry` at their
 defaults. Set `numerics.amr: true` or use `--amr` for Titan2D's own multilevel adaptive
-mesh, with `dx` as the finest cell; it is closest to the original at 5 m or finer. See the [Colima example](docs/COLIMA.md), the
-[comparison with Titan2D](docs/TITAN2D-SOURCES-COMPARISON.md) and the
-[Coulomb verification](docs/TITAN2D-COULOMB-PARITY.md).
+mesh, with `dx` as the finest cell; it is closest to the original at 5 m or finer. See the [Colima example](wiki/Colima-Example.md), the
+[comparison with Titan2D](wiki/Titan2D-Sources-Comparison.md) and the
+[Coulomb verification](wiki/Titan2D-Coulomb-Parity.md).
 
 **Material map:** with Coulomb friction, each surface type (lava, old deposits, a river channel) can have its own
 bed friction. Upload a GeoTIFF with a whole number from 1 to 100 per surface type under Setup → Material, then set
 an angle for each. On the command line, list them in `material.bed_classes` and add `--material map.tif`. The
-original engine accepts it too. See [material maps](docs/MATERIAL-MAP.md).
+original engine accepts it too. See [material maps](wiki/Material-Map-Design.md).
 
 To reproduce the verified application run, download the original Colima DEM
 as `dem/colimafinemini.tif`, then run from `backend/`:
@@ -509,7 +509,7 @@ Select **Original Titan2D 4.2.0** in Setup, or use
 `numerics.engine: titan2d`.
 This executes the pinned original Linux binary in Docker with the original
 multilevel AMR. See [how to install it](#install-the-original-titan2d-engine-optional) and the
-[original engine guide](docs/TITAN2D-NATIVE-ENGINE.md).
+[original engine guide](wiki/Titan2D-Native-Engine.md).
 It supports single-phase Coulomb, Voellmy and Pouliquen–Forterre with piles and vents,
 and two-phase flow with piles, on a valid local UTM GeoTIFF. Native statistics are evaluated on its adaptive
 cells. Playback and GIS output use a conservative regular raster of the
@@ -614,20 +614,20 @@ bed `b(x, y)`.
 - **Outflow accounting:** in-domain volume plus outflow equals released volume.
 - **Kernels:** Numba (parallel), with a NumPy reference for the uniform grid.
 
-The [dimensional derivation](docs/TITAN2D-COULOMB-PARITY.md#dimensional-translation-of-the-reference-corrector)
+The [dimensional derivation](wiki/Titan2D-Coulomb-Parity.md#dimensional-translation-of-the-reference-corrector)
 gives the equations. [Titan2D and the titan3d model](wiki/Titan2D.md) explains them in more detail.
 
-**Two-phase flow** runs in the original Titan2D engine, or in an experimental Python [Pitman–Le solver](docs/PITMAN-LE-DESIGN.md), with
-an optional one-level [adaptive mesh](docs/AMR-DESIGN.md).
+**Two-phase flow** runs in the original Titan2D engine, or in an experimental Python [Pitman–Le solver](wiki/Pitman-Le-Design.md), with
+an optional one-level [adaptive mesh](wiki/AMR-Design.md).
 
 **Performance:** the default Semeru domain (22 × 20 km at 20 m, 1,100 × 1,000 cells) simulates 300 s in about two minutes on a 20-thread laptop CPU.
 
 ## Verification
 
-The [historical Colima solver comparison](docs/COLIMA-COMPARISON.md) runs
+The [historical Colima solver comparison](wiki/Colima-Comparison.md) runs
 official Titan2D 4.2.0 in Docker against the earlier titan3d solver, since removed, at 10, 5
 and 2.5 m. The 5 m run fails the maximum-footprint screening criterion. The
-[subsequent compatibility investigation](docs/TITAN2D-COULOMB-PARITY.md)
+[subsequent compatibility investigation](wiki/Titan2D-Coulomb-Parity.md)
 reproduced that baseline, verified source and flux operators using native
 restart data, and passed all four original screening criteria with the
 opt-in profile. The actual 5 m CLI run gives these results at 150 s:
@@ -647,11 +647,11 @@ quadrature run. These runs preserve the original release geometry and
 friction angles. Refinement to 2.5 m increases some spatial errors relative
 to native adaptive output. Neither engine reached the resting-state
 criterion at 300 s, and the uniform profile retains excessive moving
-volume. See the [next verification steps](docs/TITAN2D-COULOMB-PARITY.md#next-steps-towards-closer-native-agreement)
+volume. See the [next verification steps](wiki/Titan2D-Coulomb-Parity.md#next-steps-towards-closer-native-agreement)
 for the matched-mesh experiments, adaptive refinement and native execution
 option. Field validation requires independent observations.
 
-The [native execution verification](docs/TITAN2D-NATIVE-ENGINE.md#verification-against-the-frozen-colima-reference)
+The [native execution verification](wiki/Titan2D-Native-Engine.md#verification-against-the-frozen-colima-reference)
 replays the same case through the application and achieves **100% maximum
 and final footprint IoU**, with zero measured native-cell depth, momentum,
 geometry and volume differences across all 151 shared states (5,611 steps).
@@ -674,7 +674,7 @@ The suite also compares the Python engine with [saved results of the original Ti
 | SQLite/MySQL jobs (lifecycle, concurrency, recovery) and YAML round trip | pass |
 | API end to end (upload → run in a worker → downloads) | real worker processes on SQLite and MySQL |
 | API v1 serving, readiness, queue, trusted hosts, CORS and authentication | pass |
-| Reference Coulomb independent source/flux oracles, channel symmetry, Ritter convergence, native corrector audit and Colima screening | [Compatibility verification](docs/TITAN2D-COULOMB-PARITY.md) |
+| Reference Coulomb independent source/flux oracles, channel symmetry, Ritter convergence, native corrector audit and Colima screening | [Compatibility verification](wiki/Titan2D-Coulomb-Parity.md) |
 
 ## Troubleshooting
 
@@ -713,8 +713,8 @@ frontend/               Vite + TypeScript + three.js + Tailwind CSS v4 web app
 output/                 runtime database, uploaded DEMs, runs, logs and backups (local only, git-ignored)
 dem/                    optional DEM tiles for the CLI and tests (local only, git-ignored)
 deploy/                 how to run (uv, service, nginx example, optional Docker)
-docs/                   plan and design reviews; PRODUCT.md and DESIGN.md hold product and design context
-wiki/                   Home, Titan2D, Architecture, Backend, Frontend, API Reference
+docs/                   handover for the Signals Setup page; PRODUCT.md and DESIGN.md hold product and design context
+wiki/                   user guides, references, and design, verification and roadmap pages
 ```
 
 ## Development
@@ -734,7 +734,7 @@ npm run build
 
 CI (`.github/workflows/ci.yml`) runs backend lint, formatting, type checks and tests on SQLite and a disposable MySQL 8.4 service. The frontend job regenerates API types, checks their committed contents, and builds the UI.
 
-To publish a version on PyPI, see [Releasing](docs/RELEASING.md).
+To publish a version on PyPI, see [Releasing](wiki/Releasing.md).
 
 ## Roadmap
 
@@ -744,16 +744,16 @@ The plans track each implementation and its verification status.
 
 | Order | Roadmap item | Plan | Implementation |
 |---|---|---|---|
-| 1 | Adaptive mesh refinement | [AMR plan](docs/roadmap/01-adaptive-mesh-refinement.md) · [Verification](docs/AMR-VERIFICATION.md) | Complete: experimental one-level implementation |
-| 2 | Two-phase (Pitman–Le) flows | [Two-phase plan](docs/roadmap/02-two-phase-flows.md) · [Numerical design](docs/PITMAN-LE-DESIGN.md) · [Verification](docs/PITMAN-LE-VERIFICATION.md) | Complete: experimental implementation; refined 150 s scientific acceptance deferred |
-| 3 | Internal-friction shear term | [Internal-friction plan](docs/roadmap/03-internal-friction-shear.md) | Verified for opt-in uniform Coulomb |
-| 4 | Erosion and entrainment | [Entrainment plan](docs/roadmap/04-erosion-entrainment.md) | Pending |
-| 5 | Probabilistic hazard maps from parameter sweeps | [Parameter-sweep plan](docs/roadmap/05-probabilistic-maps.md) | Pending |
+| 1 | Adaptive mesh refinement | [AMR plan](wiki/Roadmap-1-Adaptive-Mesh.md) · [Verification](wiki/AMR-Verification.md) | Complete: experimental one-level implementation |
+| 2 | Two-phase (Pitman–Le) flows | [Two-phase plan](wiki/Roadmap-2-Two-Phase.md) · [Numerical design](wiki/Pitman-Le-Design.md) · [Verification](wiki/Pitman-Le-Verification.md) | Complete: experimental implementation; refined 150 s scientific acceptance deferred |
+| 3 | Internal-friction shear term | [Internal-friction plan](wiki/Roadmap-3-Internal-Friction-Shear.md) | Verified for opt-in uniform Coulomb |
+| 4 | Erosion and entrainment | [Entrainment plan](wiki/Roadmap-4-Erosion-Entrainment.md) | Pending |
+| 5 | Probabilistic hazard maps from parameter sweeps | [Parameter-sweep plan](wiki/Roadmap-5-Probabilistic-Maps.md) | Pending |
 
 The first AMR increment is complete. The experimental two-phase solver is available
 through the model selector in Setup, with separate solid and fluid densities,
 drag parameters, release fractions, phase maps, statistics and GeoTIFFs.
-The [Colima example](docs/COLIMA.md#two-phase-pitmanle-example) reproduces the
+The [Colima example](wiki/Colima-Example.md#two-phase-pitmanle-example) reproduces the
 upstream material and release settings using the native 20 m terrain.
 The comparison profile reproduces upstream scaling and reports complex
 characteristics. The refined uniform 58 s and adaptive 43 s field comparisons
@@ -761,7 +761,7 @@ pass the planned tolerances. Full-duration refined runout remains unverified;
 consult the verification report before interpreting results.
 The Titan2D method has passed the original
 Colima screening gates. Further parity work is tracked in the
-[comparison verification plan](docs/TITAN2D-COULOMB-PARITY.md#next-steps-towards-closer-native-agreement).
+[comparison verification plan](wiki/Titan2D-Coulomb-Parity.md#next-steps-towards-closer-native-agreement).
 Finish and validate each item before starting the next. Track implementation
 progress in these checklists and record completed work in the daily changelog.
 

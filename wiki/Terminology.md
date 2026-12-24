@@ -1,7 +1,7 @@
 # Model and comparison terminology
 
 Plain-language definitions for the README, model documentation and
-[Colima comparison report](../docs/COLIMA-COMPARISON.md). Units and thresholds
+[Colima comparison report](Colima-Comparison.md). Units and thresholds
 below describe this project; comparison reports must state their own conventions.
 
 ## Mesh and resolution
@@ -18,7 +18,7 @@ size of about **3.533 m**. titan3d used separate **10, 5 and 2.5 m uniform-grid
 runs** of an earlier solver, since removed. titan3d now has Titan2D's multilevel
 mesh as an option for single-phase flow. Two-phase flow has an experimental one-level
 mesh, using cells at `dx` and `2 dx` with a regular finest-grid output raster.
-See [AMR design](../docs/AMR-DESIGN.md).
+See [AMR design](AMR-Design.md).
 
 | Term | Meaning in this project |
 |---|---|

@@ -161,7 +161,7 @@ Creates `.env` in the [project folder](#basics) from the example. It stops if th
 
 ### `titan3d build`
 
-Makes the PyPI package with the web UI in `backend/dist/`, and checks it in clean environments. It publishes nothing. Only in a git checkout; it needs Node.js. No options. See [Releasing](../docs/RELEASING.md).
+Makes the PyPI package with the web UI in `backend/dist/`, and checks it in clean environments. It publishes nothing. Only in a git checkout; it needs Node.js. No options. See [Releasing](Releasing.md).
 
 ### `titan3d openapi`
 

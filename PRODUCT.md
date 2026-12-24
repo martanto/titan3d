@@ -41,10 +41,10 @@ The same physics as Titan2D: Savage–Hutter depth averaging, Coulomb or Voellmy
 - Resolution: 10–500 m (presets 40 / 20 / 10 m). A separate viewer-detail setting affects only playback.
 - Outputs: 3D playback bundle, per-frame statistics (runout, H/L, area, max depth and speed, mass in domain and outflow), GeoTIFFs, GeoJSON/KML, YAML config, run log.
 - Run control: queue, cancel, duplicate, delete; one run at a time by default. External clients can submit through the versioned API, check job status and query dispatcher readiness and worker capacity.
-- Titan2D's multilevel adaptive mesh is available as an option; see `docs/TITAN2D-SOURCES-COMPARISON.md` for its accuracy.
+- Titan2D's multilevel adaptive mesh is available as an option; see `wiki/Titan2D-Sources-Comparison.md` for its accuracy.
 - Experimental Pitman–Le two-phase flow includes solid/fluid material inputs, per-source volume fractions, phase-specific playback and GIS exports. Software, short Colima and mesh checks pass; refined 150 s scientific acceptance remains deferred.
-- The default engine, shown as "Titan3D (Titan2D method)", runs Titan2D 4.2.0's first-order calculation in Python, with Coulomb or Voellmy friction, piles and vents, on a uniform 2.5–500 m float64 grid; see `docs/TITAN2D-COULOMB-PARITY.md` for scientific verification.
-- Optional Original Titan2D 4.2.0 engine executes the official adaptive binary in Docker, including two-phase flow and Pouliquen–Forterre friction. The Colima native replay matches every shared native cell state; see `docs/TITAN2D-NATIVE-ENGINE.md` for setup, export semantics and scope.
+- The default engine, shown as "Titan3D (Titan2D method)", runs Titan2D 4.2.0's first-order calculation in Python, with Coulomb or Voellmy friction, piles and vents, on a uniform 2.5–500 m float64 grid; see `wiki/Titan2D-Coulomb-Parity.md` for scientific verification.
+- Optional Original Titan2D 4.2.0 engine executes the official adaptive binary in Docker, including two-phase flow and Pouliquen–Forterre friction. The Colima native replay matches every shared native cell state; see `wiki/Titan2D-Native-Engine.md` for setup, export semantics and scope.
 - Open extensions include Python multilevel mesh refinement, probabilistic hazard maps and reference Coulomb shear on the Python adaptive mesh.
 - Results are model outputs, not official hazard maps (inferred; wording to confirm).
 

@@ -101,7 +101,7 @@ To try the result yourself, run this in an empty folder:
 uvx --python 3.14 --from PATH_TO_REPO/backend/dist/titan3d-1.0.0-py3-none-any.whl titan3d serve
 ```
 
-To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/docs/RELEASING.md).
+To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/wiki/Releasing.md).
 
 ## Licence
 

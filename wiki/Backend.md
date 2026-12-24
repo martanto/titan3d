@@ -58,7 +58,7 @@ reference_terrain=True)` for a georeferenced grid, `PileSource` with the desired
 Titan2D's adaptive mesh. It accepts float64 single-phase
 flow, Coulomb with Savage–Hutter or Voellmy with hydrostatic pressure, and reports its resolved scales, actual
 timestep extrema and mass residual. See the
-[Colima verification](../docs/TITAN2D-COULOMB-PARITY.md) for the matched native
+[Colima verification](Titan2D-Coulomb-Parity.md) for the matched native
 operator audit, results and adaptive-mesh limitations.
 
 ```python
@@ -155,7 +155,7 @@ Database administration uses `uv run titan3d database --help`. See [deployment a
 | `titan3d init-config [-o scenario.yaml]` | Commented default scenario |
 | `titan3d stitch-dem INPUTS... -o mosaic.tif` | Stitch tiles or folders |
 | `titan3d openapi [-o openapi.json]` | Regenerate the committed API schema |
-| `titan3d build` | Make and check the PyPI package with the UI (git checkout only); see [Releasing](../docs/RELEASING.md) |
+| `titan3d build` | Make and check the PyPI package with the UI (git checkout only); see [Releasing](Releasing.md) |
 | `titan3d database <command>` | Migrate, status, check, history, revision, backup, restore, transfer and maintenance |
 
 ## Tests

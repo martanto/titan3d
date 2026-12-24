@@ -181,6 +181,6 @@ def build_package() -> None:
         _check_project(uv, wheels[0], root)
 
     click.echo(f"\ntitan3d {__version__} is ready in {DIST}. Nothing was published.")
-    click.echo("Publish it from backend/ (see docs/RELEASING.md):")
+    click.echo("Publish it from backend/ (see wiki/Releasing.md):")
     click.echo("  uv publish --publish-url https://test.pypi.org/legacy/ dist/*")
     click.echo("  uv publish dist/*")

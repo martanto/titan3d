@@ -15,16 +15,16 @@ Titan2D:
 
 titan3d re-implements the same model in Python, with the supported physics and
 inputs listed below. Its default engine, the
-[Titan2D method](../docs/TITAN2D-COULOMB-PARITY.md), follows Titan2D 4.2.0's own
+[Titan2D method](Titan2D-Coulomb-Parity.md), follows Titan2D 4.2.0's own
 calculation on a uniform grid. With the original Colima friction angles and
 cylinder, the 5 m run passes all four original screening gates; its maximum and
 final depth footprints overlap the original by 91 % and 82 % at 150 s. With
 Titan2D's own adaptive mesh (`numerics.amr`) and the same finest cells, a 60 s
 Colima flow overlaps the original by 99 %
-([results](../docs/TITAN2D-SOURCES-COMPARISON.md#adaptive-mesh)). A web app and API
+([results](Titan2D-Sources-Comparison.md#adaptive-mesh)). A web app and API
 sit around the solver.
 
-The [optional original Titan2D engine](../docs/TITAN2D-NATIVE-ENGINE.md) runs
+The [optional original Titan2D engine](Titan2D-Native-Engine.md) runs
 the official 4.2.0 adaptive binary through the same application. Its frozen
 Colima run reproduces all shared native adaptive states exactly. This gives
 the independent Python implementation a reproducible reference for the
@@ -34,7 +34,7 @@ remaining late-time dynamics work.
 
 These are the equations in their usual form. The Titan2D method also projects gravity
 and pressure onto the bed slope and adds the internal shear term; the
-[derivation](../docs/TITAN2D-COULOMB-PARITY.md#dimensional-translation-of-the-reference-corrector) gives the exact discrete form.
+[derivation](Titan2D-Coulomb-Parity.md#dimensional-translation-of-the-reference-corrector) gives the exact discrete form.
 
 The flow is a shallow layer of depth `h(x, y, t)` and depth-averaged velocity `(u, v)` over the bed `b(x, y)`:
 
@@ -104,7 +104,7 @@ solutions. Limiters and flow fronts can reduce the achieved order. See
 | Boundaries | Material leaving the domain is counted as outflow, and in-domain plus outflow equals released volume |
 | Speed | On the uniform grid, only the area holding material is computed; Numba parallel kernels; float64 |
 
-Two-phase flow has [its own solver](../docs/PITMAN-LE-DESIGN.md).
+Two-phase flow has [its own solver](Pitman-Le-Design.md).
 
 ## titan3d vs Titan2D
 
@@ -115,10 +115,10 @@ Two-phase flow has [its own solver](../docs/PITMAN-LE-DESIGN.md).
 | Voellmy–Salm | ✔ | ✔ |
 | Pouliquen–Forterre | ✔ | ✔, also with the depth gradient counted once |
 | Discharge across a line, depth and speed at a point | Outputs exist, but discharge and point speed are wrong in 4.2.0 | ✔ Calculated from the saved states; single-phase flow, every engine |
-| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). Own solver: experimental implementation complete; [refined 150 s scientific acceptance deferred](../docs/PITMAN-LE-VERIFICATION.md) |
+| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). Own solver: experimental implementation complete; [refined 150 s scientific acceptance deferred](Pitman-Le-Verification.md) |
 | Earth pressure (active/passive) | ✔ | ✔ (Savage–Hutter with Coulomb, hydrostatic with the other friction laws, as in Titan2D) |
 | Bed-curvature term | ✔ | ✔ |
-| Internal-friction shear term $\operatorname{sgn}(\partial_y u)\,k\,\partial_y(gh)\sin(\varphi_{\mathrm{int}})$ | ✔ | Titan2D method ([verification](../docs/TITAN2D-COULOMB-PARITY.md)) |
+| Internal-friction shear term $\operatorname{sgn}(\partial_y u)\,k\,\partial_y(gh)\sin(\varphi_{\mathrm{int}})$ | ✔ | Titan2D method ([verification](Titan2D-Coulomb-Parity.md)) |
 | Piles | Paraboloid and cylinder; circular or elliptical; initial velocity | Same; every pile keeps its velocity when there are several |
 | Material map (φ<sub>bed</sub> per surface type) | ✔ (Coulomb only) | ✔ in the Titan2D method (Coulomb only) |
 | Drag-based stopping | ✔ (option for Coulomb, always with Voellmy) | ✔ in the Titan2D method |
@@ -140,7 +140,7 @@ These are standard checks for shallow-flow solvers, all run in the test suite:
 - **Symmetric releases:** the solution stays mirror-symmetric.
 - **Mass balance with outflow:** in-domain plus outflow equals released volume.
 - **Adaptive mesh:** refined everywhere, it gives the uniform grid's result.
-- **Original Titan2D:** Colima runs with piles, vents, Coulomb and Voellmy ([comparison](../docs/TITAN2D-SOURCES-COMPARISON.md)).
+- **Original Titan2D:** Colima runs with piles, vents, Coulomb and Voellmy ([comparison](Titan2D-Sources-Comparison.md)).
 
 ## Limitations
 

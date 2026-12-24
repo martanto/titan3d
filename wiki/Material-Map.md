@@ -143,4 +143,4 @@ Every class angle must be at most φ<sub>int</sub>.
 - Zanaga, D., et al. (2022): ESA WorldCover 10 m 2021 v200.
   [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
 
-How the solver uses the map: [design and checks](../docs/MATERIAL-MAP.md).
+How the solver uses the map: [design and checks](Material-Map-Design.md).
