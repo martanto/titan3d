@@ -54,7 +54,7 @@ DEMNAS tiles, including those of Semeru, come from [Badan Informasi Geospasial](
 
 ### Scenario file (optional)
 
-A scenario can also be a YAML file with the same fields as the Setup form. `uv run titan3d init-config -o scenario.yaml` writes a template with a comment for every field. Load it with **Load** at the top of Setup, or pass it to `titan3d run`. The [API Reference](API-Reference.md#scenario-fields) lists every field with its default and limits; [Titan2D](Titan2D.md#parameters) explains what the main ones do.
+A scenario can also be a YAML file with the same fields as the Setup form. `uv run titan3d init-config -o scenario.yaml` writes a template with a comment for every field. Load it with **Load** at the top of Setup, or pass it to `titan3d run`, which ignores `dem_id`. The [API Reference](API-Reference.md#scenario-fields) lists every field with its default and limits; [Titan2D](Titan2D.md#parameters) explains what the main ones do.
 
 ## The map
 

@@ -107,8 +107,8 @@ Each finished task is one commit, which also ticks its box here.
 
 - [x] 1. Installation page
 - [x] 2. User guide
-- [ ] 3. Parameters and model
-- [ ] 4. Verification page
+- [x] 3. Parameters and model
+- [x] 4. Verification page
 - [ ] 5. Troubleshooting and roadmap pages
 - [ ] 6. Deployment and layout
 - [ ] 7. Rewrite the README
