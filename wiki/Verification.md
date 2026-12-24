@@ -79,7 +79,7 @@ uv run pytest
 - **MySQL tests** need a disposable [test database](../deploy/README.md#mysql-integration-tests).
 - **The real-terrain test** needs Semeru tiles in `dem/` and `TITAN3D_REAL_DEM=1`.
 
-CI runs the suite with SQLite and MySQL on every pull request to `main`. On 24 December 2026, 604 tests passed and 1 was skipped.
+CI runs the suite with SQLite and MySQL on every pull request to `main`. On 24 December 2026, 624 tests passed and 1 was skipped.
 
 ## Detailed reports
 

@@ -54,7 +54,7 @@ step with the original Titan2D, and the [second-order findings](Titan2D-Sources-
 
 **Part 0: Plan**
 - [x] Worktree and branch from updated `main`
-- [x] `wiki/Titan2D-Parameter-Plan.md`, links and changelog
+- [x] `wiki/PLAN-Titan2D-Parameters.md`, links and changelog
 - [x] Carry over `--engine` and `titan2d setup`; tests pass
 
 **Part 1: Original engine setup (PR 1)**

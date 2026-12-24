@@ -109,10 +109,10 @@ Each finished task is one commit, which also ticks its box here.
 - [x] 2. User guide
 - [x] 3. Parameters and model
 - [x] 4. Verification page
-- [ ] 5. Troubleshooting and roadmap pages
-- [ ] 6. Deployment and layout
+- [x] 5. Troubleshooting and roadmap pages
+- [x] 6. Deployment and layout
 - [ ] 7. Rewrite the README
-- [ ] 8. Rename the older plan
+- [x] 8. Rename the older plan
 - [ ] 9. Edit the wiki
 - [x] 10. CI trigger
 - [ ] 11. Final check

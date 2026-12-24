@@ -27,6 +27,23 @@ flowchart LR
   API -- "files, bundles" --> FS
 ```
 
+## Repository layout
+
+```
+backend/                FastAPI service and solver (uv project, package titan3d)
+  src/titan3d/core/     solver, numerics, rheology, curvature, sources, DEM, scenario, export (no web deps)
+  src/titan3d/api/      routes → controllers → core; schemas; background worker and dispatcher
+  src/titan3d/db/       SQLAlchemy repositories and Alembic migrations
+  tests/                pytest suite
+  openapi.json          API schema (checked by tests)
+frontend/               Vite + TypeScript + three.js + Tailwind CSS v4 web app
+output/                 runtime database, uploaded DEMs, runs, logs and backups (local only, git-ignored)
+dem/                    optional DEM tiles for the CLI and tests (local only, git-ignored)
+deploy/                 how to run (uv, service, nginx example, optional Docker)
+wiki/                   documentation
+PRODUCT.md, DESIGN.md   product and design context
+```
+
 ## Layers and rules
 
 | Layer | Package | May import | Never imports |

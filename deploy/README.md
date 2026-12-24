@@ -47,7 +47,7 @@ Run `uv run titan3d env init` in `backend/` to create the project-root `.env` fr
 | `APP_CORS_ORIGIN` | `["*"]` | Allowed browser origins, JSON list of scheme, host and port |
 | `TITAN3D_BASIC_AUTH_USER` / `TITAN3D_BASIC_AUTH_PASSWORD` | unset | Optional HTTP Basic Auth when both are set; liveness and readiness remain open |
 | `TITAN3D_FRONTEND_DIST` | `<repo>/frontend/dist` | Built UI for combined serving |
-| `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN` | `<output>/titan2d-toolchain` | Toolchain of the optional original Titan2D engine, created by [`titan3d titan2d setup`](../README.md#install-the-original-titan2d-engine-optional) |
+| `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN` | `<output>/titan2d-toolchain` | Toolchain of the optional original Titan2D engine, created by [`titan3d titan2d setup`](../wiki/Installation.md#install-the-original-titan2d-engine-optional) |
 | `TITAN3D_NATIVE_TITAN2D_IMAGE`, `TITAN3D_NATIVE_TITAN2D_THREADS` | pinned `ubuntu:18.04`, 4 | Optional native runtime image and thread count |
 
 Set `APP_ENV=staging` or `production` and `APP_DEBUG=False` for the corresponding deployments. `APP_TRUSTED_HOSTS` controls request hostnames (wildcard domains such as `*.example.org` are supported); untrusted hosts receive HTTP 400. `APP_CORS_ORIGIN` controls browser origins, with cross-origin credential sharing disabled. Configure nginx ACLs and authentication independently. SQLite stores its catalog at `output/titan3d.db`; MySQL stores its catalog on the configured server. Both use the same output layout, including original uploaded tiles under `dems/<id>/tiles/`. Run one Titan3D server per output directory and database; spawned workers share the selected catalog.
@@ -124,7 +124,7 @@ docker compose -f deploy/docker-compose.yml run --rm titan3d uv run --no-dev tit
 docker compose -f deploy/docker-compose.yml up
 ```
 
-The [original Titan2D engine](../README.md#install-the-original-titan2d-engine-optional) does not work in this image, because the container has no Docker of its own. Run titan3d with uv when you need it.
+The [original Titan2D engine](../wiki/Installation.md#install-the-original-titan2d-engine-optional) does not work in this image, because the container has no Docker of its own. Run titan3d with uv when you need it.
 
 The image builds the frontend and serves API + UI on port 8000. Output and uploaded DEMs persist in the `titan3d-output` volume.
 
@@ -157,6 +157,42 @@ Optional test variables are `TITAN3D_TEST_MYSQL_HOST`, `_PORT`, `_DATABASE` and
 `_USERNAME` (with the same prefix). Stop the test container with
 `docker stop titan3d-mysql-test` when finished. CI provides the same test
 service.
+
+## nginx
+
+For a shared server, run titan3d on `127.0.0.1:8000` and put nginx in front for TLS, large uploads, static caching and (optionally) basic auth. A complete reference configuration is in [deploy/nginx.conf.example](nginx.conf.example).
+
+1. **Build and run the app** on the server (Linux example, repository in `/opt/titan3d`):
+   ```bash
+   cd /opt/titan3d/frontend && npm ci && npm run build
+   cd /opt/titan3d/backend && uv sync
+   ```
+   Keep `uv run titan3d serve` (bound to 127.0.0.1) running with the systemd unit [above](#keep-it-running-as-a-service-optional).
+2. **Install the site:**
+   ```bash
+   sudo cp /opt/titan3d/deploy/nginx.conf.example /etc/nginx/sites-available/titan3d
+   sudo ln -s /etc/nginx/sites-available/titan3d /etc/nginx/sites-enabled/
+   # edit server_name, certificate paths and /opt/titan3d paths, then:
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+3. **TLS:** `sudo certbot --nginx -d titan3d.example.org`. For an HTTP-only intranet, use the commented `listen 80` server at the end of the example instead.
+4. **Authentication (pick one):**
+   - nginx: `sudo htpasswd -c /etc/nginx/titan3d.htpasswd <user>`, then uncomment `auth_basic` in the example;
+   - or the app: set `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD`.
+
+   `/api/v1/health` and `/api/v1/health/ready` stay open either way. Restrict detailed system diagnostics and cache administration to the administrator network. Configure trusted hostnames, browser origins and rate limits as described in [External API access](#external-api-access).
+
+What the example takes care of:
+
+| Setting | Why |
+|---|---|
+| `client_max_body_size 4g`, `client_body_timeout 600s`, `proxy_request_buffering off` | Multi-file DEM uploads (up to 1 GB per file by default) stream straight to the app. |
+| `proxy_read_timeout 600s` | The first request for a result or preview bundle builds it, which can take a while for large runs. |
+| `location /assets/` with `immutable` caching; `location /` with `try_files … /index.html` and `no-cache` | nginx serves the built UI directly: hashed bundles are cached forever, while `index.html` always revalidates after a rebuild. This is optional, because the app can serve `frontend/dist` itself. |
+| `location /api/` → `http://127.0.0.1:8000` | API, uploads and downloads go to the app. |
+| `gzip on` for static types | API JSON is already gzipped by the app, and playback bundles are served pre-compressed; nginx does not re-compress them. |
+
+titan3d must be served at the root of a domain or subdomain. A sub-path such as `/titan3d/` is not supported.
 
 ## UI and API on different addresses
 

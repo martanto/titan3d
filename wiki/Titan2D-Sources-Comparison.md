@@ -11,7 +11,7 @@ intersection over union of maximum depth > 0.1 m with Titan2D's, on the 10 m ras
 
 ## Progress at a glance
 
-How close the Python engine is to the original Titan2D 4.2.0 after each step of [the plan](Titan2D-Parameter-Plan.md).
+How close the Python engine is to the original Titan2D 4.2.0 after each step of [the plan](PLAN-Titan2D-Parameters.md).
 Colima, 60 s, overlap of the maximum flow extent; 1.00 is identical.
 
 | Case | Old Titan3D solver, 10 m | Titan2D method, uniform 10 m (default) | Uniform 5 m | Adaptive 5 m | Original's own mesh, 3.53 m |
@@ -103,10 +103,10 @@ Runout and peak speed for the same runs:
 - **The original loses 6 % of the elliptical pile's volume** between 20 and 40 s. It removes 9.8 % of the domain's width
   on each side, and part of this flow crosses that northern edge. The Python engines use the whole domain.
 - **The rest is probably the mesh:** Titan2D refines its grid adaptively. That is step A3 of
-  [the plan](Titan2D-Parameter-Plan.md).
+  [the plan](PLAN-Titan2D-Parameters.md).
 - **The Titan3D solver runs 10–20 % further at 10 m.** For the cylinder with Coulomb friction, that comes mostly
   from the 10 m grid: at 5 m its runout is 1 % from Titan2D, but the overlap is still only 0.70. See
-  [the evidence](Titan2D-Parameter-Plan.md#one-engine-adopt-first-then-extend). The other cases were not run at 5 m.
+  [the evidence](PLAN-Titan2D-Parameters.md#one-engine-adopt-first-then-extend). The other cases were not run at 5 m.
 - One DEM, one source position and 60 s were tested. This is not field validation.
 
 ## Saved reference data
@@ -141,7 +141,7 @@ matches a real event.
 ## Static friction
 
 `material.stopping: static-friction` is an addition to Titan2D that holds deposits at rest
-([the rule](Titan2D-Parameter-Plan.md#h1-holding-material-at-rest-done)). Colima cylinder, Coulomb, 10 m, run for 300 s:
+([the rule](PLAN-Titan2D-Parameters.md#h1-holding-material-at-rest-done)). Colima cylinder, Coulomb, 10 m, run for 300 s:
 
 | | Greatest depth, 100 / 300 s | Area deeper than 0.1 m, 100 / 300 s | Volume relocated, 200–300 s | Volume moving at 300 s |
 |---|---|---|---|---|

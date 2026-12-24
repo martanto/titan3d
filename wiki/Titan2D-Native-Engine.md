@@ -31,7 +31,7 @@ It is also the recommended engine for two-phase flow.
   side, and analogously in y. The app validates that pile and vent footprints and
   output coverage fit this interior.
 - Two-phase flow (piles only, one solid fraction, no initial speed) and
-  Pouliquen–Forterre friction are supported; see F5 in [the plan](Titan2D-Parameter-Plan.md). The native engine uses its own pressure, timestep, dry
+  Pouliquen–Forterre friction are supported; see F5 in [the plan](PLAN-Titan2D-Parameters.md). The native engine uses its own pressure, timestep, dry
   threshold, curvature and mesh; leave Python numerics at their defaults.
 
 ## Install Docker and the toolchain

@@ -24,7 +24,7 @@
   - [Original engine](Titan2D-Native-Engine.md)
   - [Comparison with Titan2D](Titan2D-Sources-Comparison.md)
   - [Coulomb verification](Titan2D-Coulomb-Parity.md)
-  - [Parameter plan](Titan2D-Parameter-Plan.md)
+  - [Parameter plan](PLAN-Titan2D-Parameters.md)
   - [Material map design](Material-Map-Design.md)
 - Colima
   - [Example](Colima-Example.md)
