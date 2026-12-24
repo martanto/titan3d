@@ -31,24 +31,12 @@ Results are model output, not official hazard maps.
 
 ### 1. Install
 
-The short way needs only [uv](https://docs.astral.sh/uv/): `uv tool install --python 3.14 titan3d`, then `titan3d serve` in the folder where you want your results. The web UI is included. See [Installation](../README.md#installation).
-
-To work from the source code instead, you need:
-- [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and every backend dependency;
-- [Node.js](https://nodejs.org/) 22+ to build the UI;
-- a browser with WebGL 2.
-
-It runs on Windows, Linux and macOS without GDAL or a compiler.
-
 ```bash
-git clone https://github.com/martanto/titan3d.git
-cd titan3d
-cd frontend && npm ci && npm run build      # web UI
-cd ../backend && uv sync                    # backend + Python 3.12
-uv run pytest -q                           # optional local regression tests
+uv tool install --python 3.14 titan3d
+titan3d serve                             # http://127.0.0.1:8000
 ```
 
-For two-phase flow, also install Docker and the Titan2D toolchain with `uv run titan3d titan2d setup`. See [the steps](../README.md#install-the-original-titan2d-engine-optional).
+See [Installation](Installation.md) for the source code, updates, and the original Titan2D engine, which two-phase flow needs.
 
 ### 2. Prepare a DEM
 
