@@ -1,6 +1,6 @@
 # Plan: a slimmer README and a clearer wiki
 
-Written 24 December 2026. Status: **approved, in progress.** Branch: `dev/wiki-technical-docs` (PR #1).
+Written 24 December 2026. Status: **done.** Branch: `dev/wiki-technical-docs` (PR #1).
 
 ## Overview
 
@@ -115,14 +115,16 @@ Each finished task is one commit, which also ticks its box here.
 - [x] 8. Rename the older plan
 - [x] 9. Edit the wiki
 - [x] 10. CI trigger
-- [ ] 11. Final check
+- [x] 11. Final check
 
 ## Follow-ups
 
 Outside this plan:
 
 - Add the link and anchor check to the test suite, so that CI finds broken documentation links.
-- `wiki/Frontend.md` refers to `.impeccable/` records that are not in the repository.
+- `Roadmap-2-Two-Phase.md` ends with a checkpoint log that repeats `Pitman-Le-Interface-Audit.md`. Decide whether to keep both.
+- Several two-phase and AMR reports give commands for scripts that were removed with the old solver. They say so now; the
+  commands could go.
 - The comment in `backend/scripts/colima_example/colima.yaml` names an old document path. Correct it with the next
   release of the Colima example, because the current one has a pinned SHA-256.
 - Drop `docs/` when the Signals handover is finished. `backend/tests/test_api_docs.py` also reads that folder.

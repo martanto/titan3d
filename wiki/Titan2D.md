@@ -47,10 +47,11 @@ $$
 \end{aligned}
 $$
 
-- **Earth-pressure coefficient `k`** (Savage & Hutter, 1989): $k_{\mathrm{active/passive}} = 2(1 \mp r)/\cos^2(\varphi_{\mathrm{int}}) - 1$, where $r = \sqrt{\max\left(1-\frac{\cos^2(\varphi_{\mathrm{int}})}{\cos^2(\varphi_{\mathrm{bed}})},0\right)}$. The active value applies where the flow spreads and the passive value where it converges. As in Titan2D, Voellmy uses *hydrostatic* pressure, `k = 1`.
+- **Earth-pressure coefficient `k`** (Savage & Hutter, 1989): $k_{\mathrm{active/passive}} = 2(1 \mp r)/\cos^2(\varphi_{\mathrm{int}}) - 1$, where $r = \sqrt{\max\left(1-\frac{\cos^2(\varphi_{\mathrm{int}})}{\cos^2(\varphi_{\mathrm{bed}})},0\right)}$. The active value applies where the flow spreads and the passive value where it converges. As in Titan2D, Voellmy and Pouliquen–Forterre use *hydrostatic* pressure, `k = 1`.
 - **Basal resistance `F`**, directed against the velocity:
   - **Coulomb** (Titan2D's default): $\lvert\mathbf F\rvert = h g_{\mathrm{eff}}\tan(\varphi_{\mathrm{bed}})$.
   - **Voellmy (–Salm)**: $\lvert\mathbf F\rvert = h g_{\mathrm{eff}}\mu + g\lvert\mathbf u\rvert^2/\xi$.
+  - **Pouliquen–Forterre**: a friction coefficient that depends on speed and depth, between the angles φ<sub>1</sub> and φ<sub>2</sub>, with its own rule for stopping. See the [fields](API-Reference.md#materialpouliquen_forterre).
 - **Normal gravity with bed curvature** (centripetal term): $g_{\mathrm{eff}} = \cos\theta\,(g + u^2 b_{xx} + 2uv b_{xy} + v^2 b_{yy})$, clamped at ≥ 0. Flow is pressed into concave bends and lightened over convex breaks.
 - **Sources $S_h$:** a paraboloid pile $h = H(1-r^2/R^2)$ or cylinder $h = H$ at t = 0, and flux sources adding $\mathrm{influx}\,(1-r^2/R^2)\,f(t)$ per second during `[start, start + duration]`. As in Titan2D, $f$ falls linearly from 1 to 0; `profile: constant` keeps it at 1. Piles and vents can have an initial speed and direction. Cells that cross the edge of a cylinder are filled in proportion to the area it covers.
 
@@ -118,7 +119,7 @@ Two-phase flow has [its own solver](Pitman-Le-Design.md).
 | Voellmy–Salm | ✔ | ✔ |
 | Pouliquen–Forterre | ✔ | ✔, also with the depth gradient counted once |
 | Discharge across a line, depth and speed at a point | Outputs exist, but discharge and point speed are wrong in 4.2.0 | ✔ Calculated from the saved states; single-phase flow, every engine |
-| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). Own solver: experimental implementation complete; [refined 150 s scientific acceptance deferred](Pitman-Le-Verification.md) |
+| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). titan3d's own solver is experimental and [unverified over the full 150 s](Pitman-Le-Verification.md) |
 | Earth pressure (active/passive) | ✔ | ✔ (Savage–Hutter with Coulomb, hydrostatic with the other friction laws, as in Titan2D) |
 | Bed-curvature term | ✔ | ✔ |
 | Internal-friction shear term $\operatorname{sgn}(\partial_y u)\,k\,\partial_y(gh)\sin(\varphi_{\mathrm{int}})$ | ✔ | Titan2D method ([verification](Titan2D-Coulomb-Parity.md)) |
