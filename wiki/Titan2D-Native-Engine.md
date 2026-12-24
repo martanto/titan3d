@@ -36,7 +36,7 @@ It is also the recommended engine for two-phase flow.
 
 ## Install Docker and the toolchain
 
-The [README](../README.md#install-the-original-titan2d-engine-optional) has the short version.
+The [README](Installation.md#install-the-original-titan2d-engine-optional) has the short version.
 
 The standard Python application runs without Docker. The official Titan2D
 binary is a Linux program, so native execution needs a Docker engine; the

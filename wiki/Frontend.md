@@ -17,7 +17,7 @@ Original Titan2D 4.2.0. Choosing two-phase flow switches to the original engine 
 ready and the release allows it, else to the experimental two-phase solver. **CPUs** sets `numerics.n_jobs`. **Measurements** places discharge lines and points on the map.
 Native runs display the original mesh controls, output raster spacing, runtime
 provenance and saved-state maxima; the native Colima example is available
-under Examples. See [how to install it](../README.md#install-the-original-titan2d-engine-optional).
+under Examples. See [how to install it](Installation.md#install-the-original-titan2d-engine-optional).
 
 The adaptive mesh option uses Titan2D's own mesh for single-phase flow. Two-phase
 flow has an experimental mesh with cells of `dx` and `2 dx`; Numerics then also

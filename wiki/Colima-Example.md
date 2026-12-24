@@ -76,7 +76,7 @@ and all 5,611 steps, with 100% maximum and final footprint IoU.
 ## Two-phase Pitman–Le example
 
 Select **Pitman–Le** in Examples. The **Original Titan2D 4.2.0** engine is preselected
-([installation](../README.md#install-the-original-titan2d-engine-optional)); it took about an hour for 150 s
+([installation](Installation.md#install-the-original-titan2d-engine-optional)); it took about an hour for 150 s
 on our laptop. The experimental Python solver is the other choice. This uses the native GRASS `colimacoarse`
 dataset, which covers 18.68 × 18.72 km at 20 m spacing (EPSG:32613). The
 official [Titan2D 4.2.0 input](https://github.com/TITAN2D/titan2d/blob/v4.2.0/share/titan2d_examples/colimafinemini/TwoPhases_Pitman_Le/input.py)

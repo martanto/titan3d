@@ -111,7 +111,7 @@ Each finished task is one commit, which also ticks its box here.
 - [x] 4. Verification page
 - [x] 5. Troubleshooting and roadmap pages
 - [x] 6. Deployment and layout
-- [ ] 7. Rewrite the README
+- [x] 7. Rewrite the README
 - [x] 8. Rename the older plan
 - [ ] 9. Edit the wiki
 - [x] 10. CI trigger
