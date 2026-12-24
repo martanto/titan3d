@@ -1,0 +1,35 @@
+# Colima volcano with a material map: each surface class has its own bed friction.
+# The classes are made-up elevation bands, not geology, and the angles are not calibrated.
+# Same case as "Cylinder, Coulomb, material map" in docs/TITAN2D-SOURCES-COMPARISON.md.
+schema_version: 1
+name: Colima · material map
+dem_id: colima  # the app replaces this; the command line uses --dem
+model: single-phase
+piles:
+  - lon: -103.61857604070536
+    lat: 19.511146722180904
+    shape: cylinder
+    height: 30.0
+    radius: 55.0
+flux_sources: []
+domain:  # distances from the pile; covers the whole DEM
+  west_km: 3.456
+  east_km: 1.044
+  south_km: 3.470
+  north_km: 1.030
+material:
+  rheology: coulomb
+  phi_bed_deg: 27.0  # where the map has no class
+  phi_int_deg: 37.0
+  earth_pressure: savage-hutter
+  curvature: true
+  bed_classes:
+    - {code: 1, name: Upper cone, phi_bed_deg: 27.0}
+    - {code: 2, name: Middle slope, phi_bed_deg: 35.0}
+    - {code: 3, name: Lower slope, phi_bed_deg: 20.0}
+numerics:
+  engine: titan2d-method
+  dx: 10.0
+  length_scale_m: 4000.0
+t_end: 60.0
+output_every: 1.0

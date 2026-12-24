@@ -1,0 +1,17 @@
+# Optional. The default way to run titan3d is `uv run titan3d serve` (see deploy/README.md).
+services:
+  titan3d:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - titan3d-output:/app/output # SQLite DB, uploaded DEMs, run outputs and backups
+    restart: unless-stopped
+
+volumes:
+  titan3d-output:

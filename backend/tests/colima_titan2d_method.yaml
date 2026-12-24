@@ -1,0 +1,33 @@
+# Colima 150 s application-path verification; use --dem dem/colimafinemini.tif.
+schema_version: 1
+name: Colima · Titan2D method
+dem_id: colima
+model: single-phase
+piles:
+  - lon: -103.61857604070536
+    lat: 19.511146722180904
+    shape: cylinder
+    height: 30.0
+    radius: 55.0
+flux_sources: []
+domain:
+  west_km: 3.456
+  east_km: 1.044
+  south_km: 3.470
+  north_km: 1.030
+material:
+  rheology: coulomb
+  phi_bed_deg: 27.0
+  phi_int_deg: 37.0
+  earth_pressure: savage-hutter
+  curvature: true
+numerics:
+  dx: 5.0
+  backend: numba
+  precision: float64
+  amr: false
+  engine: titan2d-method
+  length_scale_m: 4000.0
+  height_scale_m: null
+t_end: 150.0
+output_every: 1.0
