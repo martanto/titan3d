@@ -4,8 +4,10 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+    # API only, for Signals or another program:
+    # command: ["titan3d", "api", "serve", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000" # this computer only; "8000:8000" accepts others
     env_file:
       - path: .env
         required: false
