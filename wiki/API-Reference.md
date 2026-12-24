@@ -2,7 +2,7 @@
 
 How to use Titan3D from another program, such as the Signals backend: upload terrain, submit a simulation, follow it and read the results.
 
-The examples are real responses from Titan3D 1.0.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
+The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
 
 ## Contents
 
@@ -109,8 +109,8 @@ Conventions in all requests and responses:
 1. [Check readiness](#check-readiness).
 2. [Upload a DEM](#upload-a-dem) once and wait until it is `ready`. Keep its `id`.
 3. [Estimate](#estimate-a-scenario) the scenario with `preflight=true` and show any error to the user.
-4. [Submit](#submit-a-simulation) it and keep the `id`.
-5. [Get the simulation](#get-a-simulation) every 1 to 2 seconds until it has ended.
+4. [Submit](#submit-a-simulation) it with your own [`external_ref`](#safe-retries) and keep the `id`.
+5. [Get the simulation](#get-a-simulation) every 1 to 2 seconds until it has ended. For a map meanwhile, [get the newest state](#get-the-map-of-one-state).
 6. [Download](#download-a-file) the files, or [get the result grids](#get-the-result-grids) for a map.
 
 ```python
@@ -152,7 +152,8 @@ scenario = {
 check(api.post("/scenarios/estimate", params={"preflight": True}, json=scenario))
 
 # 3. Run
-job = check(api.post("/simulations", json=scenario)).json()["id"]
+# after a lost answer, send it again with the same external_ref
+job = check(api.post("/simulations", json=scenario, params={"external_ref": "my-run-1"})).json()["id"]
 while (run := check(api.get(f"/simulations/{job}")).json())["status"] in ("queued", "running"):
     print(f"{run['progress']['fraction']:.0%}")
     time.sleep(2)
@@ -242,7 +243,7 @@ curl http://127.0.0.1:8000/api/v1/health
 **Response `200`**
 
 ```json
-{"status": "ok", "api_version": "v1", "version": "1.0.0", "commit": "2bf0d66", "max_concurrent_runs": 1}
+{"status": "ok", "api_version": "v1", "version": "1.1.0", "commit": "unknown", "max_concurrent_runs": 1}
 ```
 
 | Field | Type | Description |
@@ -370,7 +371,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/token
 **Response `200`**
 
 ```json
-{"name": "signals", "created_at": "2026-12-24T16:00:00+00:00", "expires_at": "2027-03-24T16:00:00+00:00"}
+{"name": "signals", "created_at": "2026-12-24T16:09:16+00:00", "expires_at": "2027-03-24T16:09:16+00:00"}
 ```
 
 | Field | Type | Description |
@@ -406,8 +407,8 @@ curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/toke
 ```json
 {
   "name": "signals",
-  "created_at": "2027-02-23T06:00:00+00:00",
-  "expires_at": "2027-05-24T06:00:00+00:00",
+  "created_at": "2026-12-24T16:12:53+00:00",
+  "expires_at": "2027-03-24T16:12:53+00:00",
   "token": "titan3d_…"
 }
 ```
@@ -1115,7 +1116,7 @@ One page of simulations, the most recent first. Each entry is a short version of
 **Request example**
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20&offset=20"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=1"
 ```
 
 **Response `200`**
@@ -1124,29 +1125,28 @@ curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v
 {
   "items": [
     {
-      "id": "742a39019114",
-      "name": "Slow run",
-      "dem_id": "dem-56c866fad8",
-      "status": "running",
+      "id": "64002c175b00",
+      "name": "E2E titan2d",
+      "dem_id": "dem-8a4ebadfec",
+      "status": "completed",
       "model": "single-phase",
-      "engine": "titan2d-method",
-      "dx": 2.5,
-      "t_end": 30.0,
-      "grid_shape": [880, 880],
-      "progress": {"fraction": 0.133333, "sim_t": 4.0, "frames": 5 /* … */},
+      "engine": "titan2d",
+      "dx": 10.0,
+      "t_end": 60.0,
+      "grid_shape": [450, 450],
+      "progress": {"fraction": 1.0, "sim_t": 60.0, "frames": 31, "hmax": 5.889555 /* … */},
       "parent_job_id": null,
-      "external_ref": "signals-4712",
-      "created_at": "2026-12-24T00:40:18+00:00",
-      "started_at": "2026-12-24T00:40:18+00:00",
-      "finished_at": null,
+      "external_ref": "signals-titan2d-1798128628",
+      "created_at": "2026-12-24T16:10:29+00:00",
+      "started_at": "2026-12-24T16:10:29+00:00",
+      "finished_at": "2026-12-24T16:12:53+00:00",
       "error": null,
       "cancel_requested": false
     }
-    // …
   ],
-  "total": 134,
-  "limit": 20,
-  "offset": 20
+  "total": 3,
+  "limit": 1,
+  "offset": 0
 }
 ```
 
@@ -1229,7 +1229,7 @@ curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1
     "zmax": 3870.79
   },
   "parent_job_id": null,
-  "external_ref": "signals-4712",
+  "external_ref": null,
   "created_at": "2026-12-24T00:40:18+00:00",
   "started_at": "2026-12-24T00:40:18+00:00",
   "finished_at": null,

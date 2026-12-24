@@ -12,12 +12,19 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | API returns "Invalid host header" | Use a hostname or IP address that `APP_TRUSTED_HOSTS` allows. |
 | Browser reports a CORS error | Check the browser origin (scheme, hostname and port) against `APP_CORS_ORIGIN`. |
 | Readiness probe returns 503 | Check the connection to the database, then try again. |
+| API returns 401 "Authentication required" | Send an [access token](API-Reference.md#connect), or sign in with the Basic Auth password if one is set. For your own computer, use `APP_ENV=local`. |
+| API returns 401 "The token is wrong, expired or revoked" | Create a new one with [`titan3d token create`](CLI-Reference.md#titan3d-token-create). |
+| The web page answers only "Authentication required" | The server runs with `APP_ENV=staging` or `production`. Set `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD`, then restart it. |
+| "Database schema is missing or outdated" | Run `uv run titan3d database migrate`. |
+| "Unsupported backup format or schema revision" | Another version of titan3d made the backup. Restore it with that version, then update. |
 | "No terrain yet" | Upload a DEM in Setup → Terrain. |
 | "The tiles are probably too far apart" | The upload mixes distant areas. Upload each area as a separate DEM. |
 | Upload fails: "CRS missing and bounds are not longitude/latitude" | Add a CRS to the GeoTIFF (for example `gdal_edit.py -a_srs EPSG:32749 tile.tif`). |
 | "…% of the domain has no elevation data" | Shrink the domain extents on the named side, or use a DEM that covers the runout path. |
+| "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`; `titan3d run` has no limit. |
 | The first run waits in "Compiling solver kernels" | Numba compiles once (about 10 s) and caches the result. |
 | A run shows *interrupted* | The server stopped during the run. Press **Run again**. |
+| A run fails with "Stopped after 6 h, the time limit of this server" | Use a coarser grid or a shorter time, or raise `TITAN3D_MAX_RUN_HOURS`. Its saved states are kept. |
 | Very short runout | φ<sub>bed</sub> is too high for the case. A Coulomb flow stops when H/L reaches about tan φ<sub>bed</sub>, so lower it. See [Calibration](Titan2D.md#calibration). |
 | System shows "Docker engine: Not ready" | Docker is installed but not running. Start Docker Desktop (or `sudo systemctl start docker`, or `colima start`), then press **Re-measure**. |
 | "Docker is in Windows container mode" | Run `docker desktop engine use linux`. |

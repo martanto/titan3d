@@ -68,7 +68,7 @@ sequenceDiagram
   participant D as Dispatcher
   participant W as Worker process
   UI->>API: POST /api/v1/simulations (ScenarioRequest)
-  API->>API: validate schema + coarse coverage check against the DEM
+  API->>API: validate schema, grid size, coarse coverage of the DEM
   API->>DB: INSERT job (queued)
   API-->>UI: 202 {id, grid_shape}
   D->>DB: claim queued job (atomic UPDATE)
@@ -76,10 +76,11 @@ sequenceDiagram
   W->>W: load_domain (reproject to local UTM) → Scenario
   W->>DB: provenance + grid
   loop every ~2 s and every frame
+    W->>W: save the state (frames/NNNN.npz)
     W->>DB: progress (sim_t, steps, ETA, hmax, runout…), frame stats
     UI->>API: GET /api/v1/simulations/{id} (poll 1.5 s)
   end
-  W->>W: write GeoTIFFs, GeoJSON/KML, YAML and frame files
+  W->>W: write GeoTIFFs, GeoJSON/KML and YAML
   W->>DB: status = completed
   UI->>API: GET /api/v1/simulations/{id}/result?max_cells=640
   API->>API: build or reuse cached viewer bundle
@@ -87,9 +88,13 @@ sequenceDiagram
 ```
 
 - **Cancel** sets `cancel_requested`. The worker polls it every second and stops with status `cancelled`.
+- **Safe retries:** a client can send its own ID as `external_ref`. A unique index makes sure that the same request starts one run, even when it arrives twice at once.
+- **Time limit:** the dispatcher stops a run after `TITAN3D_MAX_RUN_HOURS` (default 6) and marks it `failed`, so a stuck run cannot block the queue.
+- **Maps before the end:** the terrain is saved before the solver starts, and each state as soon as it is reached. `/api/v1/simulations/{id}/frames/{k}/map` can therefore draw any saved state, also of a run that stopped early.
+- **Access:** outside `APP_ENV=local`, every request needs an [access token](API-Reference.md#token) or the Basic Auth password. Titan3D has no user accounts; a client such as Signals manages its own.
 - **Restart safety:** workers are daemonic `spawn` processes. On startup, jobs still marked `running` become `interrupted`.
 - **Concurrency:** `TITAN3D_MAX_CONCURRENT_RUNS` (default 1), because a run uses all CPUs but two, unless `numerics.n_jobs` says fewer. This limit is per run: several runs together can use more. The server holds an exclusive catalog and output-directory lock, and uses process-local database engines.
-- **Monitoring:** liveness (`/api/v1/health`), readiness (`/api/v1/health/ready`) based on recent dispatcher polls, fresh queue statistics (`/api/v1/queue`), cached system health (`/api/v1/system`), and usable engines and CPU limit (`/api/v1/capabilities`).
+- **Monitoring:** liveness (`/api/v1/health`), readiness (`/api/v1/health/ready`) based on recent dispatcher polls, fresh queue statistics (`/api/v1/queue`), cached system health (`/api/v1/system`), and usable engines and limits (`/api/v1/capabilities`).
 
 ## A DEM upload
 

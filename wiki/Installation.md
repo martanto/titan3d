@@ -61,7 +61,9 @@ uv run titan3d api serve                 # API only; needs no Node.js or web app
 
 The API documentation is at http://127.0.0.1:8000/api/v1/docs. The [CLI Reference](CLI-Reference.md#server) lists the options.
 
-**Settings** come from environment variables and `.env`. Create `.env` in the project folder with `uv run titan3d env init`. [Deployment](../deploy/README.md#settings) explains every setting: output folder, database, simultaneous runs, upload limits, access and passwords.
+**Settings** come from environment variables and `.env`. Create `.env` in the project folder with `uv run titan3d env init`. [Deployment](../deploy/README.md#settings) explains every setting: output folder, database, simultaneous runs, limits for grids, run time and uploads, access tokens and passwords.
+
+**Sharing the server:** with `APP_ENV=local` anyone who can reach it can use it. Before you open it to other computers or programs, set `APP_ENV=production` and follow [Deployment](../deploy/README.md).
 
 **Restarts** interrupt running simulations. The server marks them *interrupted*; restart them with **Run again**.
 
@@ -80,7 +82,7 @@ cd ../backend
 uv sync
 ```
 
-A local installation updates its database when it starts. With `APP_ENV=staging` or `production`, first make a [backup](CLI-Reference.md#titan3d-database-backup), then run `uv run titan3d database migrate`.
+A local installation updates its database when it starts. **From 1.0.x to 1.1:** read [Upgrade to 1.1](../deploy/README.md#upgrade-to-11) first if you use `APP_ENV=staging` or `production`, Docker, or another program that calls the API. 1.1 cannot restore a backup made with 1.0.x, so make a new one after updating. With `APP_ENV=staging` or `production`, first make a [backup](CLI-Reference.md#titan3d-database-backup), then run `uv run titan3d database migrate`.
 
 ## Install the original Titan2D engine (optional)
 

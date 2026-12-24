@@ -26,7 +26,7 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Terminology](Terminology.md) | Look up a term |
 | [CLI Reference](CLI-Reference.md) | Find a command, option or default |
 | [API Reference](API-Reference.md) | Use titan3d from another program |
-| [Deployment](../deploy/README.md) | Run titan3d on a shared server |
+| [Deployment](../deploy/README.md) | Run titan3d on a shared server, or [for Signals](../deploy/README.md#titan3d-for-signals) |
 
 ## Develop titan3d
 

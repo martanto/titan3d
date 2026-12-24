@@ -122,7 +122,7 @@ A finished run opens on the maximum flow depth of the whole run, in plan view on
 
 ## Runs, presenter mode and themes
 
-- **Runs** lists every run with its status, progress, grid and solver time. Open, repeat or delete a run there. A failed or interrupted run shows the error and a link to the solver log.
+- **Runs** lists the newest 50 runs with their status, progress, grid and solver time; **Load more runs** adds older ones. Open, repeat or delete a run there. A failed or interrupted run shows the error and a link to the solver log.
 - **Presenter mode**, in Results, hides the panel and switches to 3D with a vertical exaggeration of 1.5×, stated on the map. It uses plain labels ("Flow thickness", "Deepest flow reached") and plays at real time, 2× or 5×. **Esc** leaves it.
 - **Theme:** the top-right button switches between system, light and dark.
 
