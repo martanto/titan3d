@@ -5,7 +5,7 @@ The package contains the built web UI. Always make it with `titan3d build`: a pl
 ## Before a release
 
 1. Set the same new version in `backend/pyproject.toml` and `frontend/package.json`, then run `uv lock` in `backend/` and `npm install --package-lock-only` in `frontend/`. PyPI never accepts the same version twice.
-2. Merge everything to `main`, wait for CI, and update your checkout.
+2. Merge everything to `main` through pull requests that pass CI, which runs only on pull requests to `main`. Then update your checkout.
 
 ## Build and check
 

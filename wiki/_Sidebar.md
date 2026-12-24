@@ -38,6 +38,8 @@
   - [Operator audit](Pitman-Le-Operator-Audit.md)
   - [Interface audit](Pitman-Le-Interface-Audit.md)
   - [Error progression](Pitman-Le-Error-Trace.md)
+- Plans
+  - [README and wiki](PLAN-Readme-Slimming.md)
 - Roadmap
   - [1. Adaptive mesh](Roadmap-1-Adaptive-Mesh.md)
   - [2. Two-phase flow](Roadmap-2-Two-Phase.md)

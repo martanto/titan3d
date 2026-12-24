@@ -20,6 +20,7 @@ titan3d is a Python re-implementation of the [Titan2D](https://github.com/titan2
 | [Adaptive mesh design](AMR-Design.md) | The one-level mesh, and its [verification](AMR-Verification.md) |
 | [Two-phase design](Pitman-Le-Design.md) | The Pitman–Le solver, and its [verification](Pitman-Le-Verification.md) |
 | Roadmap | [Adaptive mesh](Roadmap-1-Adaptive-Mesh.md), [two-phase flow](Roadmap-2-Two-Phase.md), [internal-friction shear](Roadmap-3-Internal-Friction-Shear.md), [erosion](Roadmap-4-Erosion-Entrainment.md), [probabilistic maps](Roadmap-5-Probabilistic-Maps.md) |
+| Plans | [README and wiki](PLAN-Readme-Slimming.md) |
 | [Releasing](Releasing.md) | How to publish a version on PyPI |
 
 Results are model output, not official hazard maps.
