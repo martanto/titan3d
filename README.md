@@ -39,7 +39,6 @@ Upload a digital elevation model (DEM), place a collapse pile or a vent, and run
 - [How well it reproduces Titan2D](#how-well-it-reproduces-titan2d)
 - [Documentation](#documentation)
 - [Development](#development)
-- [Roadmap](#roadmap)
 - [Credits and licence](#credits-and-licence)
 
 ## Features
@@ -136,10 +135,6 @@ npm run build
 ```
 
 CI runs these checks on every pull request to `main`, with SQLite and MySQL. To publish a version, see [Releasing](wiki/Releasing.md).
-
-## Roadmap
-
-The next extensions are erosion and entrainment, then probabilistic hazard maps from parameter sweeps. See the [roadmap](wiki/Roadmap.md).
 
 ## Credits and licence
 

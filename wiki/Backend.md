@@ -40,7 +40,7 @@ src/titan3d/
 | `titan2d_method.py`, `titan2d_method_numba.py`, `titan2d_method_solver.py` | Titan2D method: Coulomb, Voellmy or Pouliquen–Forterre; piles and vents; first- or second-order HLL; projected gravity, reference pressure, cross-shear and directional curvature; explicit corrector; scaled time step and dry depth. NumPy and Numba, uniform grid, float64 |
 | `titan2d_method_mesh.py`, `titan2d_method_adaptive.py` | Titan2D's multilevel adaptive mesh for the Titan2D method: quadtree with upstream's refinement, buffer and merging rules; conservative fluxes between cell sizes; output on the regular grid. Numba only |
 | `native_output.py` | Read complete native adaptive XDMF/HDF cell states, integrate native statistics, map conserved depth and momentum to the output raster |
-| `pitman_le.py`, `pitman_le_kernels.py`, `pitman_le_numerics.py`, `pitman_le_sparse.py` | Experimental two-phase solver; see its [design](Pitman-Le-Design.md) |
+| `pitman_le.py`, `pitman_le_kernels.py`, `pitman_le_numerics.py`, `pitman_le_sparse.py` | Experimental two-phase solver; see its [limits](Verification.md#experimental-two-phase-solver) |
 | `amr_mesh.py` | Mesh of two-phase flow: one-level parent/child leaf ownership, shared face segments, conservative restriction and equilibrium-aware water-fill prolongation |
 | `terrain.py` | Synthetic volcano and inclined plane (tests, demos) |
 | `dem.py` | `inspect_tiles`, `stitch_tiles` → `MosaicInfo`, `load_domain` (local UTM, coverage check, gap fill), `preview_grid`, `utm_crs_for`, coordinate transforms |

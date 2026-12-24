@@ -3,7 +3,7 @@
 > Commit hashes, branches and pull requests named here belong to the history before 24 December 2026, which is not in
 > this repository.
 
-> The leaf mesh described here now serves two-phase flow only ([design](Pitman-Le-Design.md)). The single-phase
+> The leaf mesh described here now serves two-phase flow only. The single-phase
 > solver that also used it was removed after commit `b6f90bc`; its fluxes and time stepping are kept here for reference.
 
 ## Scope

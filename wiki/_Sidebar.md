@@ -26,12 +26,6 @@
 - [Backend](Backend.md)
 - [Frontend](Frontend.md)
 - [Releasing](Releasing.md)
-- [Roadmap](Roadmap.md)
-  - [1. Adaptive mesh](Roadmap-1-Adaptive-Mesh.md)
-  - [2. Two-phase flow](Roadmap-2-Two-Phase.md)
-  - [3. Internal-friction shear](Roadmap-3-Internal-Friction-Shear.md)
-  - [4. Erosion and entrainment](Roadmap-4-Erosion-Entrainment.md)
-  - [5. Probabilistic maps](Roadmap-5-Probabilistic-Maps.md)
 
 **Science**
 
@@ -40,11 +34,6 @@
 - [Comparison with Titan2D](Titan2D-Sources-Comparison.md)
 - [Original Titan2D engine](Titan2D-Native-Engine.md)
 - [Material map design](Material-Map-Design.md)
-- [Two-phase design](Pitman-Le-Design.md)
-  - [Verification](Pitman-Le-Verification.md)
-  - [Operator audit](Pitman-Le-Operator-Audit.md)
-  - [Interface audit](Pitman-Le-Interface-Audit.md)
-  - [Error progression](Pitman-Le-Error-Trace.md)
 - [Adaptive mesh design](AMR-Design.md)
   - [Verification](AMR-Verification.md)
 - [Colima solver comparison](Colima-Comparison.md)

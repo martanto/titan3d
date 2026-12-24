@@ -21,7 +21,7 @@ titan3d has two engines behind the same web app, API and command line.
 | Selected with | `numerics.engine: titan2d-method` | `numerics.engine: titan2d` |
 | Runs | titan3d's own Python code | The official Linux binary, in [Docker](Installation.md#install-the-original-titan2d-engine-optional) |
 | Single-phase flow | Coulomb, Voellmy, Pouliquen–Forterre; piles and vents | The same |
-| Two-phase flow | [Experimental solver](Pitman-Le-Design.md) | Recommended; piles only |
+| Two-phase flow | [Experimental solver](Verification.md#experimental-two-phase-solver) | Recommended; piles only |
 | Mesh | Uniform, or Titan2D's multilevel adaptive mesh with `numerics.amr` | Always its own adaptive mesh |
 | Agreement | At 5 m, passes the four Colima screening criteria; on the adaptive mesh, a 60 s Colima flow overlaps the original by [99 %](Titan2D-Sources-Comparison.md#adaptive-mesh) | Reproduces the frozen Colima run exactly |
 
@@ -108,7 +108,7 @@ order describes how fast the error falls on smooth solutions as cells shrink. Se
 
 titan3d simulates 300 s of the default Semeru domain (22 × 20 km at 20 m, 1,100 × 1,000 cells) in about two minutes on a 20-thread laptop CPU.
 
-Two-phase flow has [its own solver](Pitman-Le-Design.md).
+Two-phase flow has [its own solver](Verification.md#experimental-two-phase-solver).
 
 ## titan3d vs Titan2D
 
@@ -119,7 +119,7 @@ Two-phase flow has [its own solver](Pitman-Le-Design.md).
 | Voellmy–Salm | ✔ | ✔ |
 | Pouliquen–Forterre | ✔ | ✔, also with the depth gradient counted once |
 | Discharge across a line, depth and speed at a point | Outputs exist, but discharge and point speed are wrong in 4.2.0 | ✔ Calculated from the saved states; single-phase flow, every engine |
-| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). titan3d's own solver is experimental and [unverified over the full 150 s](Pitman-Le-Verification.md) |
+| Two-phase Pitman–Le | ✔ | Through the original engine (recommended). titan3d's own solver is experimental and [unverified over the full 150 s](Verification.md#experimental-two-phase-solver) |
 | Earth pressure (active/passive) | ✔ | ✔ (Savage–Hutter with Coulomb, hydrostatic with the other friction laws, as in Titan2D) |
 | Bed-curvature term | ✔ | ✔ |
 | Internal-friction shear term $\operatorname{sgn}(\partial_y u)\,k\,\partial_y(gh)\sin(\varphi_{\mathrm{int}})$ | ✔ | Titan2D method ([verification](Titan2D-Coulomb-Parity.md)) |

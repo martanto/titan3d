@@ -187,7 +187,7 @@ titan3d's tests cover the input, the import, the output times, incomplete runs, 
 ## Two-phase replay
 
 On 23 December 2026 the 150 s two-phase Colima example ran through the app, started from Examples, and
-was compared with the direct Titan2D run in [the verification report](Pitman-Le-Verification.md) at
+was compared with a direct Titan2D run at
 all 151 saved seconds:
 
 | | App | Direct Titan2D |

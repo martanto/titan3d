@@ -90,7 +90,7 @@ scheme that titan3d uses, see [numerical method](Titan2D.md#numerical-method-tit
 | Analytic release volume | The continuous geometric volume: πR²H for a circular cylinder, πR²H/2 for a circular paraboloid. Equal volume does not make their depth profiles identical. |
 | Discrete initial volume | The volume actually represented by the initial computational cells. It can differ from the analytic volume because of cell sampling. |
 | Flux source / vent | Material injected over a specified time interval, optionally carrying initial momentum. |
-| Erosion / entrainment | Removal of bed material / incorporation of that material into the moving flow. Both are [planned](Roadmap-4-Erosion-Entrainment.md). |
+| Erosion / entrainment | Removal of bed material / incorporation of that material into the moving flow. titan3d has neither. |
 
 ## Outputs and comparison metrics
 

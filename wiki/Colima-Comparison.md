@@ -115,7 +115,7 @@ numbers are not a controlled performance comparison.
 - Schemes differ: Titan2D uses first-order AMR; titan3d uses fixed-grid MUSCL and
   SSP-RK2. DEM sampling, stress terms and stopping treatment are not established
   as equivalent. titan3d retains its Savage–Hutter pressure and curvature
-  defaults; its missing internal-friction shear term remains on the roadmap.
+  defaults; its missing internal-friction shear term came later, with the Titan2D method.
   Gravity is 9.8 m/s² in the upstream configuration and 9.81 m/s² in titan3d;
   dry-depth handling also differs. These effects have not been isolated here.
 - The web-app example was then a 10 m **paraboloid**; the harness used the cylinder.

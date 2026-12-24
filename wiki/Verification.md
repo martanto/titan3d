@@ -49,6 +49,14 @@ To repeat it, [install the engine](Installation.md#install-the-original-titan2d-
 uv run titan3d run --config tests/colima_titan2d_native.yaml --dem ../dem/colimafinemini.tif --out tests/out_native_colima
 ```
 
+### Experimental two-phase solver
+
+titan3d's own two-phase (Pitman–Le) solver has **not** passed its comparison over the full 150 s of the Colima example, and work on it has stopped. Use the original engine for two-phase flow.
+
+- With 10 m cells, five of six field criteria pass at 150 s. Maximum runout is 27 % off, against a limit of 10 %.
+- With 5 m cells, all six pass up to 58 s on the uniform grid and 43 s on the adaptive mesh, where the runs were stopped.
+- The equations lose hyperbolicity in some states, in the original as well.
+
 ## Automated tests
 
 | Test | Result |
@@ -85,5 +93,4 @@ CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It 
 
 - [Titan2D method: Coulomb](Titan2D-Coulomb-Parity.md)
 - [Titan2D method: vents, Voellmy, second order, adaptive mesh](Titan2D-Sources-Comparison.md)
-- [Two-phase solver](Pitman-Le-Verification.md)
 - [Colima comparison of the earlier solver](Colima-Comparison.md) and [its adaptive mesh](AMR-Verification.md), both historical

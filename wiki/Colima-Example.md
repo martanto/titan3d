@@ -74,4 +74,4 @@ uv run python tests/pitman_le_terrain.py 'tests/out_pitman_le/toolchain/titan2d-
 
 Upload `colimacoarse.tif` in Examples.
 
-The Python solver follows Titan2D's scaling, terrain geometry and signed normal stress, and the app reports where its equations lose hyperbolicity. It passes the software checks and the short Colima comparisons. Its runout and adaptive mesh are unverified over the full 150 s; read the [verification](Pitman-Le-Verification.md) before you use its results.
+The Python solver follows Titan2D's scaling, terrain geometry and signed normal stress, and the app reports where its equations lose hyperbolicity. It passes the software checks and the short Colima comparisons. Its runout and adaptive mesh are unverified over the full 150 s; read the [verification](Verification.md#experimental-two-phase-solver) before you use its results.

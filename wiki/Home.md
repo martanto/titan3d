@@ -36,7 +36,6 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Backend](Backend.md) | Work on the solver, API, database and workers |
 | [Frontend](Frontend.md) | Work on the web app |
 | [Releasing](Releasing.md) | Publish a version on PyPI |
-| [Roadmap](Roadmap.md) | See what is planned |
 
 ## Check the science
 
@@ -47,6 +46,5 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Comparison with Titan2D](Titan2D-Sources-Comparison.md) | Compare vents, Voellmy, second order and the adaptive mesh |
 | [Original Titan2D engine](Titan2D-Native-Engine.md) | See how the original runs in Docker, and how it was checked |
 | [Material map design](Material-Map-Design.md) | See how the solver uses a map |
-| [Two-phase design](Pitman-Le-Design.md) | Follow the Pitman–Le solver, with its [verification](Pitman-Le-Verification.md), [operator audit](Pitman-Le-Operator-Audit.md), [interface audit](Pitman-Le-Interface-Audit.md) and [error progression](Pitman-Le-Error-Trace.md) |
 | [Adaptive mesh design](AMR-Design.md) | Follow the one-level mesh of two-phase flow, with its [verification](AMR-Verification.md) |
 | [Colima solver comparison](Colima-Comparison.md) | Read the historical comparison of the removed solver |
