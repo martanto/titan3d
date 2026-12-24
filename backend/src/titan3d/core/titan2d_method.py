@@ -4,7 +4,7 @@ Friction laws: Coulomb, Voellmy and Pouliquen–Forterre. The formulation uses p
 HLL fluxes of first or second order. Two-phase flow has its own solver (`pitman_le`).
 ``titan2d_method_numba`` has compiled versions of ``cell_terms``, ``half_step``
 and ``face_transport`` with the same arguments.
-See docs/TITAN2D-COULOMB-PARITY.md for the nondimensional translation.
+See wiki/Titan2D-Coulomb-Parity.md for the nondimensional translation.
 """
 
 import math

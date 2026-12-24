@@ -294,7 +294,7 @@ When `titan2d` is not available:
 
 ## 6. Also ready, not in the prototype
 
-- **Material map**: bed friction per surface class, Coulomb only. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See `docs/MATERIAL-MAP.md`.
+- **Material map**: bed friction per surface class, Coulomb only. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See `wiki/Material-Map-Design.md`.
 - **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume and frames; the copy in `estimate()` uses old constants.
 - **Defaults**: `/api/v1/scenarios/default`. The API default is Coulomb 24°/34°.
 

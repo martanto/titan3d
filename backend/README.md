@@ -59,7 +59,7 @@ titan3d --help
 
 ## Documentation
 
-- [User guide](https://github.com/martanto/titan3d#readme)
+- [User guide](https://github.com/martanto/titan3d/blob/main/wiki/User-Guide.md)
 - [Wiki](https://github.com/martanto/titan3d/blob/main/wiki/Home.md): model, parameters, architecture
 - [CLI reference](https://github.com/martanto/titan3d/blob/main/wiki/CLI-Reference.md) and [API reference](https://github.com/martanto/titan3d/blob/main/wiki/API-Reference.md)
 - [Deployment](https://github.com/martanto/titan3d/blob/main/deploy/README.md): servers, MySQL, access control
@@ -101,7 +101,7 @@ To try the result yourself, run this in an empty folder:
 uvx --python 3.14 --from PATH_TO_REPO/backend/dist/titan3d-1.0.0-py3-none-any.whl titan3d serve
 ```
 
-To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/docs/RELEASING.md).
+To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/wiki/Releasing.md).
 
 ## Licence
 

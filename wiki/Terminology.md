@@ -1,24 +1,22 @@
 # Model and comparison terminology
 
-Plain-language definitions for the README, model documentation and
-[Colima comparison report](../docs/COLIMA-COMPARISON.md). Units and thresholds
-below describe this project; comparison reports must state their own conventions.
+Plain-language definitions for the wiki and the reports. Units and thresholds are
+those of titan3d; each comparison report states its own.
 
 ## Mesh and resolution
 
 **AMR — Adaptive Mesh Refinement** changes computational cell sizes during a
-simulation. Cells are refined where more detail is needed, such as near a flow
-front or a sharp change in depth, and may be coarsened elsewhere. This concentrates
-computation without using the finest resolution throughout the domain. Its cost
-and accuracy depend on the refinement rules and numerical implementation.
-Titan2D describes its use of AMR in its [official documentation](https://github.com/TITAN2D/titan2d).
+simulation. It splits cells where the flow needs detail, such as at a front or a sharp
+change in depth, and merges them elsewhere, so the finest cells cover only part of the
+domain. Cost and accuracy depend on the refinement rules and the implementation.
+Titan2D describes its AMR in its [official documentation](https://github.com/TITAN2D/titan2d).
 
-In the executed Colima comparison, Titan2D used AMR with a minimum saved cell
+In the [Colima comparison](Colima-Comparison.md), Titan2D used AMR with a minimum saved cell
 size of about **3.533 m**. titan3d used separate **10, 5 and 2.5 m uniform-grid
 runs** of an earlier solver, since removed. titan3d now has Titan2D's multilevel
 mesh as an option for single-phase flow. Two-phase flow has an experimental one-level
-mesh, using cells at `dx` and `2 dx` with a regular finest-grid output raster.
-See [AMR design](../docs/AMR-DESIGN.md).
+mesh with cells of `dx` and `2 dx`; its output is a regular raster at `dx`.
+See [AMR design](AMR-Design.md).
 
 | Term | Meaning in this project |
 |---|---|
@@ -67,9 +65,8 @@ and the Titan2D method in titan3d offers both for every single-phase friction la
 | Resolution sensitivity / convergence | Sensitivity means results change when the grid changes. Convergence requires evidence that errors diminish systematically under controlled refinement; one closer result is insufficient. |
 
 For background on adaptive finite-volume grids, see the
-[AMR algorithm documentation](https://www.clawpack.org/amr_algorithm.html).
-The [titan3d numerical method](Titan2D.md#numerical-method-titan3d) describes the
-implemented scheme.
+[AMR algorithm documentation](https://www.clawpack.org/amr_algorithm.html). For the
+scheme that titan3d uses, see [numerical method](Titan2D.md#numerical-method-titan3d).
 
 ## Terrain, physics and release
 
@@ -81,17 +78,19 @@ implemented scheme.
 | Depth-averaged flow | Represents a shallow layer by depth and velocity averaged through that depth, rather than resolving a full 3D velocity field. The 3D viewer does not turn the solver into a full 3D model. |
 | Depth, `h` | Modelled material thickness in metres; distinct from bed elevation `b` in metres above the elevation datum. |
 | Momentum fields, `hu` and `hv` | Depth multiplied by eastward/northward velocity, in m²/s. Velocity is recovered by dividing by depth where material is sufficiently thick. |
-| Rheology | The model describing material resistance and movement. titan3d supports Coulomb and Voellmy–Salm basal resistance. |
+| Rheology | The model describing material resistance and movement. titan3d has Coulomb, Voellmy–Salm and Pouliquen–Forterre basal friction. |
 | Basal friction, φ<sub>bed</sub> | Friction between flow and terrain. In the Coulomb model the resistance depends on tan φ<sub>bed</sub> and the effective normal loading. |
 | Internal friction, φ<sub>int</sub> | Friction within the granular material. It enters the earth-pressure coefficient and, with Coulomb friction, the internal shear term. |
 | Savage–Hutter earth pressure, `k` | A coefficient describing depth-integrated granular pressure, with active/passive values for spreading/converging flow. The hydrostatic option sets k = 1. |
 | Voellmy–Salm | Basal resistance combining a dry-friction coefficient μ and speed-squared drag controlled by ξ [m/s²]. Smaller ξ gives stronger drag at the same speed. |
+| Pouliquen–Forterre | Basal friction whose coefficient rises with speed and falls with depth, between two angles φ<sub>1</sub> and φ<sub>2</sub>. |
+| Material map | A raster of surface classes, each with its own φ<sub>bed</sub>. See the [guide](Material-Map.md). |
 | Bed curvature | Bending of the terrain surface. The curvature term changes effective normal loading and therefore resistance as flow follows bends. |
 | Pile | Material present at t = 0. A cylinder has constant height within its footprint; a paraboloid tapers from peak height to zero at its radius. |
 | Analytic release volume | The continuous geometric volume: πR²H for a circular cylinder, πR²H/2 for a circular paraboloid. Equal volume does not make their depth profiles identical. |
 | Discrete initial volume | The volume actually represented by the initial computational cells. It can differ from the analytic volume because of cell sampling. |
 | Flux source / vent | Material injected over a specified time interval, optionally carrying initial momentum. |
-| Erosion / entrainment | Removal of bed material / incorporation of that material into the moving flow. These processes remain planned for titan3d. |
+| Erosion / entrainment | Removal of bed material / incorporation of that material into the moving flow. titan3d has neither. |
 
 ## Outputs and comparison metrics
 

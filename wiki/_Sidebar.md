@@ -1,21 +1,39 @@
-**titan3d**
+**[titan3d](Home.md)**
 
-- [Home](Home.md)
-  - [Getting started](Home.md#getting-started)
-  - [FAQ](Home.md#faq)
+**Use**
+
+- [Installation](Installation.md)
+  - [Original Titan2D engine](Installation.md#install-the-original-titan2d-engine-optional)
+- [User guide](User-Guide.md)
+  - [First simulation](User-Guide.md#your-first-simulation)
+  - [Output files](User-Guide.md#output-files)
 - [Titan2D model](Titan2D.md)
-  - [Equations](Titan2D.md#governing-equations)
   - [Parameters](Titan2D.md#parameters)
   - [Calibration](Titan2D.md#calibration)
-- [How to build a material map](Material-Map.md)
+- [Material map](Material-Map.md)
+- [Colima example](Colima-Example.md)
+- [Troubleshooting](Troubleshooting.md)
 - [Terminology](Terminology.md)
-- [Architecture](Architecture.md)
-- [Backend](Backend.md)
-- [Frontend](Frontend.md)
 - [CLI Reference](CLI-Reference.md)
 - [API Reference](API-Reference.md)
   - [Typical workflow](API-Reference.md#typical-workflow)
-  - [Endpoints](API-Reference.md#contents)
   - [Scenario fields](API-Reference.md#scenario-fields)
-  - [Response objects](API-Reference.md#response-objects)
 - [Deployment](../deploy/README.md)
+
+**Develop**
+
+- [Architecture](Architecture.md)
+- [Backend](Backend.md)
+- [Frontend](Frontend.md)
+- [Releasing](Releasing.md)
+
+**Science**
+
+- [Verification](Verification.md)
+- [Coulomb verification](Titan2D-Coulomb-Parity.md)
+- [Comparison with Titan2D](Titan2D-Sources-Comparison.md)
+- [Original Titan2D engine](Titan2D-Native-Engine.md)
+- [Material map design](Material-Map-Design.md)
+- [Adaptive mesh design](AMR-Design.md)
+  - [Verification](AMR-Verification.md)
+- [Colima solver comparison](Colima-Comparison.md)

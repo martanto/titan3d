@@ -1,6 +1,6 @@
 # Architecture
 
-titan3d uses one Python server process (FastAPI + uvicorn) plus one spawned worker process per running simulation. The combined server serves the API and built web UI, and the standalone server exposes the same versioned API. State lives in SQLite by default or an optional MySQL database, with artifacts in the configurable output directory. nginx and Docker are optional.
+titan3d runs one Python server process (FastAPI and uvicorn) and one worker process per running simulation. `titan3d serve` serves the API and the web app; `titan3d api serve` serves the same API alone. SQLite or MySQL holds the catalog, and the output directory holds the files. nginx and Docker are optional.
 
 ```mermaid
 flowchart LR
@@ -27,6 +27,23 @@ flowchart LR
   API -- "files, bundles" --> FS
 ```
 
+## Repository layout
+
+```
+backend/                FastAPI service and solver (uv project, package titan3d)
+  src/titan3d/core/     solver, numerics, rheology, curvature, sources, DEM, scenario, export (no web deps)
+  src/titan3d/api/      routes → controllers → core; schemas; background worker and dispatcher
+  src/titan3d/db/       SQLAlchemy repositories and Alembic migrations
+  tests/                pytest suite
+  openapi.json          API schema (checked by tests)
+frontend/               Vite + TypeScript + three.js + Tailwind CSS v4 web app
+output/                 runtime database, uploaded DEMs, runs, logs and backups (local only, git-ignored)
+dem/                    optional DEM tiles for the CLI and tests (local only, git-ignored)
+deploy/                 how to run (uv, service, nginx example, optional Docker)
+wiki/                   documentation
+PRODUCT.md, DESIGN.md   product and design context
+```
+
 ## Layers and rules
 
 | Layer | Package | May import | Never imports |
@@ -37,7 +54,7 @@ flowchart LR
 | Entry points | `titan3d.cli`, `titan3d.api.main:create_app`, `create_api_app` | everything | — |
 | Frontend | `frontend/src` | three.js, proj4, generated API types | backend code |
 
-- **Routes** only translate HTTP. **Controllers** hold the logic and raise typed `AppError`s (400/404/409/413/422/503). The core works on plain dataclasses (`Scenario`, `Grid`, `FlowParams`).
+- **Routes** only translate HTTP. **Controllers** hold the logic and raise typed `AppError`s (400/404/409/413/422/502/503). The core works on plain dataclasses (`Scenario`, `Grid`, `FlowParams`).
 - `ScenarioRequest` (pydantic) is the single validation source for the API, YAML files and the CLI.
 - `tests/test_imports.py` imports every module in a fresh interpreter, which catches circular imports.
 
@@ -109,10 +126,10 @@ MySQL stores its catalog on the configured database server, while uploaded DEMs,
 | Decision | Why |
 |---|---|
 | Active-window solver | Flows cover a small part of the domain for most of a run; computing only the wet bounding box is exact and gives large speed-ups. |
-| Numba kernels with a NumPy reference | Much faster, with parity tests against readable NumPy. |
-| Spawned worker processes | Long CPU-bound runs never block the API, and cancel and crash handling are isolated. |
-| SQLite (WAL) or MySQL | Portable repositories, process-local engines and a single dispatcher per catalog/output root. |
+| Numba kernels with a NumPy reference | Numba is much faster; tests compare it with the readable NumPy version. |
+| Spawned worker processes | A long run never blocks the API, and a crash stops only its own process. |
+| SQLite (WAL) or MySQL | SQLite needs no setup; MySQL suits a shared server. The same repositories serve both. |
 | Heights in the vertex shader; frames as RG8 textures | Vertical exaggeration is a uniform, and playback uploads two frames instead of rewriting vertex buffers. |
 | Plan view is an orthographic, north-up figure | Map furniture (graticule, scale bar) is exact only in plan view; 3D is labelled "not to scale". |
-| Combined and API-only serving | `titan3d serve` serves `frontend/dist` and the API; `titan3d api serve` serves the same API independently. nginx is optional. |
+| Combined and API-only serving | One command is enough for a single user, and other programs can use the API without the web app. |
 | Versioned API and health probes | External clients can pin `/api/v1` and check readiness and queue capacity with lightweight requests. |

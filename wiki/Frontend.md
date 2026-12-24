@@ -1,6 +1,6 @@
 # Frontend
 
-`frontend/` is a Vite 8 + TypeScript 6 app with no UI framework. It uses three.js for WebGL 2, proj4 for UTM, and **Tailwind CSS v4** on top of the project's design tokens. In production the FastAPI server (or nginx) serves the build from `frontend/dist`.
+`frontend/` is a Vite 8 and TypeScript 6 app. It uses three.js for WebGL 2, proj4 for UTM, and Tailwind CSS v4 on top of the project's design tokens. Only the Model guide uses React. In production the FastAPI server or nginx serves the build from `frontend/dist`.
 
 ```bash
 cd frontend
@@ -10,29 +10,27 @@ npm run build      # tsc + vite build → dist/
 npm run gen:api    # regenerate src/api/schema.d.ts from backend/openapi.json
 ```
 
-TypeScript is pinned to 6.0 because `openapi-typescript` needs the TS JS API, which TypeScript 7 (native) does not ship. `.npmrc` sets `legacy-peer-deps=true` for its peer range.
+TypeScript is pinned to 6.0 because `openapi-typescript` needs TypeScript's JavaScript API, which the native TypeScript 7 lacks. `.npmrc` sets `legacy-peer-deps=true` for its peer range.
 
 Setup's **Solver** section offers Titan3D (the Titan2D method, default) and, when the server has it,
 Original Titan2D 4.2.0. Choosing two-phase flow switches to the original engine when it is
 ready and the release allows it, else to the experimental two-phase solver. **CPUs** sets `numerics.n_jobs`. **Measurements** places discharge lines and points on the map.
-Native runs display the original mesh controls, output raster spacing, runtime
-provenance and saved-state maxima; the native Colima example is available
-under Examples. See [how to install it](../README.md#install-the-original-titan2d-engine-optional).
+Runs of the original engine show its mesh controls, output spacing, provenance and
+saved-state maxima. Examples has one for Colima. See [how to install the engine](Installation.md#install-the-original-titan2d-engine-optional).
 
 The adaptive mesh option uses Titan2D's own mesh for single-phase flow. Two-phase
 flow has an experimental mesh with cells of `dx` and `2 dx`; Numerics then also
-shows its gradient, buffer, regrid interval and coarsening delay. Runtime and
-memory estimates describe the uniform grid. Results and captions state the mesh
-and the conservative output raster.
+shows its gradient, buffer, regrid interval and coarsening delay. Estimates of time and
+memory are for the uniform grid. Results and captions name the mesh and the output raster.
 
 Finished runs of the removed Titan3D solver still open. *Edit as new* loads their
 settings with Titan3D instead.
 
 ## API connection
 
-All Titan3D API requests use the shared `API_BASE = "/api/v1"` in `src/api/client.ts`, including health, DEM uploads, simulation downloads and system health. Vite forwards the entire `/api` namespace to port 8000 during development. In production, serve the built frontend with `titan3d serve` or nginx and proxy API requests to the backend. A separate API service can run with `titan3d api serve`.
+Every request uses `API_BASE = "/api/v1"` from `src/api/client.ts`. During development, Vite forwards `/api` to port 8000. In production, `titan3d serve` puts the app and the API on one origin; nginx can do the same by proxying `/api`.
 
-The backend controls `APP_TRUSTED_HOSTS` and `APP_CORS_ORIGIN`. Combined serving keeps the UI and API on the same origin. Run `uv run titan3d openapi -o openapi.json` from `backend/` before regenerating TypeScript when API paths or response schemas change.
+After a change to API paths or schemas, run `uv run titan3d openapi -o openapi.json` from `backend/`, then `npm run gen:api`.
 
 **Another API address.** Set `VITE_API_BASE_URL` before the build (see `frontend/.env.example`) when the API runs elsewhere, and allow the page's address with `APP_CORS_ORIGIN`. See [deployment](../deploy/README.md).
 
@@ -78,7 +76,7 @@ src/
 |---|---|---|
 | Setup | `#/setup` | DEM list and multi-file upload; click-to-place piles and vents; pile volume entry; domain, material, resolution presets; live estimate; YAML load/download; Run |
 | Running | `#/run/<id>` (queued or running) | Phases inferred from the job record; hatched and indeterminate progress (with reduced-motion variants); ETA; live readouts and charts; cancel |
-| Results | `#/run/<id>` (completed) | Max-depth envelope (release masked and outlined) in plan view; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
+| Results | `#/run/<id>` (completed) | Max-depth envelope in plan view, including the release area unless you clear it; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
 | Runs | `#/runs` | History with live progress; open, run again, delete with confirm; terrain on the stage |
 | System | `#/system` | Full-width health page (the map workspace is hidden and 3D rendering paused): summary strip, Server table with usage bars and limit marks, Services table, checklist of the original Titan2D engine (Docker, engine, image, toolchain, with fixes), Storage with Clear caches (two-step confirm). Not realtime: it loads the cached reading, and Re-measure forces a new one. |
 | Examples | `#/examples` | Colima reference scenarios, DEM loading and engine-specific presets |
@@ -126,7 +124,7 @@ Colourbars state the title with units, ticks, the scale type, the threshold beha
 
 ## Styling: Tailwind v4 + design tokens
 
-- **Tokens:** `styles/tokens.css` holds the light/dark tokens (paper ground, ink, one blue accent, terrain and contour colours). `DESIGN.md` and `.impeccable/design.json` document them.
+- **Tokens:** `styles/tokens.css` holds the light/dark tokens (paper ground, ink, one blue accent, terrain and contour colours). `DESIGN.md` documents them.
 - **Tailwind setup:** `styles/app.css` imports Tailwind (CSS-first, through the `@tailwindcss/vite` plugin) and maps the tokens in `@theme inline`.
   - The default palette is removed, so only system colours exist as utilities: `text-muted`, `bg-panel`, `border-control`, `text-accent`, `text-err`, …
   - The type scale is mapped to `text-xs … text-2xl`, and spacing follows Tailwind's 4 px scale (same as the tokens).
@@ -147,10 +145,9 @@ Colourbars state the title with units, ticks, the scale type, the threshold beha
 
 ## Verifying UI changes
 
-The project rule is that frontend work uses the **impeccable** and **playwright-cli** skills:
+Frontend work uses the *impeccable* and *playwright-cli* skills:
+
 1. Build.
 2. Run `impeccable detect --json frontend/index.html frontend/src`.
 3. Capture desktop (1440×900) and mobile (390×844), light and dark, with `playwright-cli --browser=msedge`.
-4. Check the console is error-free.
-
-The direction contract lives in `.impeccable/surfaces/frontend-index-html.md`.
+4. Check that the console shows no errors.

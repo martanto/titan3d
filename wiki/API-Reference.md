@@ -93,6 +93,7 @@ Conventions in all requests and responses:
 - Directions are degrees clockwise from north.
 - Dates are ISO 8601 in UTC.
 - Unknown fields in a scenario are an error, not ignored.
+- Old API addresses without a version, such as `/api/health`, and unsupported versions return 404. The API version is separate from the version of Titan3D.
 
 ## Typical workflow
 

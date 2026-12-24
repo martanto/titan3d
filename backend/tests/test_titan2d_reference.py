@@ -50,7 +50,7 @@ LIMITS = {
 }
 LOOSER: dict[str, dict[str, float]] = {
     # Titan2D has an error in second order that ours does not repeat; see
-    # docs/TITAN2D-SOURCES-COMPARISON.md.
+    # wiki/Titan2D-Sources-Comparison.md.
     "colima-second-order": {
         "overlap of maxima": 0.95,
         "overlap at the end": 0.93,
@@ -67,7 +67,7 @@ LOOSER: dict[str, dict[str, float]] = {
 # A vent with speed on dry ground: Titan2D's first time step ignores its finest cells
 # and moves material several cells at once. Ours is limited to half a cell. To compare
 # the rest of the calculation, these cases start with Titan2D's step; see
-# docs/TITAN2D-SOURCES-COMPARISON.md.
+# wiki/Titan2D-Sources-Comparison.md.
 UNLIMITED_FIRST_STEP = {"colima-elliptical-vent"}
 
 
