@@ -7,6 +7,7 @@ import base64
 import shutil
 from typing import Any, get_args
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Iterator
 
 import numpy as np
@@ -530,6 +531,72 @@ def test_run_of_the_removed_solver_opens_but_cannot_be_repeated(
     assert response.status_code == 422 and "cannot repeat" in response.text
     assert client.post("/api/v1/simulations", json=saved).status_code == 422
     client.delete("/api/v1/simulations/titan3drun")
+
+
+def test_repeated_submission_returns_the_same_run(
+    client: TestClient, uploaded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, ref = "/api/v1/simulations", {"external_ref": "signals-1"}
+    request = scenario(uploaded, name="Retry")
+    first = client.post(url, json=request, params=ref)
+    assert first.status_code == 202, first.text
+    job_id = first.json()["id"]
+    assert client.get(f"{url}/{job_id}").json()["external_ref"] == "signals-1"
+
+    # A retry must work even when the server would now refuse the request.
+    def refuse(*args: Any) -> None:
+        raise AssertionError("A known request was validated again")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            simulation_controller.SimulationController, "validate_domain", refuse
+        )
+        again = client.post(url, json=request, params=ref)
+        assert again.status_code == 200 and again.json()["id"] == job_id
+
+    other = client.post(url, json=request | {"t_end": 30.0}, params=ref)
+    assert other.status_code == 409 and job_id in other.text
+    duplicate = f"{url}/{job_id}/duplicate"
+    assert client.post(duplicate, params=ref).status_code == 409
+    ref2 = {"external_ref": "signals-2"}
+    created = client.post(duplicate, params=ref2)
+    repeated = client.post(duplicate, params=ref2)
+    assert (created.status_code, repeated.status_code) == (202, 200)
+    assert created.json()["id"] == repeated.json()["id"]
+    for bad in ("", "a b", "a/b", "x" * 129):
+        params = {"external_ref": bad}
+        assert client.post(url, json=request, params=params).status_code == 422
+
+    for run in (job_id, created.json()["id"]):
+        client.post(f"{url}/{run}/cancel")
+        wait_for(
+            lambda run=run: (
+                client.get(f"{url}/{run}").json()["status"] not in ("queued", "running")
+            )
+        )
+        assert client.delete(f"{url}/{run}").status_code == 204
+    freed = client.post(url, json=request, params=ref)
+    assert freed.status_code == 202 and freed.json()["id"] != job_id
+    client.post(f"{url}/{freed.json()['id']}/cancel")
+
+
+def test_parallel_submissions_create_one_run(client: TestClient, uploaded: str) -> None:
+    request = scenario(uploaded, name="Parallel")
+    with ThreadPoolExecutor(8) as pool:
+        answers = list(
+            pool.map(
+                lambda _: client.post(
+                    "/api/v1/simulations",
+                    json=request,
+                    params={"external_ref": "parallel"},
+                ),
+                range(8),
+            )
+        )
+    assert sorted(r.status_code for r in answers) == [200] * 7 + [202]
+    ids = {r.json()["id"] for r in answers}
+    assert len(ids) == 1
+    client.post(f"/api/v1/simulations/{ids.pop()}/cancel")
 
 
 def test_unknown_dem(client: TestClient) -> None:

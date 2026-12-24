@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from collections.abc import Mapping
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -237,6 +238,7 @@ class JobRecord:
     released_m3: float | None
     error: str | None
     cancel_requested: bool
+    external_ref: str | None
 
     @classmethod
     def from_row(cls, r: Mapping[str, Any]) -> "JobRecord":
@@ -291,26 +293,41 @@ class JobRepository:
         scenario: dict[str, Any],
         t_end: float,
         parent_job_id: str | None = None,
-    ) -> JobRecord:
-        with self.database.write() as c:
-            c.execute(
-                jobs.insert().values(
-                    id=job_id,
-                    name=name,
-                    dem_id=dem_id,
-                    status="queued",
-                    scenario_json=json.dumps(scenario),
-                    t_end=t_end,
-                    parent_job_id=parent_job_id,
-                    created_at=now_iso(),
-                )
-            )
-        rec = self.get(job_id)
-        assert rec is not None
-        return rec
+        external_ref: str | None = None,
+    ) -> JobRecord | None:
+        """Queue a job, or return ``None`` when another job has this ``external_ref``."""
+        values = {
+            "id": job_id,
+            "name": name,
+            "dem_id": dem_id,
+            "status": "queued",
+            "scenario_json": json.dumps(scenario),
+            "t_end": t_end,
+            "parent_job_id": parent_job_id,
+            "external_ref": external_ref,
+            "created_at": now_iso(),
+        }
+        try:
+            with self.database.write() as c:
+                c.execute(jobs.insert().values(**values))
+        except IntegrityError:
+            if external_ref is None or self.by_external_ref(external_ref) is None:
+                raise
+            return None
+        return self.get(job_id)
 
     def get(self, job_id: str) -> JobRecord | None:
         row = self._one(job_id)
+        return None if row is None else JobRecord.from_row(row)
+
+    def by_external_ref(self, external_ref: str) -> JobRecord | None:
+        """Job that the client submitted under its own ID."""
+        with self.database.read() as c:
+            row = (
+                c.execute(sa.select(jobs).where(jobs.c.external_ref == external_ref))
+                .mappings()
+                .first()
+            )
         return None if row is None else JobRecord.from_row(row)
 
     def list_recent(self, limit: int = 200) -> list[JobRecord]:

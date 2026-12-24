@@ -3,6 +3,7 @@
 import math
 import uuid
 import shutil
+from typing import Any
 from pathlib import Path
 
 from loguru import logger
@@ -177,6 +178,7 @@ class SimulationController:
             provenance=rec.provenance,
             grid=GridOut.model_validate(rec.grid) if rec.grid else None,
             parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
             created_at=rec.created_at,
             started_at=rec.started_at,
             finished_at=rec.finished_at,
@@ -282,20 +284,54 @@ class SimulationController:
                 )
 
     def create(
-        self, req: ScenarioRequest, parent_job_id: str | None = None
-    ) -> SimulationCreated:
-        """Validate and queue a simulation."""
+        self,
+        req: ScenarioRequest,
+        parent_job_id: str | None = None,
+        external_ref: str | None = None,
+    ) -> tuple[SimulationCreated, bool]:
+        """Validate and queue a simulation; return it and whether it is new.
+
+        A client that repeats a request with the same ``external_ref`` gets the run
+        of its first request, so it can safely retry after a lost answer.
+        """
+        scenario = req.model_dump(mode="json")
+        if rec := self._submitted(external_ref, scenario, parent_job_id):
+            return self._created(rec, req), False
         self.validate_domain(req)
-        job_id = uuid.uuid4().hex[:12]
         rec = self.repo.create(
-            job_id,
+            uuid.uuid4().hex[:12],
             req.name,
             req.dem_id,
-            req.model_dump(mode="json"),
+            scenario,
             req.t_end,
             parent_job_id,
+            external_ref,
         )
+        if rec is None:  # the same request arrived twice at the same moment
+            rec = self._submitted(external_ref, scenario, parent_job_id)
+            if rec is None:
+                raise Conflict("The run with this external_ref was just deleted.")
+            return self._created(rec, req), False
         self.dispatcher.wake()
+        return self._created(rec, req), True
+
+    def _submitted(
+        self,
+        external_ref: str | None,
+        scenario: dict[str, Any],
+        parent_job_id: str | None,
+    ) -> JobRecord | None:
+        """Run already submitted under this reference; it must be the same request."""
+        rec = self.repo.by_external_ref(external_ref) if external_ref else None
+        if rec and (rec.scenario, rec.parent_job_id) != (scenario, parent_job_id):
+            raise Conflict(
+                f"external_ref '{external_ref}' already belongs to simulation "
+                f"'{rec.id}', which is a different request. Use a new external_ref."
+            )
+        return rec
+
+    @staticmethod
+    def _created(rec: JobRecord, req: ScenarioRequest) -> SimulationCreated:
         ny, nx = req.grid_shape()
         return SimulationCreated(
             id=rec.id,
@@ -304,8 +340,10 @@ class SimulationController:
             grid_shape=(ny, nx),
         )
 
-    def duplicate(self, job_id: str) -> SimulationCreated:
-        """Queue a new run with the same scenario."""
+    def duplicate(
+        self, job_id: str, external_ref: str | None = None
+    ) -> tuple[SimulationCreated, bool]:
+        """Queue a new run with the same scenario; see :meth:`create`."""
         rec = self.record(job_id)
         try:
             req = ScenarioRequest.model_validate(rec.scenario)
@@ -314,7 +352,7 @@ class SimulationController:
                 "This version of titan3d cannot repeat this run, because its settings "
                 "are no longer supported. Open them in Setup and run a new simulation."
             ) from exc
-        return self.create(req, parent_job_id=rec.id)
+        return self.create(req, rec.id, external_ref)
 
     def cancel(self, job_id: str) -> SimulationOut:
         """Cancel a queued job or ask a running one to stop."""

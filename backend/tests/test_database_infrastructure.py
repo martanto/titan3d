@@ -15,7 +15,7 @@ from titan3d.config import Settings, FileSettings
 from titan3d.db.database import Database
 from titan3d.db import migration, transfer
 from titan3d.db.repositories import DemRepository, JobRepository
-from tests.conftest import MYSQL_ENABLED, mysql_options
+from tests.conftest import MYSQL_ENABLED, DATABASE_BACKENDS, mysql_options
 
 
 def isolated(out_path, name: str) -> Path:
@@ -132,15 +132,15 @@ def test_cli_migration_and_drop(out_path, monkeypatch):
     assert not (root / "titan3d.db").exists()
     assert runner.invoke(main, ["database", "migrate"]).exit_code == 0
     assert runner.invoke(main, ["database", "check"]).exit_code == 0
-    assert "0001_initial" in runner.invoke(main, ["database", "status"]).output
+    assert "0002_external_ref" in runner.invoke(main, ["database", "status"]).output
     db = Database(settings_for(root, db_connection="sqlite"))
     with db.write() as conn:
         conn.exec_driver_sql("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
     (root / "keep.txt").write_text("keep", encoding="utf-8")
     assert runner.invoke(main, ["database", "drop"], input="n\n").exit_code != 0
     migration.check(db)
-    assert runner.invoke(main, ["database", "rollback", "--yes"]).exit_code == 0
-    assert migration.current(db) == ()
+    while migration.current(db):
+        assert runner.invoke(main, ["database", "rollback", "--yes"]).exit_code == 0
     assert runner.invoke(main, ["database", "fresh", "--yes"]).exit_code == 0
     migration.check(db)
     assert runner.invoke(main, ["database", "drop", "--yes"]).exit_code == 0
@@ -166,6 +166,32 @@ def test_staging_requires_explicit_migration(out_path):
     db.dispose()
 
 
+@pytest.mark.parametrize("backend", DATABASE_BACKENDS)
+def test_catalog_of_1_0_1_upgrades_with_its_runs(out_path, backend):
+    """Revision 0001 is the schema of versions 1.0.0 and 1.0.1."""
+    options = mysql_options() if backend == "mysql" else {"db_connection": "sqlite"}
+    settings = settings_for(
+        isolated(out_path, "database_1_0_1"), app_env="local", app_debug=True, **options
+    )
+    db = Database(settings)
+    try:
+        migration.drop(db, settings)
+        populate(db)
+        while migration.current(db) != ("0001_initial",):
+            migration.rollback(db, settings)
+        with pytest.raises(RuntimeError, match="outdated"):
+            migration.check(db)
+        migration.migrate(db)
+        assert_populated(db)
+        jobs = JobRepository(db)
+        assert jobs.get("z").external_ref is None
+        assert jobs.create("n", "New", "d1", {}, 1.0, external_ref="r1").id == "n"
+        assert jobs.create("m", "New", "d1", {}, 1.0, external_ref="r1") is None
+    finally:
+        migration.drop(db, settings)
+        db.dispose()
+
+
 def test_revision_and_maintenance_lock(out_path, monkeypatch):
     root = isolated(out_path, "database_revision")
     db = Database(settings_for(root, db_connection="sqlite"))
@@ -179,8 +205,9 @@ def test_revision_and_maintenance_lock(out_path, monkeypatch):
         scripts = root / "migrations"
         shutil.copytree(migration.SCRIPTS, scripts)
         monkeypatch.setattr(migration, "SCRIPTS", scripts)
+        before = len(list((scripts / "versions").glob("*.py")))
         migration.revision(db, "no schema changes", True)
-        assert len(list((scripts / "versions").glob("*.py"))) == 2
+        assert len(list((scripts / "versions").glob("*.py"))) == before + 1
         migration.migrate(db)
         migration.check(db)
     finally:
@@ -248,7 +275,8 @@ def test_mysql_transfer_and_backup(out_path):
         assert_populated(restored)
         transfer.transfer(target, returned)
         assert_populated(returned)
-        migration.rollback(target, mysql)
+        while migration.current(target):
+            migration.rollback(target, mysql)
         migration.migrate(target)
         assert JobRepository(target).queued() == []
     finally:

@@ -1,6 +1,6 @@
 """Simulation endpoints: submit, list, progress, cancel, duplicate, downloads."""
 
-from typing import Literal, Annotated
+from typing import Any, Literal, Annotated
 
 from fastapi import Query, Response, APIRouter, status
 from fastapi.responses import FileResponse
@@ -17,15 +17,43 @@ from titan3d.api.schemas.simulation import (
 router = APIRouter(prefix="/simulations", tags=["simulations"])
 
 
+ExternalRef = Annotated[
+    str | None,
+    Query(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._-]+$",
+        description="Your own ID for this run, accepted once. Sending the same request "
+        "with the same ID again returns the existing run, so retries are safe",
+    ),
+]
+SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "model": SimulationCreated,
+        "description": "This `external_ref` was submitted before: the existing run",
+    },
+    409: {"description": "DEM not ready, or `external_ref` belongs to another request"},
+    422: {"description": "Invalid"},
+}
+
+
 @router.post(
     "",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Queue a simulation",
-    responses={409: {"description": "DEM not ready"}, 422: {"description": "Invalid"}},
+    responses=SUBMIT_RESPONSES,
 )
-def create_simulation(req: ScenarioRequest, sims: SimulationsDep) -> SimulationCreated:
+def create_simulation(
+    req: ScenarioRequest,
+    sims: SimulationsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> SimulationCreated:
     """Validate the scenario against the DEM and queue it."""
-    return sims.create(req)
+    created, new = sims.create(req, external_ref=external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.get("", summary="List simulations")
@@ -58,10 +86,19 @@ def cancel_simulation(job_id: str, sims: SimulationsDep) -> SimulationOut:
     "/{job_id}/duplicate",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Run the same scenario again",
+    responses=SUBMIT_RESPONSES,
 )
-def duplicate_simulation(job_id: str, sims: SimulationsDep) -> SimulationCreated:
+def duplicate_simulation(
+    job_id: str,
+    sims: SimulationsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> SimulationCreated:
     """Queue a new simulation with an identical scenario."""
-    return sims.duplicate(job_id)
+    created, new = sims.duplicate(job_id, external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.delete(

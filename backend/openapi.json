@@ -425,6 +425,29 @@
         "summary": "Queue a simulation",
         "description": "Validate the scenario against the DEM and queue it.",
         "operationId": "create_simulation_api_v1_simulations_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -446,8 +469,18 @@
               }
             }
           },
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationCreated"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "DEM not ready"
+            "description": "DEM not ready, or `external_ref` belongs to another request"
           },
           "422": {
             "description": "Invalid"
@@ -687,6 +720,27 @@
               "type": "string",
               "title": "Job Id"
             }
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
           }
         ],
         "responses": {
@@ -700,15 +754,21 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing run",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SimulationCreated"
                 }
               }
             }
+          },
+          "409": {
+            "description": "DEM not ready, or `external_ref` belongs to another request"
+          },
+          "422": {
+            "description": "Invalid"
           }
         }
       }
@@ -3243,6 +3303,18 @@
               }
             ],
             "title": "Parent Job Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref",
+            "description": "The client's own ID, given when the run was submitted"
           },
           "created_at": {
             "type": "string",

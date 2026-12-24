@@ -1622,6 +1622,11 @@ export interface components {
             grid?: components["schemas"]["GridOut"] | null;
             /** Parent Job Id */
             parent_job_id?: string | null;
+            /**
+             * External Ref
+             * @description The client's own ID, given when the run was submitted
+             */
+            external_ref?: string | null;
             /** Created At */
             created_at: string;
             /** Started At */
@@ -2325,7 +2330,10 @@ export interface operations {
     };
     create_simulation_api_v1_simulations_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe */
+                external_ref?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2336,6 +2344,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description This `external_ref` was submitted before: the existing run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationCreated"];
+                };
+            };
             /** @description Successful Response */
             202: {
                 headers: {
@@ -2345,7 +2362,7 @@ export interface operations {
                     "application/json": components["schemas"]["SimulationCreated"];
                 };
             };
-            /** @description DEM not ready */
+            /** @description DEM not ready, or `external_ref` belongs to another request */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2485,7 +2502,10 @@ export interface operations {
     };
     duplicate_simulation_api_v1_simulations__job_id__duplicate_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe */
+                external_ref?: string | null;
+            };
             header?: never;
             path: {
                 job_id: string;
@@ -2494,6 +2514,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description This `external_ref` was submitted before: the existing run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationCreated"];
+                };
+            };
             /** @description Successful Response */
             202: {
                 headers: {
@@ -2503,14 +2532,19 @@ export interface operations {
                     "application/json": components["schemas"]["SimulationCreated"];
                 };
             };
-            /** @description Validation Error */
+            /** @description DEM not ready, or `external_ref` belongs to another request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

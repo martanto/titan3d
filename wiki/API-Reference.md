@@ -942,6 +942,7 @@ Checks the scenario against its DEM and puts it in the queue. Fields you leave o
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
+| `external_ref` | query | string | | Your own ID of this run, 1–128 letters, digits, `.`, `_` or `-`. See [safe retries](#safe-retries) |
 | body | body | [scenario](#scenario) | **required** | JSON |
 
 **Request example** (`scenario.json`)
@@ -971,7 +972,7 @@ Checks the scenario against its DEM and puts it in the queue. Fields you leave o
 
 ```bash
 curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
-  http://127.0.0.1:8000/api/v1/simulations
+  "http://127.0.0.1:8000/api/v1/simulations?external_ref=signals-4711"
 ```
 
 More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-examples).
@@ -989,15 +990,23 @@ More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-
 | `estimated_cells` | integer | Rows × columns |
 | `grid_shape` | array of 2 integers | Rows and columns of the grid |
 
+**Response `200`**: this `external_ref` was submitted before. The body describes the existing run, with its current `status`
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The DEM does not exist |
-| 409 | The DEM is not ready |
+| 409 | The DEM is not ready, or `external_ref` belongs to a different request |
 | 422 | A field is invalid, a combination is not allowed, the domain is not covered by the DEM, a source lies outside the domain, or the original engine is not installed. See [Errors](#errors) |
 
-**Sending the same request twice starts two runs.** After a timeout, [list the simulations](#list-simulations) before you send it again.
+#### Safe retries
+
+Give every run its own `external_ref`, for example its ID in your database. If the answer is lost, send the same request with the same
+`external_ref` again: Titan3D starts the run once and returns it every time. A different scenario with a used `external_ref` gives `409`.
+Deleting a run frees its `external_ref`.
+
+**Without `external_ref`, sending the same request twice starts two runs.**
 
 ### List simulations
 
@@ -1088,6 +1097,7 @@ curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/
     "zmax": 3870.79
   },
   "parent_job_id": null,
+  "external_ref": "signals-4712",
   "created_at": "2026-12-24T00:40:18+00:00",
   "started_at": "2026-12-24T00:40:18+00:00",
   "finished_at": null,
@@ -1453,6 +1463,7 @@ Queues a new run with the same scenario.
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
 | `job_id` | path | string | **required** | `id` of the simulation to repeat |
+| `external_ref` | query | string | | Your own ID of the new run, 1–128 letters, digits, `.`, `_` or `-`. See [safe retries](#safe-retries) |
 
 **Request example**
 
@@ -1466,12 +1477,14 @@ curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24
 {"id": "e97ab6176365", "status": "queued", "estimated_cells": 48400, "grid_shape": [220, 220]}
 ```
 
+**Response `200`**: this `external_ref` was used before for the same request. The body describes that run
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The simulation or its DEM does not exist |
-| 409 | The DEM is not ready |
+| 409 | The DEM is not ready, or `external_ref` belongs to a different request |
 | 422 | This version no longer supports the settings of that run |
 
 ### Delete a simulation
@@ -1987,6 +2000,7 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 | `provenance` | object or null | Versions, DEM checksum and calculation settings; null until the run starts |
 | `grid` | [grid](#grid) or null | Grid of the calculation; null until the run starts |
 | `parent_job_id` | string or null | The run this one repeats, else null |
+| `external_ref` | string or null | Your own ID, given when the run was submitted, else null |
 | `created_at` | string | Submitted, UTC |
 | `started_at` | string or null | Started, UTC, or null |
 | `finished_at` | string or null | Ended, UTC, or null |
