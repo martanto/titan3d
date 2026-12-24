@@ -840,6 +840,8 @@ def test_basic_auth() -> None:
         assert c.get("/api/v1/dems").status_code == 401
         assert c.get("/api/v1/dems", auth=("pvmbg", "wrong")).status_code == 401
         assert c.get("/api/v1/dems", auth=("pvmbg", "s3cret")).status_code == 200
+        challenges = c.get("/api/v1/dems").headers.get_list("www-authenticate")
+        assert any(v.startswith("Basic") for v in challenges)
 
 
 def test_native_preflight_blocks_unavailable_runtime(client, uploaded, monkeypatch):

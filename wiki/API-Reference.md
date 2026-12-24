@@ -21,6 +21,13 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 |---|---|---|
 | `GET` | `/queue` | [Get the queue status](#get-the-queue-status) |
 
+**[Token](#token)**
+
+| Method | Path | Action |
+|---|---|---|
+| `GET` | `/token` | [Check your token](#check-your-token) |
+| `POST` | `/token/refresh` | [Renew your token](#renew-your-token) |
+
 **[DEMs](#dems)**
 
 | Method | Path | Action |
@@ -80,13 +87,14 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 |---|---|
 | Start the service | `uv run titan3d api serve` from `backend/`, or `uv run titan3d serve` with the web app |
 | Base URL | `http://<host>:8000/api/v1`. Paths in the contents above follow this |
-| Password | HTTP Basic Auth, when `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` are set on the server. The two health paths stay open |
+| Token | `Authorization: Bearer <token>`. Required unless the server runs with `APP_ENV=local`; `TITAN3D_API_AUTH` (`none` or `token`) overrides this. The two health paths stay open. Create a token with [`titan3d token create`](CLI-Reference.md#titan3d-token-create) |
+| Password | HTTP Basic Auth, for people who use the web page: also accepted when `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` are set |
 | Allowed host names | `APP_TRUSTED_HOSTS` must contain the host name that the client uses |
 | Browsers | `APP_CORS_ORIGIN` must contain the origin of the web page. Not needed for calls from a backend |
 | Request body | JSON, or `multipart/form-data` for files |
 | Compression | Send `Accept-Encoding: gzip`. The result and preview are **always** gzip-compressed |
 
-**Call Titan3D from the Signals backend, not from the browser.** Then the password stays on the server. For HTTPS and a proxy, see [deployment](../deploy/README.md#external-api-access).
+**Call Titan3D from the Signals backend, not from the browser.** Then the token stays on the server. For HTTPS and a proxy, see [deployment](../deploy/README.md#external-api-access).
 
 Conventions in all requests and responses:
 
@@ -113,7 +121,7 @@ import httpx
 
 api = httpx.Client(
     base_url="http://127.0.0.1:8000/api/v1",
-    auth=(os.environ["TITAN3D_USER"], os.environ["TITAN3D_PASSWORD"]),
+    headers={"Authorization": f"Bearer {os.environ['TITAN3D_TOKEN']}"},
     timeout=60,
 )
 
@@ -158,7 +166,7 @@ with open("max_depth.tif", "wb") as file:
 
 ## Errors
 
-Errors have a JSON body with `detail`, in one of two forms. The only exceptions are a wrong password and a host name that is not allowed: those are plain text.
+Errors have a JSON body with `detail`, in one of two forms. The only exception is a host name that is not allowed: that is plain text.
 
 **A text**, for a wrong state or a scenario that does not fit the DEM:
 
@@ -203,7 +211,7 @@ For a combination that is not allowed, `loc` is only `["body"]`, `msg` starts wi
 | Status | Meaning | What to do |
 |---|---|---|
 | 400 | Wrong kind of file, or host name not allowed (plain text) | Correct the request, or `APP_TRUSTED_HOSTS` |
-| 401 | Password missing or wrong (plain text) | Check the credentials |
+| 401 | Token or password missing, wrong, expired or revoked | [Renew the token](#renew-your-token) in time, or create a new one on the server |
 | 404 | This DEM, simulation, file or path does not exist | Check the `id` |
 | 409 | Not possible in the current state | Wait, or delete what still uses it |
 | 413 | Upload too large | Use fewer or smaller files |
@@ -290,7 +298,7 @@ Counts of all simulations on the server, and free capacity.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/queue
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/queue
 ```
 
 **Response `200`**
@@ -333,6 +341,86 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/queue
 |---|---|
 | 503 | The database cannot be read |
 
+## Token
+
+Your access token has an end date, by default 90 days after it was made. Renew it before then from your own program; nobody has to sign in.
+
+1. Once a day, [check](#check-your-token) `expires_at`.
+2. When less than 30 days are left, [renew](#renew-your-token) the token.
+3. Store the new token, then use it.
+
+Once a token has expired, only an administrator can help, with [`titan3d token create`](CLI-Reference.md#titan3d-token-create).
+
+### Check your token
+
+```http
+GET /api/v1/token
+```
+
+Name and dates of the token you send.
+
+**Request:** no parameters.
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/token
+```
+
+**Response `200`**
+
+```json
+{"name": "signals", "created_at": "2026-12-24T16:00:00+00:00", "expires_at": "2027-03-24T16:00:00+00:00"}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Name given when the token was created |
+| `created_at` | string | Created, UTC |
+| `expires_at` | string | The token works until this time, UTC |
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 401 | The request has no valid token. A password is not enough here |
+
+### Renew your token
+
+```http
+POST /api/v1/token/refresh
+```
+
+Makes a new token with the same name and lifetime. Your old token keeps working until the new one is **first used**, and 24 hours longer. So if the answer is lost, or you could not store it, ask again with the old token; the token you did not receive is cancelled.
+
+**Request:** no parameters.
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/token/refresh
+```
+
+**Response `200`**
+
+```json
+{
+  "name": "signals",
+  "created_at": "2027-02-23T06:00:00+00:00",
+  "expires_at": "2027-05-24T06:00:00+00:00",
+  "token": "titan3d_…"
+}
+```
+
+`token` is the new token. Titan3D stores only a hash, so it cannot show it again. The other fields are as in [Check your token](#check-your-token).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 401 | The request has no valid token |
+| 409 | The token was already replaced, and the replacement is in use |
+
 ## DEMs
 
 Terrain that simulations run on. Upload a DEM once, then use its `id` as `dem_id` in every scenario. The [DEM object](#dem-object) describes the fields of the responses.
@@ -350,7 +438,7 @@ All DEMs on the server, newest first.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems
 ```
 
 **Response `200`**
@@ -405,7 +493,7 @@ Stores one or more GeoTIFF tiles and joins them into one DEM in the background. 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems \
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems \
   -F "name=Colima 5 m" -F "files=@colima.tif"
 ```
 
@@ -452,7 +540,7 @@ One DEM with its status.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
 ```
 
 **Response `200`**
@@ -508,7 +596,7 @@ Deletes a DEM and its files. Delete the simulations that use it first.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
 ```
 
 **Response `204`**: no body.
@@ -536,7 +624,7 @@ A reduced terrain grid of the whole DEM, for drawing a map and placing sources. 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/preview?max_cells=64"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/preview?max_cells=64"
 ```
 
 **Response `200`**: encoded grids shortened. This DEM has a material map
@@ -599,7 +687,7 @@ Adds or replaces the map of surface classes that [`material.bed_classes`](#mater
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X PUT -F "file=@classes.tif" \
+curl -H "Authorization: Bearer $TOKEN" -X PUT -F "file=@classes.tif" \
   http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
 ```
 
@@ -641,7 +729,7 @@ Removes the map from the DEM.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
 ```
 
 **Response `200`**: the [DEM object](#dem-object), with `info.material: null`.
@@ -666,7 +754,7 @@ Adds a ready DEM of Colima with a made-up material map, for testing. The server 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/dems/examples/colima
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/dems/examples/colima
 ```
 
 **Response `200`**: the [DEM object](#dem-object), with `status: "ready"`.
@@ -694,7 +782,7 @@ A complete scenario with every field at its default: a summit collapse at Semeru
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/scenarios/default
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/scenarios/default
 ```
 
 **Response `200`**
@@ -778,7 +866,7 @@ Suggested values for `numerics.dx`, in metres.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/scenarios/presets
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/scenarios/presets
 ```
 
 **Response `200`**
@@ -803,7 +891,7 @@ Checks a scenario and returns its size, released volume and a rough run time. Wi
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
   "http://127.0.0.1:8000/api/v1/scenarios/estimate?preflight=true"
 ```
 
@@ -856,7 +944,7 @@ Turns a scenario into a commented YAML file that the web app and the command lin
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
   -o scenario.yaml http://127.0.0.1:8000/api/v1/scenarios/export
 ```
 
@@ -905,7 +993,7 @@ Reads a YAML file and returns it as a scenario. Mistakes in the file are listed 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -F "file=@scenario.yaml" \
+curl -H "Authorization: Bearer $TOKEN" -F "file=@scenario.yaml" \
   http://127.0.0.1:8000/api/v1/scenarios/import
 ```
 
@@ -972,7 +1060,7 @@ Checks the scenario against its DEM and puts it in the queue. Fields you leave o
 ```
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
   "http://127.0.0.1:8000/api/v1/simulations?external_ref=signals-4711"
 ```
 
@@ -1027,7 +1115,7 @@ One page of simulations, the most recent first. Each entry is a short version of
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20&offset=20"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20&offset=20"
 ```
 
 **Response `200`**
@@ -1093,7 +1181,7 @@ Status, progress and available files. Poll this every 1 to 2 seconds while the s
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
+curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
 ```
 
 **Response `200`**: another run, in progress (`scenario` and `provenance` shortened)
@@ -1193,7 +1281,7 @@ One entry per saved state so far. Works while the run is still going, for live c
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/frames
+curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/frames
 ```
 
 **Response `200`**
@@ -1264,7 +1352,7 @@ One saved state, for a map that follows a run. It works in every status, so you 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed -o state.json \
+curl -H "Authorization: Bearer $TOKEN" --compressed -o state.json \
   http://127.0.0.1:8000/api/v1/simulations/742a39019114/frames/4/map
 ```
 
@@ -1303,7 +1391,7 @@ Everything needed to draw and play the result: terrain, depth and speed of every
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed -o result.json \
+curl -H "Authorization: Bearer $TOKEN" --compressed -o result.json \
   "http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/result?max_cells=640"
 ```
 
@@ -1467,7 +1555,7 @@ Full-resolution results and records of a run. `artifacts` in the [simulation obj
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -o max_depth.tif \
+curl -H "Authorization: Bearer $TOKEN" -o max_depth.tif \
   http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/files/max_depth.tif
 ```
 
@@ -1521,7 +1609,7 @@ Cancels a waiting run at once, or asks a running one to stop. Get the simulation
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/cancel
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/cancel
 ```
 
 **Response `200`**: the [simulation object](#simulation-object). A running simulation first shows `cancel_requested: true` and still `status: "running"`:
@@ -1552,7 +1640,7 @@ Queues a new run with the same scenario.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/duplicate
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/duplicate
 ```
 
 **Response `202`**: the new simulation. Its `parent_job_id` is the old `id`
@@ -1586,7 +1674,7 @@ Deletes a run with all its files. A waiting or running simulation is stopped fir
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
 ```
 
 **Response `204`**: no body.
@@ -1615,7 +1703,7 @@ engines, limit `numerics.n_jobs` to `cpu.limit`, and warn when the grid exceeds 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/capabilities
 ```
 
 **Response `200`**
@@ -1663,7 +1751,7 @@ Disk, memory, CPU, services, storage, and whether the original Titan2D engine is
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/system?refresh=true"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/system?refresh=true"
 ```
 
 **Response `200`**: shortened; host details are made up
@@ -1753,7 +1841,7 @@ Deletes terrain previews and result grids. They are made again when needed. Runs
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/system/caches/clear
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/system/caches/clear
 ```
 
 **Response `200`**

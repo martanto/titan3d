@@ -509,6 +509,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expiry of your token
+         * @description Name and dates of the token that this request was sent with.
+         */
+        get: operations["get_token_api_v1_token_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/token/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew your token
+         * @description A new token with the same lifetime. The old one works until the new one is first
+         *     used, and 24 hours longer. If the answer is lost, ask again with the old token.
+         */
+        post: operations["refresh_token_api_v1_token_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1073,6 +1114,23 @@ export interface components {
             /** Crs Assumed */
             crs_assumed: boolean;
             material?: components["schemas"]["MaterialMapOut"] | null;
+        };
+        /**
+         * NewTokenOut
+         * @description A new access token; its secret is shown only here.
+         */
+        NewTokenOut: {
+            /** Name */
+            name: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Expires At
+             * @description The token works until this time, UTC
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
         };
         /**
          * NumericsIn
@@ -2009,6 +2067,21 @@ export interface components {
             warning: number;
             /** Critical */
             critical: number;
+        };
+        /**
+         * TokenOut
+         * @description An access token without its secret.
+         */
+        TokenOut: {
+            /** Name */
+            name: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Expires At
+             * @description The token works until this time, UTC
+             */
+            expires_at: string;
         };
         /**
          * TwoPhaseIn
@@ -2961,6 +3034,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CacheClearOut"];
                 };
+            };
+        };
+    };
+    get_token_api_v1_token_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description No valid token in the request */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    refresh_token_api_v1_token_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewTokenOut"];
+                };
+            };
+            /** @description No valid token in the request */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This token was already replaced */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

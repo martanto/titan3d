@@ -1264,6 +1264,59 @@
           }
         }
       }
+    },
+    "/api/v1/token": {
+      "get": {
+        "tags": [
+          "token"
+        ],
+        "summary": "Expiry of your token",
+        "description": "Name and dates of the token that this request was sent with.",
+        "operationId": "get_token_api_v1_token_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token in the request"
+          }
+        }
+      }
+    },
+    "/api/v1/token/refresh": {
+      "post": {
+        "tags": [
+          "token"
+        ],
+        "summary": "Renew your token",
+        "description": "A new token with the same lifetime. The old one works until the new one is first\nused, and 24 hours longer. If the answer is lost, ask again with the old token.",
+        "operationId": "refresh_token_api_v1_token_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewTokenOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token in the request"
+          },
+          "409": {
+            "description": "This token was already replaced"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2328,6 +2381,36 @@
         ],
         "title": "MosaicInfoOut",
         "description": "Stitched mosaic metadata."
+      },
+      "NewTokenOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "The token works until this time, UTC"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "expires_at",
+          "token"
+        ],
+        "title": "NewTokenOut",
+        "description": "A new access token; its secret is shown only here."
       },
       "NumericsIn": {
         "properties": {
@@ -4160,6 +4243,31 @@
         ],
         "title": "Thresholds",
         "description": "Usage fractions at which a resource turns warning / critical."
+      },
+      "TokenOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "The token works until this time, UTC"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "TokenOut",
+        "description": "An access token without its secret."
       },
       "TwoPhaseIn": {
         "properties": {

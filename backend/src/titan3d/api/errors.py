@@ -17,6 +17,12 @@ class BadRequest(AppError):
     status_code = 400
 
 
+class Unauthorized(AppError):
+    """No valid token (401)."""
+
+    status_code = 401
+
+
 class NotFound(AppError):
     """Missing resource (404)."""
 

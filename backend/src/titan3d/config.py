@@ -118,6 +118,10 @@ class Settings(BaseSettings):
         default_factory=_frontend_dist,
         description="Built frontend served at '/' by FastAPI (skipped if missing).",
     )
+    api_auth: Literal["none", "token"] | None = Field(
+        default=None,
+        description="Whether requests need a token (default: yes unless APP_ENV=local).",
+    )
     basic_auth_user: str | None = Field(
         default=None,
         description="Enable HTTP basic auth when user and password are set.",
@@ -246,6 +250,13 @@ class Settings(BaseSettings):
     def basic_auth_enabled(self) -> bool:
         """Whether HTTP basic auth protects the API and UI."""
         return bool(self.basic_auth_user and self.basic_auth_password)
+
+    @property
+    def token_auth_enabled(self) -> bool:
+        """Whether requests need a token, or the basic auth password if one is set."""
+        if self.api_auth is None:
+            return self.app_env != "local"
+        return self.api_auth == "token"
 
     def ensure_dirs(self) -> None:
         """Create the data directories if they do not exist."""

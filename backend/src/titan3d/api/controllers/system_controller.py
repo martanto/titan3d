@@ -465,7 +465,7 @@ class SystemController:
     def _environment(self) -> str:
         s = self.settings
         mode = "Built UI" if self.frontend_mounted else "API only"
-        return f"{s.app_env.capitalize()} · {mode}{' · debug' if s.app_debug else ''}{' · basic auth' if s.basic_auth_enabled else ''}"
+        return f"{s.app_env.capitalize()} · {mode}{' · debug' if s.app_debug else ''}{' · token' if s.token_auth_enabled else ''}{' · basic auth' if s.basic_auth_enabled else ''}"
 
     # ------------------------------------------------------------ public
     def capabilities(self) -> CapabilitiesOut:

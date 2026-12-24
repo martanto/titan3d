@@ -132,7 +132,7 @@ def test_cli_migration_and_drop(out_path, monkeypatch):
     assert not (root / "titan3d.db").exists()
     assert runner.invoke(main, ["database", "migrate"]).exit_code == 0
     assert runner.invoke(main, ["database", "check"]).exit_code == 0
-    assert "0002_external_ref" in runner.invoke(main, ["database", "status"]).output
+    assert "0003_tokens" in runner.invoke(main, ["database", "status"]).output
     db = Database(settings_for(root, db_connection="sqlite"))
     with db.write() as conn:
         conn.exec_driver_sql("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
