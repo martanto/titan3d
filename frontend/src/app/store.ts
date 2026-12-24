@@ -15,8 +15,10 @@ export type Solver = SolverEngine | "two-phase" | "two-phase-original";
 export type SavedScenario = Simulation["scenario"];
 /** Name of the solver that runs, or ran, a scenario. */
 export function engineName(s: SavedScenario): string {
-  if (s.model === "pitman-le" && s.numerics?.engine !== "titan2d") return TWO_PHASE_SOLVER;
-  const engine = s.numerics?.engine ?? "titan2d-method";
+  return solverName(s.model, s.numerics?.engine);
+}
+export function solverName(model: SavedScenario["model"] | undefined, engine: NonNullable<SavedScenario["numerics"]>["engine"] = "titan2d-method"): string {
+  if (model === "pitman-le" && engine !== "titan2d") return TWO_PHASE_SOLVER;
   return engine === "titan3d" ? "Earlier Titan3D solver (removed)" : ENGINE_NAMES[engine];
 }
 /** Put back the settings that only two-phase flow uses. */

@@ -557,7 +557,7 @@ export function mountResults(stage: Stage, panel: HTMLElement, job: Simulation):
           "div",
           { class: "flex flex-wrap gap-2 mt-2" },
           h("button", { type: "button", id: "presenter-mode", class: "btn small", onclick: () => setPresenter(true) }, "Presenter mode"),
-          runAgain(job),
+          runAgain(job.id, job.scenario.numerics?.engine),
           editAsNew(job),
         ),
       ),

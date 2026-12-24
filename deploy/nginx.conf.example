@@ -3,7 +3,8 @@
 # Layout assumed below (adjust paths):
 #   repository      /opt/titan3d
 #   app server      `uv run titan3d serve` or `uv run titan3d api serve` on 127.0.0.1:8000
-#   built UI        /opt/titan3d/frontend/dist (npm run build; optional for API-only deployment)
+#   built UI        /opt/titan3d/frontend/dist (npm run build; optional for API-only deployment:
+#                   then remove `root`, /assets/ and / below)
 #
 # Install:  sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/titan3d
 #           sudo ln -s /etc/nginx/sites-available/titan3d /etc/nginx/sites-enabled/
@@ -41,11 +42,13 @@ server {
     # stream request bodies straight to the app instead of buffering whole uploads on disk
     proxy_request_buffering off;
 
-    # ------------------------------------------------------- optional basic auth
-    # Either protect here with nginx, or set TITAN3D_BASIC_AUTH_USER/PASSWORD in the app (not both).
-    # Create the file with: sudo htpasswd -c /etc/nginx/titan3d.htpasswd pvmbg
-    # auth_basic           "titan3d";
-    # auth_basic_user_file /etc/nginx/titan3d.htpasswd;
+    # ---------------------------------------------------------------- access
+    # The app checks tokens and passwords (APP_ENV=production; see deploy/README.md). nginx passes the
+    # Authorization header on. Do not add auth_basic: it uses the same header, so tokens would fail.
+    #
+    # To accept only the Signals server, use its address here:
+    # allow 192.0.2.10;
+    # deny  all;
 
     # ------------------------------------------------------------- built UI
     # Serving the static UI from nginx is optional: without the `root` and the two locations below,
@@ -86,14 +89,12 @@ server {
         proxy_read_timeout    600s;
     }
 
-    # Liveness and readiness probes stay open even when basic auth is enabled above.
+    # Liveness and readiness probes: the app answers them without a token.
     location = /api/v1/health {
-        auth_basic off;
         proxy_set_header Host $host;
         proxy_pass http://titan3d_app;
     }
     location = /api/v1/health/ready {
-        auth_basic off;
         proxy_set_header Host $host;
         proxy_pass http://titan3d_app;
     }

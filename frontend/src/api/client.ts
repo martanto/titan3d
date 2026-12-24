@@ -9,6 +9,8 @@ export type Pile = S["PileIn"];
 export type Material = S["MaterialIn"];
 export type FluxSource = S["FluxSourceIn"];
 export type Simulation = S["SimulationOut"];
+export type SimulationSummary = S["SimulationSummary"];
+export type SimulationPage = S["SimulationPage"];
 export type SimulationCreated = S["SimulationCreated"];
 export type FrameStats = S["FrameStatsOut"];
 export type DischargeLine = S["PlaneIn"];
@@ -165,7 +167,8 @@ export const api = {
   },
 
   createSimulation: (s: Scenario) => request<SimulationCreated>("/simulations", json(s)),
-  listSimulations: () => request<Simulation[]>("/simulations"),
+  /** Newest first; at most 200 at a time. */
+  listSimulations: (limit: number, offset = 0) => request<SimulationPage>(`/simulations?limit=${limit}&offset=${offset}`),
   getSimulation: (id: string) => request<Simulation>(`/simulations/${id}`),
   frames: (id: string) => request<FrameStats[]>(`/simulations/${id}/frames`),
   cancel: (id: string) => request<Simulation>(`/simulations/${id}/cancel`, { method: "POST" }),

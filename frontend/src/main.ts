@@ -168,7 +168,7 @@ function mountEnded(j: Awaited<ReturnType<typeof api.getSimulation>>): () => voi
         h(
           "div",
           { class: "flex flex-wrap gap-2" },
-          runAgain(j, false),
+          runAgain(j.id, j.scenario.numerics?.engine, false),
           editAsNew(j, false),
           j.artifacts?.includes("run.log") ? h("a", { class: "btn", href: api.fileUrl(j.id, "run.log") }, "Solver log") : null,
         ),

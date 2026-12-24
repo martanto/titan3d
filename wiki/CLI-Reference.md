@@ -16,6 +16,7 @@ Every `titan3d` command, with its arguments, options and defaults. For the HTTP 
 | [`env init`](#titan3d-env-init) | Create the settings file |
 | [`openapi`](#titan3d-openapi) | Write the API schema |
 | [`database`](#database) | Update, check, back up and move the database |
+| [`token`](#access-tokens) | Give programs such as Signals access to the API |
 | [`build`](#titan3d-build) | Make the PyPI package (git checkout only) |
 
 ## Basics
@@ -264,3 +265,47 @@ Creates a migration file. For developers who change the tables.
 |---|---|---|
 | `-m`, `--message` | required | Short description |
 | `--autogenerate` | off | Fill the file from the difference between the database and the code |
+
+## Access tokens
+
+A token lets a program such as Signals use the API. Titan3D asks for one unless `APP_ENV=local`; see [Connect](API-Reference.md#connect).
+
+These commands work while the server runs, and take effect at once. Run them on the server, with its `.env`. Update the database first with [`titan3d database migrate`](#titan3d-database-migrate).
+
+A program renews its own token through the [API](API-Reference.md#token), so you normally need only `create`, once.
+
+### `titan3d token create`
+
+Creates a token and prints it once. Titan3D stores only a hash, so copy it now. Each name can have one valid token.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--name` | required | Program that uses it: 1–64 letters, digits, `.`, `_` or `-` |
+| `--ttl` | 90 | Lifetime in days, 1–3650. Renewals through the API keep it |
+
+```bash
+uv run titan3d token create --name signals
+```
+
+Only the token goes to the standard output; the message goes to the error output. So a script can store it: `titan3d token create --name signals > token.txt`.
+
+### `titan3d token list`
+
+Shows the name, end date, creation date and last use of every token, never the token itself. No options. During a renewal, one name has two lines.
+
+### `titan3d token refresh`
+
+Replaces a token by hand, also an expired one. The old token works until the new one is first used, and 24 hours longer, but never past its own end date.
+
+| Argument or option | Default | Meaning |
+|---|---|---|
+| `NAME` | required | Name of the token |
+| `--ttl` | 90 | Lifetime of the new token in days |
+
+### `titan3d token revoke`
+
+Ends all tokens of a name at once. Use it when a token has leaked, then create a new one.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `NAME` | required | Name of the token |

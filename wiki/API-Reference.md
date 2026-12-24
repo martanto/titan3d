@@ -2,7 +2,7 @@
 
 How to use Titan3D from another program, such as the Signals backend: upload terrain, submit a simulation, follow it and read the results.
 
-The examples are real responses from Titan3D 1.0.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
+The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
 
 ## Contents
 
@@ -20,6 +20,13 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 | Method | Path | Action |
 |---|---|---|
 | `GET` | `/queue` | [Get the queue status](#get-the-queue-status) |
+
+**[Token](#token)**
+
+| Method | Path | Action |
+|---|---|---|
+| `GET` | `/token` | [Check your token](#check-your-token) |
+| `POST` | `/token/refresh` | [Renew your token](#renew-your-token) |
 
 **[DEMs](#dems)**
 
@@ -52,6 +59,7 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 | `GET` | `/simulations` | [List simulations](#list-simulations) |
 | `GET` | `/simulations/{job_id}` | [Get a simulation](#get-a-simulation) |
 | `GET` | `/simulations/{job_id}/frames` | [Get the statistics over time](#get-the-statistics-over-time) |
+| `GET` | `/simulations/{job_id}/frames/{k}/map` | [Get the map of one state](#get-the-map-of-one-state) |
 | `GET` | `/simulations/{job_id}/result` | [Get the result grids](#get-the-result-grids) |
 | `GET` | `/simulations/{job_id}/files/{name}` | [Download a file](#download-a-file) |
 | `POST` | `/simulations/{job_id}/cancel` | [Cancel a simulation](#cancel-a-simulation) |
@@ -79,13 +87,14 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 |---|---|
 | Start the service | `uv run titan3d api serve` from `backend/`, or `uv run titan3d serve` with the web app |
 | Base URL | `http://<host>:8000/api/v1`. Paths in the contents above follow this |
-| Password | HTTP Basic Auth, when `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` are set on the server. The two health paths stay open |
+| Token | `Authorization: Bearer <token>`. Required unless the server runs with `APP_ENV=local`; `TITAN3D_API_AUTH` (`none` or `token`) overrides this. The two health paths stay open. Create a token with [`titan3d token create`](CLI-Reference.md#titan3d-token-create) |
+| Password | HTTP Basic Auth, for people who use the web page: also accepted when `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` are set |
 | Allowed host names | `APP_TRUSTED_HOSTS` must contain the host name that the client uses |
 | Browsers | `APP_CORS_ORIGIN` must contain the origin of the web page. Not needed for calls from a backend |
 | Request body | JSON, or `multipart/form-data` for files |
 | Compression | Send `Accept-Encoding: gzip`. The result and preview are **always** gzip-compressed |
 
-**Call Titan3D from the Signals backend, not from the browser.** Then the password stays on the server. For HTTPS and a proxy, see [deployment](../deploy/README.md#external-api-access).
+**Call Titan3D from the Signals backend, not from the browser.** Then the token stays on the server. For HTTPS and a proxy, see [deployment](../deploy/README.md#external-api-access).
 
 Conventions in all requests and responses:
 
@@ -100,8 +109,8 @@ Conventions in all requests and responses:
 1. [Check readiness](#check-readiness).
 2. [Upload a DEM](#upload-a-dem) once and wait until it is `ready`. Keep its `id`.
 3. [Estimate](#estimate-a-scenario) the scenario with `preflight=true` and show any error to the user.
-4. [Submit](#submit-a-simulation) it and keep the `id`.
-5. [Get the simulation](#get-a-simulation) every 1 to 2 seconds until it has ended.
+4. [Submit](#submit-a-simulation) it with your own [`external_ref`](#safe-retries) and keep the `id`.
+5. [Get the simulation](#get-a-simulation) every 1 to 2 seconds until it has ended. For a map meanwhile, [get the newest state](#get-the-map-of-one-state).
 6. [Download](#download-a-file) the files, or [get the result grids](#get-the-result-grids) for a map.
 
 ```python
@@ -112,7 +121,7 @@ import httpx
 
 api = httpx.Client(
     base_url="http://127.0.0.1:8000/api/v1",
-    auth=(os.environ["TITAN3D_USER"], os.environ["TITAN3D_PASSWORD"]),
+    headers={"Authorization": f"Bearer {os.environ['TITAN3D_TOKEN']}"},
     timeout=60,
 )
 
@@ -143,7 +152,8 @@ scenario = {
 check(api.post("/scenarios/estimate", params={"preflight": True}, json=scenario))
 
 # 3. Run
-job = check(api.post("/simulations", json=scenario)).json()["id"]
+# after a lost answer, send it again with the same external_ref
+job = check(api.post("/simulations", json=scenario, params={"external_ref": "my-run-1"})).json()["id"]
 while (run := check(api.get(f"/simulations/{job}")).json())["status"] in ("queued", "running"):
     print(f"{run['progress']['fraction']:.0%}")
     time.sleep(2)
@@ -157,7 +167,7 @@ with open("max_depth.tif", "wb") as file:
 
 ## Errors
 
-Errors have a JSON body with `detail`, in one of two forms. The only exceptions are a wrong password and a host name that is not allowed: those are plain text.
+Errors have a JSON body with `detail`, in one of two forms. The only exception is a host name that is not allowed: that is plain text.
 
 **A text**, for a wrong state or a scenario that does not fit the DEM:
 
@@ -202,7 +212,7 @@ For a combination that is not allowed, `loc` is only `["body"]`, `msg` starts wi
 | Status | Meaning | What to do |
 |---|---|---|
 | 400 | Wrong kind of file, or host name not allowed (plain text) | Correct the request, or `APP_TRUSTED_HOSTS` |
-| 401 | Password missing or wrong (plain text) | Check the credentials |
+| 401 | Token or password missing, wrong, expired or revoked | [Renew the token](#renew-your-token) in time, or create a new one on the server |
 | 404 | This DEM, simulation, file or path does not exist | Check the `id` |
 | 409 | Not possible in the current state | Wait, or delete what still uses it |
 | 413 | Upload too large | Use fewer or smaller files |
@@ -233,7 +243,7 @@ curl http://127.0.0.1:8000/api/v1/health
 **Response `200`**
 
 ```json
-{"status": "ok", "api_version": "v1", "version": "1.0.0", "commit": "2bf0d66", "max_concurrent_runs": 1}
+{"status": "ok", "api_version": "v1", "version": "1.1.0", "commit": "unknown", "max_concurrent_runs": 1}
 ```
 
 | Field | Type | Description |
@@ -289,7 +299,7 @@ Counts of all simulations on the server, and free capacity.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/queue
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/queue
 ```
 
 **Response `200`**
@@ -332,6 +342,86 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/queue
 |---|---|
 | 503 | The database cannot be read |
 
+## Token
+
+Your access token has an end date, by default 90 days after it was made. Renew it before then from your own program; nobody has to sign in.
+
+1. Once a day, [check](#check-your-token) `expires_at`.
+2. When less than 30 days are left, [renew](#renew-your-token) the token.
+3. Store the new token, then use it.
+
+Once a token has expired, only an administrator can help, with [`titan3d token create`](CLI-Reference.md#titan3d-token-create).
+
+### Check your token
+
+```http
+GET /api/v1/token
+```
+
+Name and dates of the token you send.
+
+**Request:** no parameters.
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/token
+```
+
+**Response `200`**
+
+```json
+{"name": "signals", "created_at": "2026-12-24T16:09:16+00:00", "expires_at": "2027-03-24T16:09:16+00:00"}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Name given when the token was created |
+| `created_at` | string | Created, UTC |
+| `expires_at` | string | The token works until this time, UTC |
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 401 | The request has no valid token. A password is not enough here |
+
+### Renew your token
+
+```http
+POST /api/v1/token/refresh
+```
+
+Makes a new token with the same name and lifetime. Your old token keeps working until the new one is **first used**, and 24 hours longer. So if the answer is lost, or you could not store it, ask again with the old token; the token you did not receive is cancelled.
+
+**Request:** no parameters.
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/token/refresh
+```
+
+**Response `200`**
+
+```json
+{
+  "name": "signals",
+  "created_at": "2026-12-24T16:12:53+00:00",
+  "expires_at": "2027-03-24T16:12:53+00:00",
+  "token": "titan3d_…"
+}
+```
+
+`token` is the new token. Titan3D stores only a hash, so it cannot show it again. The other fields are as in [Check your token](#check-your-token).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 401 | The request has no valid token |
+| 409 | The token was already replaced, and the replacement is in use |
+
 ## DEMs
 
 Terrain that simulations run on. Upload a DEM once, then use its `id` as `dem_id` in every scenario. The [DEM object](#dem-object) describes the fields of the responses.
@@ -349,7 +439,7 @@ All DEMs on the server, newest first.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems
 ```
 
 **Response `200`**
@@ -404,7 +494,7 @@ Stores one or more GeoTIFF tiles and joins them into one DEM in the background. 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems \
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems \
   -F "name=Colima 5 m" -F "files=@colima.tif"
 ```
 
@@ -451,7 +541,7 @@ One DEM with its status.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
 ```
 
 **Response `200`**
@@ -507,7 +597,7 @@ Deletes a DEM and its files. Delete the simulations that use it first.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8
 ```
 
 **Response `204`**: no body.
@@ -535,7 +625,7 @@ A reduced terrain grid of the whole DEM, for drawing a map and placing sources. 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/preview?max_cells=64"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/preview?max_cells=64"
 ```
 
 **Response `200`**: encoded grids shortened. This DEM has a material map
@@ -598,7 +688,7 @@ Adds or replaces the map of surface classes that [`material.bed_classes`](#mater
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X PUT -F "file=@classes.tif" \
+curl -H "Authorization: Bearer $TOKEN" -X PUT -F "file=@classes.tif" \
   http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
 ```
 
@@ -640,7 +730,7 @@ Removes the map from the DEM.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/dems/dem-56c866fad8/material
 ```
 
 **Response `200`**: the [DEM object](#dem-object), with `info.material: null`.
@@ -665,7 +755,7 @@ Adds a ready DEM of Colima with a made-up material map, for testing. The server 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/dems/examples/colima
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/dems/examples/colima
 ```
 
 **Response `200`**: the [DEM object](#dem-object), with `status: "ready"`.
@@ -693,7 +783,7 @@ A complete scenario with every field at its default: a summit collapse at Semeru
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/scenarios/default
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/scenarios/default
 ```
 
 **Response `200`**
@@ -777,7 +867,7 @@ Suggested values for `numerics.dx`, in metres.
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/scenarios/presets
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/scenarios/presets
 ```
 
 **Response `200`**
@@ -802,7 +892,7 @@ Checks a scenario and returns its size, released volume and a rough run time. Wi
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
   "http://127.0.0.1:8000/api/v1/scenarios/estimate?preflight=true"
 ```
 
@@ -838,7 +928,7 @@ curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json 
 |---|---|
 | 404 | `preflight`: the DEM does not exist |
 | 409 | `preflight`: the DEM is not ready |
-| 422 | The scenario is invalid, or with `preflight` it does not fit the DEM or asks for too many CPUs |
+| 422 | The scenario is invalid, or with `preflight` it does not fit the DEM, has too many cells or asks for too many CPUs |
 
 ### Export a scenario as YAML
 
@@ -855,7 +945,7 @@ Turns a scenario into a commented YAML file that the web app and the command lin
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
   -o scenario.yaml http://127.0.0.1:8000/api/v1/scenarios/export
 ```
 
@@ -904,7 +994,7 @@ Reads a YAML file and returns it as a scenario. Mistakes in the file are listed 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -F "file=@scenario.yaml" \
+curl -H "Authorization: Bearer $TOKEN" -F "file=@scenario.yaml" \
   http://127.0.0.1:8000/api/v1/scenarios/import
 ```
 
@@ -942,6 +1032,7 @@ Checks the scenario against its DEM and puts it in the queue. Fields you leave o
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
+| `external_ref` | query | string | | Your own ID of this run, 1–128 letters, digits, `.`, `_` or `-`. See [safe retries](#safe-retries) |
 | body | body | [scenario](#scenario) | **required** | JSON |
 
 **Request example** (`scenario.json`)
@@ -970,8 +1061,8 @@ Checks the scenario against its DEM and puts it in the queue. Fields you leave o
 ```
 
 ```bash
-curl -u "$USER:$PASSWORD" -H "Content-Type: application/json" -d @scenario.json \
-  http://127.0.0.1:8000/api/v1/simulations
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @scenario.json \
+  "http://127.0.0.1:8000/api/v1/simulations?external_ref=signals-4711"
 ```
 
 More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-examples).
@@ -989,15 +1080,23 @@ More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-
 | `estimated_cells` | integer | Rows × columns |
 | `grid_shape` | array of 2 integers | Rows and columns of the grid |
 
+**Response `200`**: this `external_ref` was submitted before. The body describes the existing run, with its current `status`
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The DEM does not exist |
-| 409 | The DEM is not ready |
-| 422 | A field is invalid, a combination is not allowed, the domain is not covered by the DEM, a source lies outside the domain, or the original engine is not installed. See [Errors](#errors) |
+| 409 | The DEM is not ready, or `external_ref` belongs to a different request |
+| 422 | A field is invalid, a combination is not allowed, the domain is not covered by the DEM, a source lies outside the domain, the grid has too many cells, or the original engine is not installed. See [Errors](#errors) |
 
-**Sending the same request twice starts two runs.** After a timeout, [list the simulations](#list-simulations) before you send it again.
+#### Safe retries
+
+Give every run its own `external_ref`, for example its ID in your database. If the answer is lost, send the same request with the same
+`external_ref` again: Titan3D starts the run once and returns it every time. A different scenario with a used `external_ref` gives `409`.
+Deleting a run frees its `external_ref`.
+
+**Without `external_ref`, sending the same request twice starts two runs.**
 
 ### List simulations
 
@@ -1005,25 +1104,67 @@ More request bodies: [Voellmy, Pouliquen–Forterre, vents, two-phase](#request-
 GET /api/v1/simulations
 ```
 
-The most recent simulations first, each as a complete [simulation object](#simulation-object). There are no further pages.
+One page of simulations, the most recent first. Each entry is a short version of the [simulation object](#simulation-object); [get the simulation](#get-a-simulation) for its scenario, provenance and files.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
-| `limit` | query | integer, 1–1000 | `200` | Most simulations to return |
+| `status` | query | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | all | Only these states. Repeat it for several: `status=queued&status=running` |
+| `external_ref` | query | string | | Only the simulation with your own ID |
+| `limit` | query | integer, 1–200 | `50` | Most simulations on one page |
+| `offset` | query | integer, from 0 | `0` | How many simulations to skip |
 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=20"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/simulations?limit=1"
 ```
 
-**Response `200`**: an array of [simulation objects](#simulation-object). Runs saved by an incompatible older version are left out.
+**Response `200`**
+
+```jsonc
+{
+  "items": [
+    {
+      "id": "64002c175b00",
+      "name": "E2E titan2d",
+      "dem_id": "dem-8a4ebadfec",
+      "status": "completed",
+      "model": "single-phase",
+      "engine": "titan2d",
+      "dx": 10.0,
+      "t_end": 60.0,
+      "grid_shape": [450, 450],
+      "progress": {"fraction": 1.0, "sim_t": 60.0, "frames": 31, "hmax": 5.889555 /* … */},
+      "parent_job_id": null,
+      "external_ref": "signals-titan2d-1798128628",
+      "created_at": "2026-12-24T16:10:29+00:00",
+      "started_at": "2026-12-24T16:10:29+00:00",
+      "finished_at": "2026-12-24T16:12:53+00:00",
+      "error": null,
+      "cancel_requested": false
+    }
+  ],
+  "total": 3,
+  "limit": 1,
+  "offset": 0
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `items` | array | Simulations on this page. `progress` is as in [progress](#progress), always without `phase` |
+| `items[].model`, `engine`, `dx` | string, string, number | From the scenario. Null when an incompatible older version saved the run |
+| `items[].grid_shape` | array of 2 integers or null | Rows and columns; null until the run starts |
+| `total` | integer | Simulations that match the filters, on all pages |
+| `limit`, `offset` | integer | As requested |
+
+A new run moves the others down, so the same one can appear on two pages. Recognise runs by `id`.
 
 **Errors**
 
 | Status | When |
 |---|---|
-| 422 | `limit` is out of range |
+| 422 | `limit` or `offset` is out of range, or `status` is unknown |
 
 ### Get a simulation
 
@@ -1040,7 +1181,7 @@ Status, progress and available files. Poll this every 1 to 2 seconds while the s
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
+curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
 ```
 
 **Response `200`**: another run, in progress (`scenario` and `provenance` shortened)
@@ -1088,6 +1229,7 @@ curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/
     "zmax": 3870.79
   },
   "parent_job_id": null,
+  "external_ref": null,
   "created_at": "2026-12-24T00:40:18+00:00",
   "started_at": "2026-12-24T00:40:18+00:00",
   "finished_at": null,
@@ -1139,7 +1281,7 @@ One entry per saved state so far. Works while the run is still going, for live c
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/frames
+curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/frames
 ```
 
 **Response `200`**
@@ -1193,6 +1335,46 @@ curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/
 |---|---|
 | 404 | The simulation does not exist |
 
+### Get the map of one state
+
+```http
+GET /api/v1/simulations/{job_id}/frames/{k}/map
+```
+
+One saved state, for a map that follows a run. It works in every status, so you can also show how far a failed, cancelled or interrupted run came.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the simulation |
+| `k` | path | integer, from 0 | **required** | Saved state. The newest is `progress.frames` − 1 |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed -o state.json \
+  http://127.0.0.1:8000/api/v1/simulations/742a39019114/frames/4/map
+```
+
+**Response `200`**: the format of the [result grids](#get-the-result-grids) with one state, so the same code can draw both. `meta` has only these fields:
+
+| Field | Description |
+|---|---|
+| `meta.frame`, `meta.t` | The state `k` and its simulated time [s] |
+| `meta.partial` | Always true. `/result` does not have this field |
+| `meta.model` | Flow model |
+| `meta.nx`, `ny`, `dx`, `stride`, `x0`, `y0`, `crs`, `nframes`, `zmin`, `zmax`, `hmax`, `vmax` | As in the result grids; `nframes` is 1 |
+
+`hmax` and `vmax` are the largest values of **this state**. Decode with them, but draw all states with one fixed colour scale: otherwise the same colour means another depth in every state. `hmaxField` is the depth of this state, not the greatest depth so far.
+
+A saved state never changes, so keep it instead of asking again.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The simulation does not exist, state `k` is not saved yet, or the run was stopped in version 1.0.1 or older |
+
 ### Get the result grids
 
 ```http
@@ -1209,7 +1391,7 @@ Everything needed to draw and play the result: terrain, depth and speed of every
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed -o result.json \
+curl -H "Authorization: Bearer $TOKEN" --compressed -o result.json \
   "http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/result?max_cells=640"
 ```
 
@@ -1373,7 +1555,7 @@ Full-resolution results and records of a run. `artifacts` in the [simulation obj
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -o max_depth.tif \
+curl -H "Authorization: Bearer $TOKEN" -o max_depth.tif \
   http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/files/max_depth.tif
 ```
 
@@ -1427,7 +1609,7 @@ Cancels a waiting run at once, or asks a running one to stop. Get the simulation
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/cancel
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/cancel
 ```
 
 **Response `200`**: the [simulation object](#simulation-object). A running simulation first shows `cancel_requested: true` and still `status: "running"`:
@@ -1453,11 +1635,12 @@ Queues a new run with the same scenario.
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
 | `job_id` | path | string | **required** | `id` of the simulation to repeat |
+| `external_ref` | query | string | | Your own ID of the new run, 1–128 letters, digits, `.`, `_` or `-`. See [safe retries](#safe-retries) |
 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/duplicate
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24200b492/duplicate
 ```
 
 **Response `202`**: the new simulation. Its `parent_job_id` is the old `id`
@@ -1466,12 +1649,14 @@ curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/simulations/9dc24
 {"id": "e97ab6176365", "status": "queued", "estimated_cells": 48400, "grid_shape": [220, 220]}
 ```
 
+**Response `200`**: this `external_ref` was used before for the same request. The body describes that run
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The simulation or its DEM does not exist |
-| 409 | The DEM is not ready |
+| 409 | The DEM is not ready, or `external_ref` belongs to a different request |
 | 422 | This version no longer supports the settings of that run |
 
 ### Delete a simulation
@@ -1489,7 +1674,7 @@ Deletes a run with all its files. A waiting or running simulation is stopped fir
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X DELETE http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/simulations/9dc24200b492
 ```
 
 **Response `204`**: no body.
@@ -1510,15 +1695,15 @@ For administrators. In a shared installation, block these two paths for other us
 GET /api/v1/capabilities
 ```
 
-Tells which engines can run now and how many CPUs one run may use. Read it when a setup form opens: offer only the available
-engines, and limit `numerics.n_jobs` to `cpu.limit`. It is fast, because the Docker check is reused for 15 seconds.
+Tells which engines can run now, how many CPUs one run may use, and the largest run. Read it when a setup form opens: offer only the available
+engines, limit `numerics.n_jobs` to `cpu.limit`, and warn when the grid exceeds `limits.max_cells`. It is fast, because the Docker check is reused for 15 seconds.
 
 **Request:** no parameters.
 
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/capabilities
 ```
 
 **Response `200`**
@@ -1534,7 +1719,8 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
       "available": false,
       "reason": "Docker is not running; start it or run `titan3d titan2d setup`"
     }
-  ]
+  ],
+  "limits": {"max_cells": 5000000, "max_run_hours": 6.0}
 }
 ```
 
@@ -1547,6 +1733,8 @@ curl -u "$USER:$PASSWORD" http://127.0.0.1:8000/api/v1/capabilities
 | `engines[].name` | string | Name to show |
 | `engines[].available` | boolean | Whether the engine can run now |
 | `engines[].reason` | string or null | What is missing when it cannot |
+| `limits.max_cells` | integer | Most grid cells (rows × columns). Larger grids get `422`. Set with `TITAN3D_MAX_CELLS` |
+| `limits.max_run_hours` | number | After this time a run is stopped and ends as `failed`; waiting in the queue does not count. 0 means no limit. Set with `TITAN3D_MAX_RUN_HOURS` |
 
 ### Get the system status
 
@@ -1563,7 +1751,7 @@ Disk, memory, CPU, services, storage, and whether the original Titan2D engine is
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" --compressed "http://127.0.0.1:8000/api/v1/system?refresh=true"
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/system?refresh=true"
 ```
 
 **Response `200`**: shortened; host details are made up
@@ -1653,7 +1841,7 @@ Deletes terrain previews and result grids. They are made again when needed. Runs
 **Request example**
 
 ```bash
-curl -u "$USER:$PASSWORD" -X POST http://127.0.0.1:8000/api/v1/system/caches/clear
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/system/caches/clear
 ```
 
 **Response `200`**
@@ -1987,6 +2175,7 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 | `provenance` | object or null | Versions, DEM checksum and calculation settings; null until the run starts |
 | `grid` | [grid](#grid) or null | Grid of the calculation; null until the run starts |
 | `parent_job_id` | string or null | The run this one repeats, else null |
+| `external_ref` | string or null | Your own ID, given when the run was submitted, else null |
 | `created_at` | string | Submitted, UTC |
 | `started_at` | string or null | Started, UTC, or null |
 | `finished_at` | string or null | Ended, UTC, or null |

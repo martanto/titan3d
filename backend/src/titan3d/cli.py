@@ -9,6 +9,7 @@ Commands:
     titan3d titan2d setup  Install the original Titan2D runtime.
     titan3d openapi      Write the OpenAPI schema to a JSON file.
     titan3d database     Manage the catalog and schema.
+    titan3d token        Manage the access tokens of API clients.
     titan3d build        Build the PyPI package (repository checkout only).
 
 Heavy modules are imported inside each command so ``titan3d --help`` stays fast
@@ -23,7 +24,7 @@ import click
 
 from titan3d import __version__
 from titan3d.config import IS_CHECKOUT
-from titan3d.db.cli import database
+from titan3d.db.cli import token, database
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -44,6 +45,7 @@ def main(home: Path | None) -> None:
 
 
 main.add_command(database)
+main.add_command(token)
 
 
 @main.command("stitch-dem")

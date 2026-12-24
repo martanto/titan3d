@@ -4,29 +4,29 @@
 at ``/``, so ``uv run titan3d serve`` runs the whole app on one port.
 """
 
-import base64
-import secrets
 from pathlib import Path
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
 
 from loguru import logger
 from fastapi import FastAPI, Request, HTTPException
-from starlette.types import ASGIApp
 from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from titan3d.api import API_PREFIX, API_VERSION
-from titan3d.config import Settings, get_settings
+from titan3d.config import COMMAND, Settings, get_settings
 from titan3d.logging import setup_logging
 from titan3d.version import package_version
+from titan3d.api.auth import AuthMiddleware
+from titan3d.db.tokens import TokenRepository
 from titan3d.api.errors import AppError
 from titan3d.api.routes import (
     dems,
     queue,
+    token,
     health,
     system,
     scenarios,
@@ -42,8 +42,6 @@ from titan3d.api.controllers.scenario_controller import ScenarioController
 from titan3d.api.controllers.simulation_controller import SimulationController
 
 
-OPEN_PATHS = {f"{API_PREFIX}/health", f"{API_PREFIX}/health/ready"}
-
 DESCRIPTION = """
 Titan2D-style depth-averaged granular-flow simulations (block-and-ash flows,
 debris avalanches) on uploaded DEMs.
@@ -52,36 +50,6 @@ Typical flow: upload or pick a DEM (`/dems`), submit a scenario
 (`POST /simulations`), poll its progress (`GET /simulations/{id}`), then load
 the viewer bundle (`/simulations/{id}/result`) and GIS artifacts.
 """
-
-
-class BasicAuthMiddleware(BaseHTTPMiddleware):
-    """HTTP basic auth for every path except the health check."""
-
-    def __init__(self, app: ASGIApp, user: str, password: str):
-        super().__init__(app)
-        self.user, self.password = user.encode(), password.encode()
-
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        """Reject requests without valid credentials."""
-        if request.url.path in OPEN_PATHS or request.method == "OPTIONS":
-            return await call_next(request)
-        header = request.headers.get("authorization", "")
-        if header.lower().startswith("basic "):
-            try:
-                user, _, pwd = base64.b64decode(header[6:]).partition(b":")
-            except ValueError:
-                user, pwd = b"", b""
-            if secrets.compare_digest(user, self.user) and secrets.compare_digest(
-                pwd, self.password
-            ):
-                return await call_next(request)
-        return Response(
-            "Authentication required",
-            status_code=401,
-            headers={"WWW-Authenticate": 'Basic realm="titan3d"'},
-        )
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
@@ -128,6 +96,17 @@ def create_app(
                 app.state.settings = settings
                 app.state.dems = dems_ctl
                 app.state.dispatcher = dispatcher
+                app.state.tokens = tokens = TokenRepository(database)
+                if (
+                    settings.token_auth_enabled
+                    and not settings.basic_auth_enabled
+                    and not tokens.any_valid()
+                ):
+                    logger.warning(
+                        "No valid token: every request will be refused. Create one "
+                        "with: {} token create --name NAME",
+                        COMMAND,
+                    )
                 app.state.simulations = SimulationController(
                     settings, dems_ctl, dispatcher
                 )
@@ -168,13 +147,8 @@ def create_app(
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)
-    if settings.basic_auth_enabled:
-        app.add_middleware(
-            BasicAuthMiddleware,
-            user=settings.basic_auth_user or "",
-            password=settings.basic_auth_password or "",
-        )
-        logger.info("HTTP basic auth enabled")
+    if settings.token_auth_enabled or settings.basic_auth_enabled:
+        app.add_middleware(AuthMiddleware, settings=settings)
 
     @app.middleware("http")
     async def versioned_api(
@@ -206,6 +180,7 @@ def create_app(
         simulations.router,
         scenarios.router,
         system.router,
+        token.router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     if serve_frontend:

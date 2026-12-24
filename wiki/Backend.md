@@ -76,15 +76,16 @@ Single-phase flow needs float64. A run reports its resolved scales, its shortest
 
 | Part | Files | Role |
 |---|---|---|
-| App | `main.py` | `create_app()` and `create_api_app()`: versioned routes, database ownership and migration checks, orphan recovery, DEM registration, dispatcher, trusted hosts, CORS, gzip, optional basic auth, frontend cache headers and `AppError` handler |
-| Routes | `routes/health.py`, `queue.py`, `capabilities.py`, `dems.py`, `simulations.py`, `scenarios.py`, `system.py` | HTTP only, under `/api/v1`: parse, call a controller, return a model or file |
-| Controllers | `controllers/dem_controller.py`, `simulation_controller.py`, `scenario_controller.py`, `system_controller.py` | Upload streaming, stitching thread, previews; submit with coverage check, list, cancel, duplicate, delete, artifacts; estimate; YAML; system health (psutil disk/memory/CPU, SQLite/MySQL probe, queue, Numba, DEM store, storage sizes; cached 5 min; clear regenerable caches) |
-| Schemas | `schemas/scenario.py`, `scenario_yaml.py`, `simulation.py`, `dem.py`, `system.py` | `ScenarioRequest` and sub-models, YAML import/export, response models, system health and typed queue snapshot |
-| Workers | `workers/runner.py`, `dispatcher.py` | `execute_run` (shared with the CLI), `worker_main` (child process), `build_bundle`; `Dispatcher` (launch, reap, recover, report readiness from recent successful polls) |
+| App | `main.py` | `create_app()` and `create_api_app()`: versioned routes, database ownership and migration checks, orphan recovery, DEM registration, dispatcher, trusted hosts, CORS, gzip, access rule, frontend cache headers and `AppError` handler |
+| Access | `auth.py` | `AuthMiddleware`: a valid token or the Basic Auth password for every path but the two health paths |
+| Routes | `routes/health.py`, `queue.py`, `token.py`, `capabilities.py`, `dems.py`, `simulations.py`, `scenarios.py`, `system.py` | HTTP only, under `/api/v1`: parse, call a controller, return a model or file |
+| Controllers | `controllers/dem_controller.py`, `simulation_controller.py`, `scenario_controller.py`, `system_controller.py` | Upload streaming, stitching thread, previews; submit with size and coverage check and `external_ref`, paged list, map of one saved state, cancel, duplicate, delete, artifacts; estimate; YAML; system health (psutil disk/memory/CPU, SQLite/MySQL probe, queue, Numba, DEM store, storage sizes; cached 5 min; clear regenerable caches) |
+| Schemas | `schemas/scenario.py`, `scenario_yaml.py`, `simulation.py`, `dem.py`, `system.py`, `token.py` | `ScenarioRequest` and sub-models, YAML import/export, response models, system health and typed queue snapshot |
+| Workers | `workers/runner.py`, `dispatcher.py` | `execute_run` (shared with the CLI), `worker_main` (child process), `build_bundle`, `frame_map`; `Dispatcher` (launch, reap, stop runs over the time limit, recover, report readiness from recent successful polls) |
 | Original engine | `workers/native_titan2d.py` | Checks the pinned binary and runtime, writes the input, runs a labelled container without network access, reads the states as they arrive, cancels, and records provenance |
 | Titan2D setup | `workers/titan2d_setup.py` | Checklist shared by `titan2d setup --check` and the System page; installs Docker, the image and the toolchain |
 | Example data | `workers/example_data.py` | Downloads and checks the Colima example |
-| Errors | `errors.py` | `BadRequest` 400, `NotFound` 404, `Conflict` 409, `PayloadTooLarge` 413, `Unprocessable` 422, `BadGateway` 502, `ServiceUnavailable` 503 |
+| Errors | `errors.py` | `BadRequest` 400, `Unauthorized` 401, `NotFound` 404, `Conflict` 409, `PayloadTooLarge` 413, `Unprocessable` 422, `BadGateway` 502, `ServiceUnavailable` 503 |
 | DI | `deps.py` | Controllers from `app.state` via `Annotated[..., Depends]` |
 
 ### `db/`: persistence
@@ -94,10 +95,15 @@ Each process has its own SQLAlchemy Core engine, for SQLite or MySQL. SQLite use
 | Table | Key columns |
 |---|---|
 | `dems` | id, name, source (`upload`; `builtin` only in older databases), status (`processing`/`ready`/`failed`), mosaic_path, files_json, info_json (MosaicInfo), error |
-| `jobs` | id, name, dem_id, status (`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`), scenario_json, provenance_json, grid_json, parent_job_id, pid, timestamps, heartbeat_at, progress columns (sim_t, steps, frames, elapsed_s, eta_s, hmax, umax, runout, area, vol_in_domain, vol_out, released_m3), error, cancel_requested |
+| `jobs` | id, name, dem_id, status (`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`), scenario_json, provenance_json, grid_json, parent_job_id, pid, timestamps, heartbeat_at, progress columns (sim_t, steps, frames, elapsed_s, eta_s, hmax, umax, runout, area, vol_in_domain, vol_out, released_m3), error, cancel_requested, external_ref (the client's own ID, unique) |
 | `job_frames` | job_id, k, stats_json |
+| `tokens` | id, name, token_hash (SHA-256), ttl_days, created_at, expires_at, last_used_at, replaces (id of the token it renews) |
 
-`repositories.py` holds all application queries and job status changes; Alembic and the offline `database` commands handle the schema and copies. A worker claims a job atomically (`UPDATE … WHERE status = 'queued'`). While it runs, a server locks its output directory and catalog for itself. With `APP_ENV=local` it applies pending Alembic revisions at startup; staging and production need an explicit `database migrate`.
+`schema_v1.py` is the schema of revision `0001` and never changes. `schema.py` adds what later revisions brought: `0002` `external_ref`, `0003` `tokens`.
+
+`tokens.py` creates, checks, renews and revokes [access tokens](API-Reference.md#token). It reads the table on every request, so `titan3d token revoke` works at once. The first use of a renewed token ends the old one 24 hours later. Backups and transfers leave tokens out.
+
+`repositories.py` holds the queries for terrain and jobs and job status changes; Alembic and the offline `database` commands handle the schema and copies. A worker claims a job atomically (`UPDATE … WHERE status = 'queued'`). While it runs, a server locks its output directory and catalog for itself. With `APP_ENV=local` it applies pending Alembic revisions at startup; staging and production need an explicit `database migrate`.
 
 ## Run artifacts
 
@@ -116,11 +122,14 @@ The **project folder** is `TITAN3D_HOME` (or `titan3d --home`) if set, else the 
 | `APP_ENV` / `APP_DEBUG` | local / True | Application environment and FastAPI debug mode |
 | `DB_CONNECTION` | sqlite | sqlite or mysql; MySQL uses DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD |
 | `TITAN3D_MAX_CONCURRENT_RUNS` | 1 | Parallel worker processes |
+| `TITAN3D_MAX_CELLS` | 5000000 | Largest grid the API accepts, in cells |
+| `TITAN3D_MAX_RUN_HOURS` | 6 | Time limit of a run from its start; 0 for none |
 | `TITAN3D_MAX_UPLOAD_FILE_MB` / `TITAN3D_MAX_UPLOAD_FILES` | 1024 / 64 | Upload limits |
 | `APP_CORS_ORIGIN` | `["*"]` | Browser origins as a JSON list (scheme, host, port); credential sharing disabled |
 | `APP_TRUSTED_HOSTS` | `["*"]` | Trusted request hostnames or IP addresses as a JSON list |
 | `TITAN3D_FRONTEND_DIST` | `<repo>/frontend/dist`, or the UI inside the installed package | Built UI served at `/` in combined mode |
-| `TITAN3D_BASIC_AUTH_USER` / `TITAN3D_BASIC_AUTH_PASSWORD` | unset | Both set → HTTP Basic Auth (liveness and readiness remain open) |
+| `TITAN3D_API_AUTH` | `none` with `APP_ENV=local`, else `token` | `token`: every request needs an access token (liveness and readiness remain open) |
+| `TITAN3D_BASIC_AUTH_USER` / `TITAN3D_BASIC_AUTH_PASSWORD` | unset | Both set → HTTP Basic Auth, accepted next to a token (liveness and readiness remain open) |
 | `TITAN3D_LOG_LEVEL`, `TITAN3D_HOST`, `TITAN3D_PORT` | INFO, 127.0.0.1, 8000 | Logging and server defaults |
 | `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN`, `TITAN3D_NATIVE_TITAN2D_IMAGE`, `TITAN3D_NATIVE_TITAN2D_THREADS` | `<output>/titan2d-toolchain`, pinned `ubuntu:18.04`, 4 | Optional native engine runtime and threads |
 
@@ -144,6 +153,7 @@ Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests)
 | `test_dem.py` | CRS assumption and rejection, stitching, mosaic size limit, sentinel nodata, UTM zones, domains, coverage, preview; real Semeru opt-in (`TITAN3D_REAL_DEM=1`) |
 | `test_db.py`, `test_database_infrastructure.py`, `test_scenario_yaml.py` | SQLite/MySQL lifecycle, cancel, recovery, concurrency, migration, backup/restore and transfer; YAML round trip and validation |
 | `test_api.py`, `test_api_service.py`, `test_openapi.py` | End to end with real worker processes, both serving modes, version routing, readiness and queue recovery, host/CORS/auth rules, schema freshness |
+| `test_tokens.py` | Tokens: hashing, expiry, renewal after a lost answer, revoking, access rule, commands |
 | `test_system.py` | System snapshot shape, 5-minute reuse, cache clearing preserves run outputs and DEMs |
 | `test_amr_mesh.py`, `test_pitman_le.py`, `test_titan2d_method.py`, `test_native_titan2d.py` and related tests | Two-phase solver and its mesh, Titan2D method, original engine |
 

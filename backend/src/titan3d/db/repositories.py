@@ -5,9 +5,10 @@ from typing import Any, Literal
 from pathlib import Path
 from datetime import UTC, datetime, timedelta
 from dataclasses import dataclass
-from collections.abc import Mapping
+from collections.abc import Mapping, Collection
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -237,6 +238,7 @@ class JobRecord:
     released_m3: float | None
     error: str | None
     cancel_requested: bool
+    external_ref: str | None
 
     @classmethod
     def from_row(cls, r: Mapping[str, Any]) -> "JobRecord":
@@ -291,40 +293,72 @@ class JobRepository:
         scenario: dict[str, Any],
         t_end: float,
         parent_job_id: str | None = None,
-    ) -> JobRecord:
-        with self.database.write() as c:
-            c.execute(
-                jobs.insert().values(
-                    id=job_id,
-                    name=name,
-                    dem_id=dem_id,
-                    status="queued",
-                    scenario_json=json.dumps(scenario),
-                    t_end=t_end,
-                    parent_job_id=parent_job_id,
-                    created_at=now_iso(),
-                )
-            )
-        rec = self.get(job_id)
-        assert rec is not None
-        return rec
+        external_ref: str | None = None,
+    ) -> JobRecord | None:
+        """Queue a job, or return ``None`` when another job has this ``external_ref``."""
+        values = {
+            "id": job_id,
+            "name": name,
+            "dem_id": dem_id,
+            "status": "queued",
+            "scenario_json": json.dumps(scenario),
+            "t_end": t_end,
+            "parent_job_id": parent_job_id,
+            "external_ref": external_ref,
+            "created_at": now_iso(),
+        }
+        try:
+            with self.database.write() as c:
+                c.execute(jobs.insert().values(**values))
+        except IntegrityError:
+            if external_ref is None or self.by_external_ref(external_ref) is None:
+                raise
+            return None
+        return self.get(job_id)
 
     def get(self, job_id: str) -> JobRecord | None:
         row = self._one(job_id)
         return None if row is None else JobRecord.from_row(row)
 
-    def list_recent(self, limit: int = 200) -> list[JobRecord]:
+    def by_external_ref(self, external_ref: str) -> JobRecord | None:
+        """Job that the client submitted under its own ID."""
         with self.database.read() as c:
+            row = (
+                c.execute(sa.select(jobs).where(jobs.c.external_ref == external_ref))
+                .mappings()
+                .first()
+            )
+        return None if row is None else JobRecord.from_row(row)
+
+    def page(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        statuses: Collection[str] = (),
+        external_ref: str | None = None,
+    ) -> tuple[list[JobRecord], int]:
+        """Newest jobs first, and how many match in total."""
+        where = []
+        if statuses:
+            where.append(jobs.c.status.in_(statuses))
+        if external_ref is not None:
+            where.append(jobs.c.external_ref == external_ref)
+        with self.database.read() as c:
+            total = c.execute(
+                sa.select(sa.func.count()).select_from(jobs).where(*where)
+            ).scalar_one()
             rows = (
                 c.execute(
                     sa.select(jobs)
+                    .where(*where)
                     .order_by(jobs.c.created_at.desc(), jobs.c.sequence.desc())
                     .limit(limit)
+                    .offset(offset)
                 )
                 .mappings()
                 .all()
             )
-        return [JobRecord.from_row(row) for row in rows]
+        return [JobRecord.from_row(row) for row in rows], int(total)
 
     def queued(self) -> list[str]:
         with self.database.read() as c:
@@ -409,6 +443,16 @@ class JobRepository:
                 .all()
             )
         return [json.loads(row) for row in rows]
+
+    def frame(self, job_id: str, k: int) -> dict[str, Any] | None:
+        """Statistics of one saved state; its file exists before this record does."""
+        with self.database.read() as c:
+            row = c.execute(
+                sa.select(job_frames.c.stats_json).where(
+                    job_frames.c.job_id == job_id, job_frames.c.k == k
+                )
+            ).scalar_one_or_none()
+        return json.loads(row) if row else None
 
     def latest_frame(self, job_id: str) -> dict[str, Any] | None:
         with self.database.read() as c:

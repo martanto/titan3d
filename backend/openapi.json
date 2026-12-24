@@ -425,6 +425,29 @@
         "summary": "Queue a simulation",
         "description": "Validate the scenario against the DEM and queue it.",
         "operationId": "create_simulation_api_v1_simulations_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -446,8 +469,18 @@
               }
             }
           },
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationCreated"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "DEM not ready"
+            "description": "DEM not ready, or `external_ref` belongs to another request"
           },
           "422": {
             "description": "Invalid"
@@ -459,19 +492,78 @@
           "simulations"
         ],
         "summary": "List simulations",
-        "description": "Most recent simulations first.",
+        "description": "Most recent simulations first, one page at a time.",
         "operationId": "list_simulations_api_v1_simulations_get",
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "queued",
+                      "running",
+                      "completed",
+                      "failed",
+                      "cancelled",
+                      "interrupted"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these states; repeat the parameter for several",
+              "title": "Status"
+            },
+            "description": "Only these states; repeat the parameter for several"
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the simulation with your own ID",
+              "title": "External Ref"
+            },
+            "description": "Only the simulation with your own ID"
+          },
           {
             "name": "limit",
             "in": "query",
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 1000,
+              "maximum": 200,
               "minimum": 1,
-              "default": 200,
+              "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483648,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -481,11 +573,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SimulationOut"
-                  },
-                  "title": "Response List Simulations Api V1 Simulations Get"
+                  "$ref": "#/components/schemas/SimulationPage"
                 }
               }
             }
@@ -687,6 +775,27 @@
               "type": "string",
               "title": "Job Id"
             }
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
           }
         ],
         "responses": {
@@ -700,15 +809,21 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing run",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SimulationCreated"
                 }
               }
             }
+          },
+          "409": {
+            "description": "DEM not ready, or `external_ref` belongs to another request"
+          },
+          "422": {
+            "description": "Invalid"
           }
         }
       }
@@ -744,6 +859,72 @@
               "title": "Max Cells"
             },
             "description": "Viewer detail: max cells per side"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/simulations/{job_id}/frames/{k}/map": {
+      "get": {
+        "tags": [
+          "simulations"
+        ],
+        "summary": "Map of one saved state (gzipped JSON)",
+        "description": "One state in the format of ``/result``, also while the run is going or after it\nstopped early. Its colour scales (`hmax`, `vmax`) hold for this state only.",
+        "operationId": "get_frame_map_api_v1_simulations__job_id__frames__k__map_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "k",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "description": "Saved state, from 0",
+              "title": "K"
+            },
+            "description": "Saved state, from 0"
+          },
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
           }
         ],
         "responses": {
@@ -1083,6 +1264,59 @@
           }
         }
       }
+    },
+    "/api/v1/token": {
+      "get": {
+        "tags": [
+          "token"
+        ],
+        "summary": "Expiry of your token",
+        "description": "Name and dates of the token that this request was sent with.",
+        "operationId": "get_token_api_v1_token_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token in the request"
+          }
+        }
+      }
+    },
+    "/api/v1/token/refresh": {
+      "post": {
+        "tags": [
+          "token"
+        ],
+        "summary": "Renew your token",
+        "description": "A new token with the same lifetime. The old one works until the new one is first\nused, and 24 hours longer. If the answer is lost, ask again with the old token.",
+        "operationId": "refresh_token_api_v1_token_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewTokenOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid token in the request"
+          },
+          "409": {
+            "description": "This token was already replaced"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1218,12 +1452,16 @@
             },
             "type": "array",
             "title": "Engines"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsOut"
           }
         },
         "type": "object",
         "required": [
           "cpu",
-          "engines"
+          "engines",
+          "limits"
         ],
         "title": "CapabilitiesOut",
         "description": "What this server can run now."
@@ -1817,6 +2055,27 @@
         "title": "ImportErrorItem",
         "description": "One field-level validation problem in an imported config."
       },
+      "LimitsOut": {
+        "properties": {
+          "max_cells": {
+            "type": "integer",
+            "title": "Max Cells",
+            "description": "Grid cells; larger grids are refused"
+          },
+          "max_run_hours": {
+            "type": "number",
+            "title": "Max Run Hours",
+            "description": "A run is stopped as failed after this time [h]; 0 means no limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_cells",
+          "max_run_hours"
+        ],
+        "title": "LimitsOut",
+        "description": "Largest run this server accepts."
+      },
       "LocationIn": {
         "properties": {
           "lon": {
@@ -2122,6 +2381,36 @@
         ],
         "title": "MosaicInfoOut",
         "description": "Stitched mosaic metadata."
+      },
+      "NewTokenOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "The token works until this time, UTC"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "expires_at",
+          "token"
+        ],
+        "title": "NewTokenOut",
+        "description": "A new access token; its secret is shown only here."
       },
       "NumericsIn": {
         "properties": {
@@ -3244,6 +3533,18 @@
             ],
             "title": "Parent Job Id"
           },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref",
+            "description": "The client's own ID, given when the run was submitted"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -3307,6 +3608,216 @@
         ],
         "title": "SimulationOut",
         "description": "A simulation job."
+      },
+      "SimulationPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Simulations that match the filters, on all pages"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "SimulationPage",
+        "description": "One page of the simulation list, newest first."
+      },
+      "SimulationSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dem_id": {
+            "type": "string",
+            "title": "Dem Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Flow model; null when unreadable"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Engine"
+              },
+              {
+                "type": "string",
+                "const": "titan3d"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine",
+            "description": "Engine; null when unreadable"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx",
+            "description": "Grid spacing [m]"
+          },
+          "t_end": {
+            "type": "number",
+            "title": "T End",
+            "description": "Simulated time asked for [s]"
+          },
+          "grid_shape": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Shape",
+            "description": "Rows and columns; null until the run starts"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressOut"
+          },
+          "parent_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Job Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dem_id",
+          "status",
+          "model",
+          "engine",
+          "dx",
+          "t_end",
+          "grid_shape",
+          "progress",
+          "created_at"
+        ],
+        "title": "SimulationSummary",
+        "description": "A simulation in the list; get the simulation itself for its scenario and files."
       },
       "StoppingRule": {
         "type": "string",
@@ -3732,6 +4243,31 @@
         ],
         "title": "Thresholds",
         "description": "Usage fractions at which a resource turns warning / critical."
+      },
+      "TokenOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "The token works until this time, UTC"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "TokenOut",
+        "description": "An access token without its secret."
       },
       "TwoPhaseIn": {
         "properties": {

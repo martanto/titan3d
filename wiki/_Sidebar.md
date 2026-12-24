@@ -15,10 +15,12 @@
 - [Troubleshooting](Troubleshooting.md)
 - [Terminology](Terminology.md)
 - [CLI Reference](CLI-Reference.md)
+  - [Access tokens](CLI-Reference.md#access-tokens)
 - [API Reference](API-Reference.md)
   - [Typical workflow](API-Reference.md#typical-workflow)
   - [Scenario fields](API-Reference.md#scenario-fields)
 - [Deployment](../deploy/README.md)
+  - [Titan3D for Signals](../deploy/README.md#titan3d-for-signals)
 
 **Develop**
 

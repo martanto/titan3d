@@ -77,7 +77,7 @@ src/
 | Setup | `#/setup` | DEM list and multi-file upload; click-to-place piles and vents; pile volume entry; domain, material, resolution presets; live estimate; YAML load/download; Run |
 | Running | `#/run/<id>` (queued or running) | Phases inferred from the job record; hatched and indeterminate progress (with reduced-motion variants); ETA; live readouts and charts; cancel |
 | Results | `#/run/<id>` (completed) | Max-depth envelope in plan view, including the release area unless you clear it; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
-| Runs | `#/runs` | History with live progress; open, run again, delete with confirm; terrain on the stage |
+| Runs | `#/runs` | History with live progress, 50 runs at a time; open, run again, delete with confirm; terrain on the stage |
 | System | `#/system` | Full-width health page (the map workspace is hidden and 3D rendering paused): summary strip, Server table with usage bars and limit marks, Services table, checklist of the original Titan2D engine (Docker, engine, image, toolchain, with fixes), Storage with Clear caches (two-step confirm). Not realtime: it loads the cached reading, and Re-measure forces a new one. |
 | Examples | `#/examples` | Colima reference scenarios, DEM loading and engine-specific presets |
 | Model guide | `#/visual-guideline` | Interactive model and equations for scenario parameters |

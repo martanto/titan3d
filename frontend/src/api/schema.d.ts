@@ -209,7 +209,7 @@ export interface paths {
         };
         /**
          * List simulations
-         * @description Most recent simulations first.
+         * @description Most recent simulations first, one page at a time.
          */
         get: operations["list_simulations_api_v1_simulations_get"];
         put?: never;
@@ -320,6 +320,27 @@ export interface paths {
          * @description Quantised frames for 3D playback (full-resolution data is in the GeoTIFFs).
          */
         get: operations["get_result_api_v1_simulations__job_id__result_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/{job_id}/frames/{k}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Map of one saved state (gzipped JSON)
+         * @description One state in the format of ``/result``, also while the run is going or after it
+         *     stopped early. Its colour scales (`hmax`, `vmax`) hold for this state only.
+         */
+        get: operations["get_frame_map_api_v1_simulations__job_id__frames__k__map_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -488,6 +509,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expiry of your token
+         * @description Name and dates of the token that this request was sent with.
+         */
+        get: operations["get_token_api_v1_token_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/token/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew your token
+         * @description A new token with the same lifetime. The old one works until the new one is first
+         *     used, and 24 hours longer. If the answer is lost, ask again with the old token.
+         */
+        post: operations["refresh_token_api_v1_token_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -569,6 +631,7 @@ export interface components {
             cpu: components["schemas"]["CpuOut"];
             /** Engines */
             engines: components["schemas"]["EngineOut"][];
+            limits: components["schemas"]["LimitsOut"];
         };
         /**
          * CpuOut
@@ -874,6 +937,22 @@ export interface components {
             msg: string;
         };
         /**
+         * LimitsOut
+         * @description Largest run this server accepts.
+         */
+        LimitsOut: {
+            /**
+             * Max Cells
+             * @description Grid cells; larger grids are refused
+             */
+            max_cells: number;
+            /**
+             * Max Run Hours
+             * @description A run is stopped as failed after this time [h]; 0 means no limit
+             */
+            max_run_hours: number;
+        };
+        /**
          * LocationIn
          * @description Geographic location.
          */
@@ -1035,6 +1114,23 @@ export interface components {
             /** Crs Assumed */
             crs_assumed: boolean;
             material?: components["schemas"]["MaterialMapOut"] | null;
+        };
+        /**
+         * NewTokenOut
+         * @description A new access token; its secret is shown only here.
+         */
+        NewTokenOut: {
+            /** Name */
+            name: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Expires At
+             * @description The token works until this time, UTC
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
         };
         /**
          * NumericsIn
@@ -1622,6 +1718,11 @@ export interface components {
             grid?: components["schemas"]["GridOut"] | null;
             /** Parent Job Id */
             parent_job_id?: string | null;
+            /**
+             * External Ref
+             * @description The client's own ID, given when the run was submitted
+             */
+            external_ref?: string | null;
             /** Created At */
             created_at: string;
             /** Started At */
@@ -1640,6 +1741,83 @@ export interface components {
              * @description Downloadable artifact names
              */
             artifacts?: string[];
+        };
+        /**
+         * SimulationPage
+         * @description One page of the simulation list, newest first.
+         */
+        SimulationPage: {
+            /** Items */
+            items: components["schemas"]["SimulationSummary"][];
+            /**
+             * Total
+             * @description Simulations that match the filters, on all pages
+             */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * SimulationSummary
+         * @description A simulation in the list; get the simulation itself for its scenario and files.
+         */
+        SimulationSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            /** @description Flow model; null when unreadable */
+            model: components["schemas"]["FlowModel"] | null;
+            /**
+             * Engine
+             * @description Engine; null when unreadable
+             */
+            engine: components["schemas"]["Engine"] | "titan3d" | null;
+            /**
+             * Dx
+             * @description Grid spacing [m]
+             */
+            dx: number | null;
+            /**
+             * T End
+             * @description Simulated time asked for [s]
+             */
+            t_end: number;
+            /**
+             * Grid Shape
+             * @description Rows and columns; null until the run starts
+             */
+            grid_shape: [
+                number,
+                number
+            ] | null;
+            progress: components["schemas"]["ProgressOut"];
+            /** Parent Job Id */
+            parent_job_id?: string | null;
+            /** External Ref */
+            external_ref?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
         };
         /**
          * StoppingRule
@@ -1889,6 +2067,21 @@ export interface components {
             warning: number;
             /** Critical */
             critical: number;
+        };
+        /**
+         * TokenOut
+         * @description An access token without its secret.
+         */
+        TokenOut: {
+            /** Name */
+            name: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Expires At
+             * @description The token works until this time, UTC
+             */
+            expires_at: string;
         };
         /**
          * TwoPhaseIn
@@ -2295,7 +2488,12 @@ export interface operations {
     list_simulations_api_v1_simulations_get: {
         parameters: {
             query?: {
+                /** @description Only these states; repeat the parameter for several */
+                status?: ("queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted")[] | null;
+                /** @description Only the simulation with your own ID */
+                external_ref?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -2309,7 +2507,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SimulationOut"][];
+                    "application/json": components["schemas"]["SimulationPage"];
                 };
             };
             /** @description Validation Error */
@@ -2325,7 +2523,10 @@ export interface operations {
     };
     create_simulation_api_v1_simulations_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe */
+                external_ref?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2336,6 +2537,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description This `external_ref` was submitted before: the existing run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationCreated"];
+                };
+            };
             /** @description Successful Response */
             202: {
                 headers: {
@@ -2345,7 +2555,7 @@ export interface operations {
                     "application/json": components["schemas"]["SimulationCreated"];
                 };
             };
-            /** @description DEM not ready */
+            /** @description DEM not ready, or `external_ref` belongs to another request */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2485,7 +2695,58 @@ export interface operations {
     };
     duplicate_simulation_api_v1_simulations__job_id__duplicate_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe */
+                external_ref?: string | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This `external_ref` was submitted before: the existing run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationCreated"];
+                };
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationCreated"];
+                };
+            };
+            /** @description DEM not ready, or `external_ref` belongs to another request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_result_api_v1_simulations__job_id__result_get: {
+        parameters: {
+            query?: {
+                /** @description Viewer detail: max cells per side */
+                max_cells?: number;
+            };
             header?: never;
             path: {
                 job_id: string;
@@ -2495,12 +2756,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            202: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SimulationCreated"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2514,15 +2775,17 @@ export interface operations {
             };
         };
     };
-    get_result_api_v1_simulations__job_id__result_get: {
+    get_frame_map_api_v1_simulations__job_id__frames__k__map_get: {
         parameters: {
             query?: {
-                /** @description Viewer detail: max cells per side */
+                /** @description Detail: max cells per side */
                 max_cells?: number;
             };
             header?: never;
             path: {
                 job_id: string;
+                /** @description Saved state, from 0 */
+                k: number;
             };
             cookie?: never;
         };
@@ -2771,6 +3034,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CacheClearOut"];
                 };
+            };
+        };
+    };
+    get_token_api_v1_token_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description No valid token in the request */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    refresh_token_api_v1_token_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewTokenOut"];
+                };
+            };
+            /** @description No valid token in the request */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This token was already replaced */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

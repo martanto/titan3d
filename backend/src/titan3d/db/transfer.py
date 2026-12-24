@@ -38,7 +38,7 @@ def read_records(db: Database, *, legacy: bool = False) -> Records:
                     for row in conn.exec_driver_sql("SELECT * FROM dems").mappings()
                 ],
                 "jobs": [
-                    dict(row)
+                    dict(row, external_ref=None)
                     for row in conn.exec_driver_sql(
                         "SELECT rowid AS sequence, * FROM jobs ORDER BY rowid"
                     ).mappings()

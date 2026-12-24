@@ -30,7 +30,7 @@ The same physics as Titan2D: Savage–Hutter depth averaging, Coulomb or Voellmy
 
 - Runs are long: 20 m grids over tens of square kilometres take minutes to hours. Users leave and come back, so progress must be visible and runs must survive navigation.
 - Outputs move on to QGIS and Google Earth (GeoTIFF maximum depth/speed, GeoJSON/KML inundation outline). Colleagues share scenario YAML files.
-- It runs on an analyst's workstation or an internal server, alone or behind basic auth.
+- It runs on an analyst's workstation or an internal server, alone, behind a password, or as a service for Signals with an access token.
 - No DEM is built in: users upload their own. The owner's reference dataset is Semeru DEMNAS 0.27″ (≈ 8.3 m); the south-east tile of that block is missing.
 
 ## Capabilities and Constraints

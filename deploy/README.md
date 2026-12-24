@@ -4,6 +4,8 @@ titan3d runs from one command with [uv](https://docs.astral.sh/uv/). Docker is o
 
 Without a git checkout, `uv tool install --python 3.14 titan3d` installs the app with its web UI. It keeps `.env` and `output/` in the folder it starts in, so set `TITAN3D_HOME` for a service. The steps below use a git checkout.
 
+**Setting up Titan3D for Signals?** Follow [Titan3D for Signals](#titan3d-for-signals). **Coming from 1.0.x?** Read [Upgrade to 1.1](#upgrade-to-11) first.
+
 ## 1. Run with uv (default; Windows, Linux, macOS)
 
 Requirements: **uv**, which fetches Python 3.12 for you. **Node 22+** is needed only to build the UI once. Rasterio and Numba install as binary wheels, so GDAL and a compiler are not required.
@@ -21,7 +23,7 @@ uv run titan3d serve
 ```
 
 - **API-only deployment:** from the repository root, enter `backend/`, run `uv sync`, then `uv run titan3d api serve --host 127.0.0.1 --port 8000`. This serves `/api/v1` and Swagger at `/api/v1/docs`, including when the UI is already built. A frontend build and Node.js are optional for this mode.
-- **Network access:** both server commands accept `--host`, `--port` and `--reload`. Use `--host 0.0.0.0` for direct LAN access, or bind to loopback behind nginx for shared deployments.
+- **Network access:** both server commands accept `--host`, `--port` and `--reload`. Use `--host 0.0.0.0` for direct LAN access, or bind to loopback behind nginx for shared deployments. With `APP_ENV=local` nothing asks for a token or password: anyone who can reach the port can use the server.
 - **First start:** there are no DEMs yet. Upload GeoTIFF tiles in Setup → Terrain.
 - **Data location:** runs, uploads, logs, backups and the SQLite database live in `output/` by default (configurable with `TITAN3D_OUTPUT_DIR`).
 - **Development:** run `uv run titan3d serve --reload` in `backend/`, and `npm run dev` in `frontend/`. Vite serves the UI on http://localhost:5173 and proxies `/api` to the backend.
@@ -42,15 +44,18 @@ Run `uv run titan3d env init` in `backend/` to create the project-root `.env` fr
 | `TITAN3D_HOST`, `TITAN3D_PORT` | 127.0.0.1, 8000 | Default listener, overridable with CLI options |
 | `TITAN3D_LOG_LEVEL` | INFO | Server log verbosity |
 | `TITAN3D_MAX_CONCURRENT_RUNS` | 1 | Parallel simulation workers |
+| `TITAN3D_MAX_CELLS` | 5000000 | Largest grid the server accepts, in cells. `titan3d run` has no limit |
+| `TITAN3D_MAX_RUN_HOURS` | 6 | A run is stopped as failed after this time, not counting the queue; 0 for no limit |
 | `TITAN3D_MAX_UPLOAD_FILE_MB`, `TITAN3D_MAX_UPLOAD_FILES` | 1024, 64 | Per-file upload limit and file count limit |
 | `APP_TRUSTED_HOSTS` | `["*"]` | Allowed server hostnames or IP addresses, JSON list without ports |
 | `APP_CORS_ORIGIN` | `["*"]` | Allowed browser origins, JSON list of scheme, host and port |
-| `TITAN3D_BASIC_AUTH_USER` / `TITAN3D_BASIC_AUTH_PASSWORD` | unset | Optional HTTP Basic Auth when both are set; liveness and readiness remain open |
+| `TITAN3D_API_AUTH` | `none` with `APP_ENV=local`, else `token` | `token`: every request needs an [access token](../wiki/CLI-Reference.md#access-tokens), except liveness and readiness |
+| `TITAN3D_BASIC_AUTH_USER` / `TITAN3D_BASIC_AUTH_PASSWORD` | unset | Password for people who use the web page. When both are set, it is accepted next to a token; liveness and readiness remain open |
 | `TITAN3D_FRONTEND_DIST` | `<repo>/frontend/dist` | Built UI for combined serving |
 | `TITAN3D_NATIVE_TITAN2D_TOOLCHAIN` | `<output>/titan2d-toolchain` | Toolchain of the optional original Titan2D engine, created by [`titan3d titan2d setup`](../wiki/Installation.md#install-the-original-titan2d-engine-optional) |
 | `TITAN3D_NATIVE_TITAN2D_IMAGE`, `TITAN3D_NATIVE_TITAN2D_THREADS` | pinned `ubuntu:18.04`, 4 | Optional native runtime image and thread count |
 
-Set `APP_ENV=staging` or `production` and `APP_DEBUG=False` for the corresponding deployments. `APP_TRUSTED_HOSTS` controls request hostnames (wildcard domains such as `*.example.org` are supported); untrusted hosts receive HTTP 400. `APP_CORS_ORIGIN` controls browser origins, with cross-origin credential sharing disabled. Configure nginx ACLs and authentication independently. SQLite stores its catalog at `output/titan3d.db`; MySQL stores its catalog on the configured server. Both use the same output layout, including original uploaded tiles under `dems/<id>/tiles/`. Run one Titan3D server per output directory and database; spawned workers share the selected catalog.
+Set `APP_ENV=staging` or `production` and `APP_DEBUG=False` for the corresponding deployments. `APP_TRUSTED_HOSTS` controls request hostnames (wildcard domains such as `*.example.org` are supported); untrusted hosts receive HTTP 400. `APP_CORS_ORIGIN` controls browser origins, with cross-origin credential sharing disabled. In both, every request needs a token or password; see `TITAN3D_API_AUTH`. SQLite stores its catalog at `output/titan3d.db`; MySQL stores its catalog on the configured server. Both use the same output layout, including original uploaded tiles under `dems/<id>/tiles/`. Run one Titan3D server per output directory and database; spawned workers share the selected catalog.
 
 ### Database management
 
@@ -71,7 +76,7 @@ uv run titan3d database backup
 uv run titan3d database restore ../output/backups/titan3d-<timestamp>.zip
 ```
 
-Backups contain the catalog and managed DEM/run artifacts, including original uploaded tiles and run logs. Restore requires empty destination tables, managed artifact folders and a matching schema revision.
+Backups contain the catalog and managed DEM/run artifacts, including original uploaded tiles and run logs, but no access tokens: create new ones after a restore or transfer. Restore requires empty destination tables, managed artifact folders and a matching schema revision.
 
 To switch engines while preserving records, create two settings files describing the source and destination. Stop the server, create the empty MySQL database when applicable, and run:
 
@@ -97,32 +102,43 @@ Existing `TITAN3D_DATA_DIR` overrides remain supported; prefer the new variable.
 
 - **Windows** ([NSSM](https://nssm.cc/)): set the service to start `uv` in the `backend` folder:
   ```
-  nssm install titan3d "C:\Users\<you>\.local\bin\uv.exe" "run titan3d serve --host 0.0.0.0"
+  nssm install titan3d "C:\Users\<you>\.local\bin\uv.exe" "run titan3d serve"
   nssm set titan3d AppDirectory D:\Projects\titan3d\backend
   ```
 - **Linux** (systemd): create `/etc/systemd/system/titan3d.service`:
   ```ini
   [Service]
   WorkingDirectory=/opt/titan3d/backend
-  ExecStart=/usr/local/bin/uv run titan3d serve --host 0.0.0.0
+  ExecStart=/usr/local/bin/uv run titan3d serve
   Restart=on-failure
   User=titan3d
   [Install]
   WantedBy=multi-user.target
   ```
 
-For API-only services, replace `titan3d serve` with `titan3d api serve` in the service command. When nginx runs on the same host, bind the service to `127.0.0.1`.
+For API-only services, replace `titan3d serve` with `titan3d api serve` in the service command. Both listen on `127.0.0.1`, for nginx or Signals on the same computer. Add `--host 0.0.0.0` only to accept other computers directly, and then set `APP_ENV=production`.
 
 Runs execute in separate worker processes. A run that is in progress when the server stops is marked *interrupted*. Restart it from **Run again** in the UI or `POST /api/v1/simulations/{id}/duplicate`.
 
 ## 2. Docker (optional)
 
 ```bash
-cp deploy/.env.example deploy/.env    # optional: basic auth, limits
+cp deploy/.env.example deploy/.env    # optional: password, limits
 docker compose -f deploy/docker-compose.yml build
-docker compose -f deploy/docker-compose.yml run --rm titan3d uv run --no-dev titan3d database migrate
-docker compose -f deploy/docker-compose.yml up
+docker compose -f deploy/docker-compose.yml run --rm titan3d titan3d database migrate
+docker compose -f deploy/docker-compose.yml up -d
 ```
+
+The image runs with `APP_ENV=production`, so it needs credentials:
+
+- **For the web page,** set `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` in `deploy/.env`.
+- **For Signals or another program,** create a token, and use the API-only `command` in `docker-compose.yml`:
+
+```bash
+docker compose -f deploy/docker-compose.yml exec titan3d titan3d token create --name signals
+```
+
+The port is open only on `127.0.0.1` of the Docker host. If Signals runs in a container too, connect both to one Docker network and use `http://titan3d:8000`; `APP_TRUSTED_HOSTS` must then allow `titan3d`.
 
 The [original Titan2D engine](../wiki/Installation.md#install-the-original-titan2d-engine-optional) does not work in this image, because the container has no Docker of its own. Run titan3d with uv when you need it.
 
@@ -133,7 +149,7 @@ previous volume name with `docker volume ls`. Mount it alongside the new
 volume at its original path for the offline migration:
 
 ```bash
-docker compose -f deploy/docker-compose.yml run --rm -v <old-volume>:/app/data titan3d uv run --no-dev titan3d database migrate-output --from /app/data --to /app/output
+docker compose -f deploy/docker-compose.yml run --rm -v <old-volume>:/app/data titan3d titan3d database migrate-output --from /app/data --to /app/output
 ```
 
 Keep the old volume until the new catalog and files have been verified.
@@ -160,7 +176,7 @@ service.
 
 ## nginx
 
-For a shared server, run titan3d on `127.0.0.1:8000` and put nginx in front for TLS, large uploads, static caching and (optionally) basic auth. A complete reference configuration is in [deploy/nginx.conf.example](nginx.conf.example).
+For a shared server, run titan3d on `127.0.0.1:8000` and put nginx in front for TLS, large uploads, and static caching. A complete reference configuration is in [deploy/nginx.conf.example](nginx.conf.example).
 
 1. **Build and run the app** on the server (Linux example, repository in `/opt/titan3d`):
    ```bash
@@ -176,11 +192,9 @@ For a shared server, run titan3d on `127.0.0.1:8000` and put nginx in front for 
    sudo nginx -t && sudo systemctl reload nginx
    ```
 3. **TLS:** `sudo certbot --nginx -d titan3d.example.org`. For an HTTP-only intranet, use the commented `listen 80` server at the end of the example instead.
-4. **Authentication (pick one):**
-   - nginx: `sudo htpasswd -c /etc/nginx/titan3d.htpasswd <user>`, then uncomment `auth_basic` in the example;
-   - or the app: set `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD`.
+4. **Access:** set `APP_ENV=production`. Then create a token for each program, and set `TITAN3D_BASIC_AUTH_USER` and `TITAN3D_BASIC_AUTH_PASSWORD` for people. Do not add nginx's `auth_basic`: it uses the same `Authorization` header as the token, so programs could not sign in.
 
-   `/api/v1/health` and `/api/v1/health/ready` stay open either way. Restrict detailed system diagnostics and cache administration to the administrator network. Configure trusted hostnames, browser origins and rate limits as described in [External API access](#external-api-access).
+   `/api/v1/health` and `/api/v1/health/ready` stay open. Restrict detailed system diagnostics and cache administration to the administrator network. Configure trusted hostnames, browser origins and rate limits as described in [External API access](#external-api-access).
 
 What the example takes care of:
 
@@ -203,13 +217,76 @@ cd frontend
 VITE_API_BASE_URL=https://api.example.org npm run build
 ```
 
-In PowerShell, set `$env:VITE_API_BASE_URL` first, or put the variable in `frontend/.env`. On the API server, allow the UI's address with `APP_CORS_ORIGIN=["https://titan3d.example.org"]`. Basic Auth does not work across addresses, because the browser sends no credentials to the other address: restrict access by network, or keep one address. An `https` page cannot call an `http` API.
+In PowerShell, set `$env:VITE_API_BASE_URL` first, or put the variable in `frontend/.env`. On the API server, allow the UI's address with `APP_CORS_ORIGIN=["https://titan3d.example.org"]`. Neither the password nor a token works across addresses, because the page sends no credentials to the other address. So this needs `TITAN3D_API_AUTH=none` and access restricted by network; otherwise keep one address. An `https` page cannot call an `http` API.
 
 When the API stops answering, the UI says so at the top of the page, keeps the setup in the browser and continues when the API is back.
 
+## Titan3D for Signals
+
+Signals signs its own users in and calls Titan3D from its backend. Titan3D accepts nobody else: every request needs the token of Signals. By default both run on the same server.
+
+1. **Install and configure.** From the repository root:
+
+   ```bash
+   cd backend
+   uv sync
+   uv run titan3d env init
+   ```
+
+   In `.env`, set:
+
+   ```dotenv
+   APP_ENV=production
+   APP_DEBUG=False
+   APP_TRUSTED_HOSTS=["127.0.0.1","localhost"]
+   APP_CORS_ORIGIN=[]
+   ```
+
+2. **Create the database and the token.** The token is shown once. Store it as a secret in Signals.
+
+   ```bash
+   uv run titan3d database migrate
+   uv run titan3d token create --name signals
+   ```
+
+3. **Start the API,** or [install it as a service](#keep-it-running-as-a-service-optional) with `titan3d api serve`:
+
+   ```bash
+   uv run titan3d api serve
+   ```
+
+4. **Check it.** The first request must answer `ready`, the second `401`, and the third the queue:
+
+   ```bash
+   curl http://127.0.0.1:8000/api/v1/health/ready
+   curl -i http://127.0.0.1:8000/api/v1/queue
+   curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/queue
+   ```
+
+Signals [renews its token](../wiki/API-Reference.md#token) by itself. If it was off until the token expired, or the token leaked, run `titan3d token revoke signals` and `titan3d token create --name signals`.
+
+### Signals on another server
+
+A token sent over plain HTTP can be read on the way. So, in addition:
+
+- Use a private network between the two servers, and put [nginx](#nginx) with HTTPS in front of Titan3D. Titan3D itself keeps listening on `127.0.0.1`.
+- Let the firewall accept port 443 only from the Signals server, or use the `allow` and `deny` lines in `nginx.conf.example`.
+- Add the host name that Signals uses to `APP_TRUSTED_HOSTS`.
+
+## Upgrade to 1.1
+
+1. Stop the server and copy the whole output folder. For MySQL, also dump the database. This copy is your way back: **1.1 cannot restore a backup that `titan3d database backup` made with 1.0.x**.
+2. Install 1.1, and build the web page again if you use a git checkout.
+3. Run `titan3d database migrate`. With `APP_ENV=local`, the server does this when it starts. With Docker, build the image again and use the `run --rm` command of [section 2](#2-docker-optional). Your terrain and runs stay.
+4. With `APP_ENV=staging` or `production`, choose who may enter: create a token for each program, set the Basic Auth user and password for people, or set `TITAN3D_API_AUTH=none` if something else protects the server. Remove `auth_basic` from nginx.
+5. With Docker, the port is now open only on `127.0.0.1`. Change `ports` in `docker-compose.yml` to accept other computers.
+6. Start the server and make a new backup.
+
+Programs that read `GET /api/v1/simulations` must change: it now returns [pages of short entries](../wiki/API-Reference.md#list-simulations). Grids of more than 5 million cells and runs of more than 6 hours need higher limits in `.env`.
+
 ## External API access
 
-For trusted PVMBG services and collaborators, expose the versioned API via nginx with HTTPS and Basic Auth. First configure the project-root `.env` for the chosen database and deployment host. Example access settings:
+For other programs and collaborators, expose the versioned API via nginx with HTTPS and one token each. First configure the project-root `.env` for the chosen database and deployment host. Example access settings:
 
 ```dotenv
 APP_ENV=production
@@ -218,7 +295,7 @@ APP_TRUSTED_HOSTS=["api.example.org","localhost","127.0.0.1"]
 APP_CORS_ORIGIN=["https://dashboard.example.org"]
 ```
 
-Enable HTTP Basic Auth at nginx or set both application Basic Auth credentials in the local environment file. For a dedicated external API hostname, remove the static UI root and assets location from the nginx example, set the root location to return 404, and retain the `/api/` proxy and exact health locations. Restrict `/api/v1/system` and its cache-management route to the administrator network using nginx access rules.
+Create a token for each program with `titan3d token create --name NAME`. For a dedicated external API hostname, remove the static UI root and assets location from the nginx example, set the root location to return 404, and retain the `/api/` proxy and exact health locations. Restrict `/api/v1/system` and its cache-management route to the administrator network using nginx access rules.
 
 Migrate the configured database and start the server on the local interface from `backend/`:
 
@@ -235,7 +312,7 @@ Verify the deployed service using its public HTTPS hostname.
 ```bash
 curl -i https://api.example.org/api/v1/health
 curl -i https://api.example.org/api/v1/health/ready
-curl -u your-user https://api.example.org/api/v1/queue
+curl -H "Authorization: Bearer $TOKEN" https://api.example.org/api/v1/queue
 ```
 
 Swagger is served at `/api/v1/docs`. The liveness and readiness probes are `/api/v1/health` and `/api/v1/health/ready`. The latter returns 503 until the dispatcher successfully polls the database or when polling becomes unhealthy. Unversioned API paths return 404 after upgrading, so update external clients and rebuild the UI. Replace the retired CORS variable with `APP_CORS_ORIGIN`. Authenticated clients can read `/api/v1/queue` for fresh aggregate job statistics. Use nginx request rate limits appropriate to the deployment, along with `TITAN3D_MAX_CONCURRENT_RUNS` and upload limits. Run a single API process per catalog and output directory.

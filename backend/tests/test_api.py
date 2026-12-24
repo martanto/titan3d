@@ -7,6 +7,7 @@ import base64
 import shutil
 from typing import Any, get_args
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Iterator
 
 import numpy as np
@@ -505,9 +506,10 @@ def test_unreadable_saved_run_does_not_break_the_list(
         "oldrun", "old", uploaded, {"numerics": {"coulomb_reference": None}}, 1.0
     )
     client.app.state.dispatcher.jobs.request_cancel("oldrun")
-    listed = client.get("/api/v1/simulations")
-    assert listed.status_code == 200
-    assert "oldrun" not in {j["id"] for j in listed.json()}
+    listed = client.get("/api/v1/simulations").json()["items"]
+    old = next(j for j in listed if j["id"] == "oldrun")
+    assert old["name"] == "old" and old["status"] == "cancelled"
+    assert old["engine"] is None and old["dx"] is None
     response = client.get("/api/v1/simulations/oldrun")
     assert response.status_code == 422 and "incompatible version" in response.text
     assert client.delete("/api/v1/simulations/oldrun").status_code in (200, 204)
@@ -524,12 +526,216 @@ def test_run_of_the_removed_solver_opens_but_cannot_be_repeated(
     jobs = client.app.state.dispatcher.jobs
     jobs.create("titan3drun", "titan3d run", uploaded, saved, 1.0)
     jobs.request_cancel("titan3drun")
-    listed = {j["id"]: j for j in client.get("/api/v1/simulations").json()}
-    assert listed["titan3drun"]["scenario"]["numerics"]["engine"] == "titan3d"
+    listed = {j["id"]: j for j in client.get("/api/v1/simulations").json()["items"]}
+    assert listed["titan3drun"]["engine"] == "titan3d"
     response = client.post("/api/v1/simulations/titan3drun/duplicate")
     assert response.status_code == 422 and "cannot repeat" in response.text
     assert client.post("/api/v1/simulations", json=saved).status_code == 422
     client.delete("/api/v1/simulations/titan3drun")
+
+
+def test_repeated_submission_returns_the_same_run(
+    client: TestClient, uploaded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, ref = "/api/v1/simulations", {"external_ref": "signals-1"}
+    request = scenario(uploaded, name="Retry")
+    first = client.post(url, json=request, params=ref)
+    assert first.status_code == 202, first.text
+    job_id = first.json()["id"]
+    assert client.get(f"{url}/{job_id}").json()["external_ref"] == "signals-1"
+
+    # A retry must work even when the server would now refuse the request.
+    def refuse(*args: Any) -> None:
+        raise AssertionError("A known request was validated again")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            simulation_controller.SimulationController, "validate_domain", refuse
+        )
+        again = client.post(url, json=request, params=ref)
+        assert again.status_code == 200 and again.json()["id"] == job_id
+
+    other = client.post(url, json=request | {"t_end": 30.0}, params=ref)
+    assert other.status_code == 409 and job_id in other.text
+    duplicate = f"{url}/{job_id}/duplicate"
+    assert client.post(duplicate, params=ref).status_code == 409
+    ref2 = {"external_ref": "signals-2"}
+    created = client.post(duplicate, params=ref2)
+    repeated = client.post(duplicate, params=ref2)
+    assert (created.status_code, repeated.status_code) == (202, 200)
+    assert created.json()["id"] == repeated.json()["id"]
+    for bad in ("", "a b", "a/b", "x" * 129):
+        params = {"external_ref": bad}
+        assert client.post(url, json=request, params=params).status_code == 422
+
+    for run in (job_id, created.json()["id"]):
+        client.post(f"{url}/{run}/cancel")
+        wait_for(
+            lambda run=run: (
+                client.get(f"{url}/{run}").json()["status"] not in ("queued", "running")
+            )
+        )
+        assert client.delete(f"{url}/{run}").status_code == 204
+    freed = client.post(url, json=request, params=ref)
+    assert freed.status_code == 202 and freed.json()["id"] != job_id
+    client.post(f"{url}/{freed.json()['id']}/cancel")
+
+
+def test_parallel_submissions_create_one_run(client: TestClient, uploaded: str) -> None:
+    request = scenario(uploaded, name="Parallel")
+    with ThreadPoolExecutor(8) as pool:
+        answers = list(
+            pool.map(
+                lambda _: client.post(
+                    "/api/v1/simulations",
+                    json=request,
+                    params={"external_ref": "parallel"},
+                ),
+                range(8),
+            )
+        )
+    assert sorted(r.status_code for r in answers) == [200] * 7 + [202]
+    ids = {r.json()["id"] for r in answers}
+    assert len(ids) == 1
+    client.post(f"/api/v1/simulations/{ids.pop()}/cancel")
+
+
+def test_grid_limit(
+    client: TestClient, uploaded: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = client.app.state.settings
+    limits = client.get("/api/v1/capabilities").json()["limits"]
+    assert limits == {"max_cells": 5_000_000, "max_run_hours": 6}
+    request = scenario(uploaded)  # 60 x 60 cells
+    preflight = "/api/v1/scenarios/estimate?preflight=true"
+    monkeypatch.setattr(settings, "max_cells", 3600)
+    assert client.post(preflight, json=request).status_code == 200
+    created = client.post("/api/v1/simulations", json=request).json()["id"]
+    client.post(f"/api/v1/simulations/{created}/cancel")
+    monkeypatch.setattr(settings, "max_cells", 3599)
+    native = request | {"numerics": {"engine": "titan2d", "dx": 100.0}}
+    for response in (
+        client.post(preflight, json=request),
+        client.post(preflight, json=native),
+        client.post("/api/v1/simulations", json=request),
+        client.post(f"/api/v1/simulations/{created}/duplicate"),
+    ):
+        assert response.status_code == 422
+        assert "3,600 cells; this server allows 3,599" in response.text
+
+
+def test_list_pages_and_filters(client: TestClient, completed: str) -> None:
+    dem_id = client.get(f"/api/v1/simulations/{completed}").json()["dem_id"]
+    jobs = client.app.state.dispatcher.jobs
+    url = "/api/v1/simulations"
+    before = client.get(url).json()["total"]
+    for k in range(5):
+        jobs.create(f"page{k}", f"Page {k}", dem_id, {}, 1.0, external_ref=f"page-{k}")
+        jobs.request_cancel(f"page{k}")
+    whole = client.get(url, params={"limit": 200}).json()
+    assert whole["total"] == before + 5 == len(whole["items"])
+    ids = [j["id"] for j in whole["items"]]
+    assert ids[:5] == [f"page{k}" for k in (4, 3, 2, 1, 0)]
+    paged = []
+    for offset in range(0, whole["total"], 2):
+        page = client.get(url, params={"limit": 2, "offset": offset}).json()
+        assert page["total"] == whole["total"] and page["offset"] == offset
+        paged += [j["id"] for j in page["items"]]
+    assert paged == ids
+
+    found = client.get(url, params={"external_ref": "page-3"}).json()
+    assert [j["id"] for j in found["items"]] == ["page3"] and found["total"] == 1
+    assert client.get(url, params={"external_ref": "none"}).json()["items"] == []
+    done = client.get(url, params={"status": "completed"}).json()
+    assert completed in {j["id"] for j in done["items"]}
+    both = client.get(url, params={"status": ["completed", "cancelled"]}).json()
+    assert both["total"] > done["total"]
+    assert {j["status"] for j in both["items"]} == {"completed", "cancelled"}
+
+    run = next(j for j in done["items"] if j["id"] == completed)
+    assert run["grid_shape"] == [60, 60] and run["dx"] == 100.0
+    assert run["engine"] == "titan2d-method" and run["model"] == "single-phase"
+    assert not {"scenario", "provenance", "artifacts"} & set(run)
+    for bad in ({"limit": 0}, {"limit": 201}, {"offset": -1}, {"status": "done"}):
+        assert client.get(url, params=bad).status_code == 422
+    for k in range(5):
+        client.delete(f"{url}/page{k}")
+
+
+def decoded(bundle: dict[str, Any], name: str) -> np.ndarray:
+    raw = np.frombuffer(zlib.decompress(base64.b64decode(bundle[name])), np.uint8)
+    values = raw.reshape(-1, bundle["meta"]["ny"], bundle["meta"]["nx"]) / 255
+    return (
+        values**2 * bundle["meta"]["hmax"]
+        if name != "speed"
+        else values * bundle["meta"]["vmax"]
+    )
+
+
+def test_frame_map_matches_the_result(client: TestClient, completed: str) -> None:
+    url = f"/api/v1/simulations/{completed}"
+    result = client.get(f"{url}/result").json()
+    for k in range(5):
+        response = client.get(f"{url}/frames/{k}/map")
+        assert response.headers["cache-control"].startswith("private")
+        one = response.json()
+        assert set(one) == set(result)
+        assert one["terrain"] == result["terrain"]
+        assert one["stats"] == [result["stats"][k]]
+        meta = one["meta"]
+        assert meta["nframes"] == 1 and meta["frame"] == k and meta["t"] == k * 5.0
+        assert meta["partial"] is True and "partial" not in result["meta"]
+        for name, top in (("depth", "hmax"), ("speed", "vmax")):
+            step = 2 * result["meta"][top] / 255
+            whole = decoded(result, name)[k]
+            assert np.allclose(decoded(one, name)[0], whole, atol=step)
+    missing = client.get(f"{url}/frames/5/map")
+    assert missing.status_code == 404 and "has 5 so far" in missing.text
+    assert client.get(f"{url}/frames/-1/map").status_code == 422
+    assert client.get("/api/v1/simulations/nope/frames/0/map").status_code == 404
+
+
+@pytest.mark.parametrize("model", ["single-phase", "pitman-le"])
+def test_frame_map_of_a_running_and_a_cancelled_run(
+    client: TestClient, uploaded: str, model: str
+) -> None:
+    request = scenario(uploaded, name="Long", model=model, t_end=3000.0)
+    if model == "pitman-le":
+        request["output_every"] = 2.0
+        request["piles"][0]["solid_fraction"] = 0.7
+        request["material"]["two_phase"] = {
+            "reference_length_m": 4000,
+            "reference_height_m": 100,
+        }
+    created = client.post("/api/v1/simulations", json=request)
+    assert created.status_code == 202, created.text
+    url = f"/api/v1/simulations/{created.json()['id']}"
+    running = wait_for(
+        lambda: (j := client.get(url).json())["progress"]["frames"] >= 2 and j
+    )
+    # The two-phase solver may stop early by itself; its maps must stay available.
+    ends = ("cancelled",) if model == "single-phase" else ("cancelled", "failed")
+    assert running["status"] in ("running", *ends[1:])
+    assert client.get(f"{url}/result").status_code == 409
+    live = client.get(f"{url}/frames/1/map")
+    assert live.status_code == 200, live.text
+    client.post(f"{url}/cancel")
+    ended = wait_for(
+        lambda: (j := client.get(url).json())["status"] != "running" and j
+    )
+    assert ended["status"] in ends
+    assert client.get(f"{url}/frames/1/map").json() == live.json()
+    last = ended["progress"]["frames"] - 1
+    assert client.get(f"{url}/frames/{last}/map").status_code == 200
+    phases = {"solid_depth", "fluid_depth", "solid_speed", "fluid_speed"}
+    phases |= {"solid_fraction"}
+    assert set(live.json().get("phase_fields", {})) == (
+        phases if model == "pitman-le" else set()
+    )
+    client.app.state.simulations.run_dir(ended["id"]).joinpath("grid.npz").unlink()
+    old = client.get(f"{url}/frames/1/map")
+    assert old.status_code == 404 and "earlier version" in old.text
+    client.delete(url)
 
 
 def test_unknown_dem(client: TestClient) -> None:
@@ -566,7 +772,9 @@ def test_simulation_completes_with_progress_and_provenance(
     )
     frames = client.get(f"/api/v1/simulations/{completed}/frames").json()
     assert [f["t"] for f in frames] == [0.0, 5.0, 10.0, 15.0, 20.0]
-    assert any(j["id"] == completed for j in client.get("/api/v1/simulations").json())
+    assert any(
+        j["id"] == completed for j in client.get("/api/v1/simulations").json()["items"]
+    )
 
 
 def test_every_listed_artifact_can_be_downloaded() -> None:
@@ -632,6 +840,8 @@ def test_basic_auth() -> None:
         assert c.get("/api/v1/dems").status_code == 401
         assert c.get("/api/v1/dems", auth=("pvmbg", "wrong")).status_code == 401
         assert c.get("/api/v1/dems", auth=("pvmbg", "s3cret")).status_code == 200
+        challenges = c.get("/api/v1/dems").headers.get_list("www-authenticate")
+        assert any(v.startswith("Basic") for v in challenges)
 
 
 def test_native_preflight_blocks_unavailable_runtime(client, uploaded, monkeypatch):

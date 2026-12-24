@@ -100,6 +100,12 @@ class Settings(BaseSettings):
         description="Root for the SQLite DB, uploaded DEMs, run artifacts and logs.",
     )
     max_concurrent_runs: int = Field(default=1, ge=1)
+    max_cells: int = Field(
+        default=5_000_000, ge=1, description="Largest grid the API accepts."
+    )
+    max_run_hours: float = Field(
+        default=6, ge=0, description="Time limit of a run in the queue; 0 for none."
+    )
     max_upload_file_mb: int = Field(default=1024, ge=1)
     max_upload_files: int = Field(default=64, ge=1)
     trusted_hosts: list[str] = Field(
@@ -111,6 +117,10 @@ class Settings(BaseSettings):
     frontend_dist: Path = Field(
         default_factory=_frontend_dist,
         description="Built frontend served at '/' by FastAPI (skipped if missing).",
+    )
+    api_auth: Literal["none", "token"] | None = Field(
+        default=None,
+        description="Whether requests need a token (default: yes unless APP_ENV=local).",
     )
     basic_auth_user: str | None = Field(
         default=None,
@@ -240,6 +250,13 @@ class Settings(BaseSettings):
     def basic_auth_enabled(self) -> bool:
         """Whether HTTP basic auth protects the API and UI."""
         return bool(self.basic_auth_user and self.basic_auth_password)
+
+    @property
+    def token_auth_enabled(self) -> bool:
+        """Whether requests need a token, or the basic auth password if one is set."""
+        if self.api_auth is None:
+            return self.app_env != "local"
+        return self.api_auth == "token"
 
     def ensure_dirs(self) -> None:
         """Create the data directories if they do not exist."""

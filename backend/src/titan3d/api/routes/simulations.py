@@ -1,15 +1,17 @@
 """Simulation endpoints: submit, list, progress, cancel, duplicate, downloads."""
 
-from typing import Literal, Annotated
+from typing import Any, Literal, Annotated
 
-from fastapi import Query, Response, APIRouter, status
+from fastapi import Path as PathParam, Query, Response, APIRouter, status
 from fastapi.responses import FileResponse
 
 from titan3d.api.deps import SimulationsDep
 from titan3d.api.schemas.scenario import ScenarioRequest
 from titan3d.api.schemas.simulation import (
+    JobStatus,
     FrameStatsOut,
     SimulationOut,
+    SimulationPage,
     SimulationCreated,
 )
 
@@ -17,23 +19,60 @@ from titan3d.api.schemas.simulation import (
 router = APIRouter(prefix="/simulations", tags=["simulations"])
 
 
+ExternalRef = Annotated[
+    str | None,
+    Query(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._-]+$",
+        description="Your own ID for this run, accepted once. Sending the same request "
+        "with the same ID again returns the existing run, so retries are safe",
+    ),
+]
+SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "model": SimulationCreated,
+        "description": "This `external_ref` was submitted before: the existing run",
+    },
+    409: {"description": "DEM not ready, or `external_ref` belongs to another request"},
+    422: {"description": "Invalid"},
+}
+
+
 @router.post(
     "",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Queue a simulation",
-    responses={409: {"description": "DEM not ready"}, 422: {"description": "Invalid"}},
+    responses=SUBMIT_RESPONSES,
 )
-def create_simulation(req: ScenarioRequest, sims: SimulationsDep) -> SimulationCreated:
+def create_simulation(
+    req: ScenarioRequest,
+    sims: SimulationsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> SimulationCreated:
     """Validate the scenario against the DEM and queue it."""
-    return sims.create(req)
+    created, new = sims.create(req, external_ref=external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.get("", summary="List simulations")
 def list_simulations(
-    sims: SimulationsDep, limit: Annotated[int, Query(ge=1, le=1000)] = 200
-) -> list[SimulationOut]:
-    """Most recent simulations first."""
-    return sims.list_recent(limit)
+    sims: SimulationsDep,
+    status: Annotated[
+        list[JobStatus] | None,
+        Query(description="Only these states; repeat the parameter for several"),
+    ] = None,
+    external_ref: Annotated[
+        str | None, Query(description="Only the simulation with your own ID")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**31)] = 0,
+) -> SimulationPage:
+    """Most recent simulations first, one page at a time."""
+    return sims.page(limit, offset, status or [], external_ref)
 
 
 @router.get("/{job_id}", summary="Simulation status and progress")
@@ -58,10 +97,19 @@ def cancel_simulation(job_id: str, sims: SimulationsDep) -> SimulationOut:
     "/{job_id}/duplicate",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Run the same scenario again",
+    responses=SUBMIT_RESPONSES,
 )
-def duplicate_simulation(job_id: str, sims: SimulationsDep) -> SimulationCreated:
+def duplicate_simulation(
+    job_id: str,
+    sims: SimulationsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> SimulationCreated:
     """Queue a new simulation with an identical scenario."""
-    return sims.duplicate(job_id)
+    created, new = sims.duplicate(job_id, external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.delete(
@@ -90,6 +138,32 @@ def get_result(
     path = sims.result_path(job_id, max_cells)
     return FileResponse(
         path, media_type="application/json", headers={"Content-Encoding": "gzip"}
+    )
+
+
+@router.get(
+    "/{job_id}/frames/{k}/map",
+    summary="Map of one saved state (gzipped JSON)",
+    response_class=Response,
+    responses={200: {"content": {"application/json": {}}}},
+)
+def get_frame_map(
+    job_id: str,
+    k: Annotated[int, PathParam(ge=0, le=10**6, description="Saved state, from 0")],
+    sims: SimulationsDep,
+    max_cells: Annotated[
+        int, Query(ge=128, le=1600, description="Detail: max cells per side")
+    ] = 640,
+) -> Response:
+    """One state in the format of ``/result``, also while the run is going or after it
+    stopped early. Its colour scales (`hmax`, `vmax`) hold for this state only."""
+    return Response(
+        sims.frame_map(job_id, k, max_cells),
+        media_type="application/json",
+        headers={
+            "Content-Encoding": "gzip",
+            "Cache-Control": "private, max-age=86400",
+        },
     )
 
 

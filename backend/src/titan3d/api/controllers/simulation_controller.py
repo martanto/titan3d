@@ -1,11 +1,13 @@
 """Simulation jobs: submit, inspect, cancel, duplicate, download."""
 
+import gzip
+import json
 import math
 import uuid
 import shutil
+from typing import Any
 from pathlib import Path
 
-from loguru import logger
 from pydantic import ValidationError
 
 from titan3d.config import Settings
@@ -13,16 +15,19 @@ from titan3d.core.dem import DemError, load_domain, lonlat_to_xy
 from titan3d.api.errors import Conflict, NotFound, Unprocessable
 from titan3d.core.params import FlowModel
 from titan3d.db.repositories import DemRecord, JobRecord, JobRepository
-from titan3d.api.workers.runner import run_cpus, build_bundle, build_scenario
+from titan3d.api.workers.runner import run_cpus, frame_map, build_bundle, build_scenario
 from titan3d.api.schemas.scenario import Engine, StoredScenario, ScenarioRequest
 from titan3d.api.schemas.simulation import (
     GridOut,
+    JobStatus,
     ProgressOut,
     RuntimeClass,
     FrameStatsOut,
     SimulationOut,
+    SimulationPage,
     ScenarioEstimate,
     SimulationCreated,
+    SimulationSummary,
 )
 from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.workers.native_titan2d import (
@@ -157,32 +162,64 @@ class SimulationController:
             dem_id=rec.dem_id,
             status=rec.status,
             scenario=scenario,
-            progress=ProgressOut(
-                fraction=rec.progress,
-                sim_t=rec.sim_t,
-                t_end=rec.t_end,
-                steps=rec.steps,
-                frames=rec.frames,
-                elapsed_s=rec.elapsed_s,
-                eta_s=rec.eta_s,
-                hmax=rec.hmax,
-                umax=rec.umax,
-                runout=rec.runout,
-                area=rec.area,
-                vol_in_domain=rec.vol_in_domain,
-                vol_out=rec.vol_out,
-                released_m3=rec.released_m3,
-                phase=latest.get("phase") if latest else None,
-            ),
+            progress=self._progress(rec, latest.get("phase") if latest else None),
             provenance=rec.provenance,
             grid=GridOut.model_validate(rec.grid) if rec.grid else None,
             parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
             created_at=rec.created_at,
             started_at=rec.started_at,
             finished_at=rec.finished_at,
             error=rec.error,
             cancel_requested=rec.cancel_requested,
             artifacts=artifacts,
+        )
+
+    @staticmethod
+    def _progress(rec: JobRecord, phase: dict[str, float] | None = None) -> ProgressOut:
+        return ProgressOut(
+            fraction=rec.progress,
+            sim_t=rec.sim_t,
+            t_end=rec.t_end,
+            steps=rec.steps,
+            frames=rec.frames,
+            elapsed_s=rec.elapsed_s,
+            eta_s=rec.eta_s,
+            hmax=rec.hmax,
+            umax=rec.umax,
+            runout=rec.runout,
+            area=rec.area,
+            vol_in_domain=rec.vol_in_domain,
+            vol_out=rec.vol_out,
+            released_m3=rec.released_m3,
+            phase=phase,
+        )
+
+    def _summary(self, rec: JobRecord) -> SimulationSummary:
+        """List entry; also for runs that another version of titan3d saved."""
+        try:
+            scenario = self.scenario_of(rec)
+        except Unprocessable:
+            scenario = None
+        grid = rec.grid or {}
+        return SimulationSummary(
+            id=rec.id,
+            name=rec.name,
+            dem_id=rec.dem_id,
+            status=rec.status,
+            model=scenario.model if scenario else None,
+            engine=scenario.numerics.engine if scenario else None,
+            dx=scenario.numerics.dx if scenario else None,
+            t_end=rec.t_end,
+            grid_shape=(grid["ny"], grid["nx"]) if grid else None,
+            progress=self._progress(rec),
+            parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
+            created_at=rec.created_at,
+            started_at=rec.started_at,
+            finished_at=rec.finished_at,
+            error=rec.error,
+            cancel_requested=rec.cancel_requested,
         )
 
     def record(self, job_id: str) -> JobRecord:
@@ -193,15 +230,21 @@ class SimulationController:
         return rec
 
     # ------------------------------------------------------------ queries
-    def list_recent(self, limit: int = 200) -> list[SimulationOut]:
-        """Recent simulations; runs this version cannot read are logged and left out."""
-        out = []
-        for rec in self.repo.list_recent(limit):
-            try:
-                out.append(self.to_out(rec))
-            except Unprocessable as exc:
-                logger.warning(str(exc))
-        return out
+    def page(
+        self,
+        limit: int,
+        offset: int,
+        statuses: list[JobStatus],
+        external_ref: str | None,
+    ) -> SimulationPage:
+        """One page of simulations, newest first."""
+        records, total = self.repo.page(limit, offset, statuses, external_ref)
+        return SimulationPage(
+            items=[self._summary(rec) for rec in records],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     def get(self, job_id: str) -> SimulationOut:
         """One simulation with progress."""
@@ -231,7 +274,14 @@ class SimulationController:
             )
 
     def validate_domain(self, req: ScenarioRequest, *, preflight: bool = False) -> None:
-        """Check DEM coverage on a coarse grid so bad domains fail at submit time."""
+        """Check the grid size, and DEM coverage on a coarse grid, at submit time."""
+        ny, nx = req.grid_shape()
+        limit = self.settings.max_cells
+        if ny * nx > limit:
+            raise Unprocessable(
+                f"The grid has {ny * nx:,} cells; this server allows {limit:,}. "
+                "Use a larger grid spacing or a smaller area."
+            )
         rec = self.dems.ready(req.dem_id)
         self._check_material(req, rec)
         try:
@@ -282,20 +332,54 @@ class SimulationController:
                 )
 
     def create(
-        self, req: ScenarioRequest, parent_job_id: str | None = None
-    ) -> SimulationCreated:
-        """Validate and queue a simulation."""
+        self,
+        req: ScenarioRequest,
+        parent_job_id: str | None = None,
+        external_ref: str | None = None,
+    ) -> tuple[SimulationCreated, bool]:
+        """Validate and queue a simulation; return it and whether it is new.
+
+        A client that repeats a request with the same ``external_ref`` gets the run
+        of its first request, so it can safely retry after a lost answer.
+        """
+        scenario = req.model_dump(mode="json")
+        if rec := self._submitted(external_ref, scenario, parent_job_id):
+            return self._created(rec, req), False
         self.validate_domain(req)
-        job_id = uuid.uuid4().hex[:12]
         rec = self.repo.create(
-            job_id,
+            uuid.uuid4().hex[:12],
             req.name,
             req.dem_id,
-            req.model_dump(mode="json"),
+            scenario,
             req.t_end,
             parent_job_id,
+            external_ref,
         )
+        if rec is None:  # the same request arrived twice at the same moment
+            rec = self._submitted(external_ref, scenario, parent_job_id)
+            if rec is None:
+                raise Conflict("The run with this external_ref was just deleted.")
+            return self._created(rec, req), False
         self.dispatcher.wake()
+        return self._created(rec, req), True
+
+    def _submitted(
+        self,
+        external_ref: str | None,
+        scenario: dict[str, Any],
+        parent_job_id: str | None,
+    ) -> JobRecord | None:
+        """Run already submitted under this reference; it must be the same request."""
+        rec = self.repo.by_external_ref(external_ref) if external_ref else None
+        if rec and (rec.scenario, rec.parent_job_id) != (scenario, parent_job_id):
+            raise Conflict(
+                f"external_ref '{external_ref}' already belongs to simulation "
+                f"'{rec.id}', which is a different request. Use a new external_ref."
+            )
+        return rec
+
+    @staticmethod
+    def _created(rec: JobRecord, req: ScenarioRequest) -> SimulationCreated:
         ny, nx = req.grid_shape()
         return SimulationCreated(
             id=rec.id,
@@ -304,8 +388,10 @@ class SimulationController:
             grid_shape=(ny, nx),
         )
 
-    def duplicate(self, job_id: str) -> SimulationCreated:
-        """Queue a new run with the same scenario."""
+    def duplicate(
+        self, job_id: str, external_ref: str | None = None
+    ) -> tuple[SimulationCreated, bool]:
+        """Queue a new run with the same scenario; see :meth:`create`."""
         rec = self.record(job_id)
         try:
             req = ScenarioRequest.model_validate(rec.scenario)
@@ -314,7 +400,7 @@ class SimulationController:
                 "This version of titan3d cannot repeat this run, because its settings "
                 "are no longer supported. Open them in Setup and run a new simulation."
             ) from exc
-        return self.create(req, parent_job_id=rec.id)
+        return self.create(req, rec.id, external_ref)
 
     def cancel(self, job_id: str) -> SimulationOut:
         """Cancel a queued job or ask a running one to stop."""
@@ -341,6 +427,25 @@ class SimulationController:
                 f"Simulation is {rec.status}; results exist only when completed."
             )
         return build_bundle(self.run_dir(job_id), max_cells)
+
+    def frame_map(self, job_id: str, k: int, max_cells: int) -> bytes:
+        """Gzipped viewer bundle with one saved state of a run in any status."""
+        rec = self.record(job_id)
+        stats = self.repo.frame(job_id, k)
+        if stats is None:
+            raise NotFound(
+                f"State {k} is not saved; simulation '{job_id}' has {rec.frames} so far."
+            )
+        try:
+            data = frame_map(
+                self.run_dir(job_id), k, stats, self.scenario_of(rec).model, max_cells
+            )
+        except FileNotFoundError as exc:
+            raise NotFound(
+                "This run was stopped in an earlier version of titan3d, which kept no "
+                "terrain for its maps."
+            ) from exc
+        return gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 6)
 
     def artifact_path(self, job_id: str, name: str) -> tuple[Path, str]:
         """Path and media type of a downloadable artifact."""

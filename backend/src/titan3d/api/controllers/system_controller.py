@@ -24,6 +24,7 @@ from titan3d.api.schemas.system import (
     Health,
     QueueOut,
     EngineOut,
+    LimitsOut,
     SystemOut,
     ServiceOut,
     Thresholds,
@@ -464,7 +465,7 @@ class SystemController:
     def _environment(self) -> str:
         s = self.settings
         mode = "Built UI" if self.frontend_mounted else "API only"
-        return f"{s.app_env.capitalize()} · {mode}{' · debug' if s.app_debug else ''}{' · basic auth' if s.basic_auth_enabled else ''}"
+        return f"{s.app_env.capitalize()} · {mode}{' · debug' if s.app_debug else ''}{' · token' if s.token_auth_enabled else ''}{' · basic auth' if s.basic_auth_enabled else ''}"
 
     # ------------------------------------------------------------ public
     def capabilities(self) -> CapabilitiesOut:
@@ -482,6 +483,10 @@ class SystemController:
                     reason=problem,
                 ),
             ],
+            limits=LimitsOut(
+                max_cells=self.settings.max_cells,
+                max_run_hours=self.settings.max_run_hours,
+            ),
         )
 
     def snapshot(self, refresh: bool = False) -> SystemOut:
