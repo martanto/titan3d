@@ -102,6 +102,7 @@ def test_failed_build_leaves_no_bundle(
 
     def run(*args, cwd, env) -> None:
         if args[:2] == ("uv", "build"):
+            assert "--no-cache" in args
             seen.append((bundle / "web" / "index.html").is_file())
             seen.append((bundle / "env.example").is_file())
             raise click.ClickException("no")
