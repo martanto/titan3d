@@ -328,6 +328,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/simulations/{job_id}/frames/{k}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Map of one saved state (gzipped JSON)
+         * @description One state in the format of ``/result``, also while the run is going or after it
+         *     stopped early. Its colour scales (`hmax`, `vmax`) hold for this state only.
+         */
+        get: operations["get_frame_map_api_v1_simulations__job_id__frames__k__map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulations/{job_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -2656,6 +2677,42 @@ export interface operations {
             header?: never;
             path: {
                 job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_frame_map_api_v1_simulations__job_id__frames__k__map_get: {
+        parameters: {
+            query?: {
+                /** @description Detail: max cells per side */
+                max_cells?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                /** @description Saved state, from 0 */
+                k: number;
             };
             cookie?: never;
         };

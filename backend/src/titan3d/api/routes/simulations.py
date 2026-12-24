@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, Annotated
 
-from fastapi import Query, Response, APIRouter, status
+from fastapi import Path as PathParam, Query, Response, APIRouter, status
 from fastapi.responses import FileResponse
 
 from titan3d.api.deps import SimulationsDep
@@ -138,6 +138,32 @@ def get_result(
     path = sims.result_path(job_id, max_cells)
     return FileResponse(
         path, media_type="application/json", headers={"Content-Encoding": "gzip"}
+    )
+
+
+@router.get(
+    "/{job_id}/frames/{k}/map",
+    summary="Map of one saved state (gzipped JSON)",
+    response_class=Response,
+    responses={200: {"content": {"application/json": {}}}},
+)
+def get_frame_map(
+    job_id: str,
+    k: Annotated[int, PathParam(ge=0, le=10**6, description="Saved state, from 0")],
+    sims: SimulationsDep,
+    max_cells: Annotated[
+        int, Query(ge=128, le=1600, description="Detail: max cells per side")
+    ] = 640,
+) -> Response:
+    """One state in the format of ``/result``, also while the run is going or after it
+    stopped early. Its colour scales (`hmax`, `vmax`) hold for this state only."""
+    return Response(
+        sims.frame_map(job_id, k, max_cells),
+        media_type="application/json",
+        headers={
+            "Content-Encoding": "gzip",
+            "Cache-Control": "private, max-age=86400",
+        },
     )
 
 

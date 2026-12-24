@@ -52,6 +52,7 @@ The examples are real responses from Titan3D 1.0.0, with long parts shortened an
 | `GET` | `/simulations` | [List simulations](#list-simulations) |
 | `GET` | `/simulations/{job_id}` | [Get a simulation](#get-a-simulation) |
 | `GET` | `/simulations/{job_id}/frames` | [Get the statistics over time](#get-the-statistics-over-time) |
+| `GET` | `/simulations/{job_id}/frames/{k}/map` | [Get the map of one state](#get-the-map-of-one-state) |
 | `GET` | `/simulations/{job_id}/result` | [Get the result grids](#get-the-result-grids) |
 | `GET` | `/simulations/{job_id}/files/{name}` | [Download a file](#download-a-file) |
 | `POST` | `/simulations/{job_id}/cancel` | [Cancel a simulation](#cancel-a-simulation) |
@@ -1245,6 +1246,46 @@ curl -u "$USER:$PASSWORD" --compressed http://127.0.0.1:8000/api/v1/simulations/
 | Status | When |
 |---|---|
 | 404 | The simulation does not exist |
+
+### Get the map of one state
+
+```http
+GET /api/v1/simulations/{job_id}/frames/{k}/map
+```
+
+One saved state, for a map that follows a run. It works in every status, so you can also show how far a failed, cancelled or interrupted run came.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the simulation |
+| `k` | path | integer, from 0 | **required** | Saved state. The newest is `progress.frames` − 1 |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -u "$USER:$PASSWORD" --compressed -o state.json \
+  http://127.0.0.1:8000/api/v1/simulations/742a39019114/frames/4/map
+```
+
+**Response `200`**: the format of the [result grids](#get-the-result-grids) with one state, so the same code can draw both. `meta` has only these fields:
+
+| Field | Description |
+|---|---|
+| `meta.frame`, `meta.t` | The state `k` and its simulated time [s] |
+| `meta.partial` | Always true. `/result` does not have this field |
+| `meta.model` | Flow model |
+| `meta.nx`, `ny`, `dx`, `stride`, `x0`, `y0`, `crs`, `nframes`, `zmin`, `zmax`, `hmax`, `vmax` | As in the result grids; `nframes` is 1 |
+
+`hmax` and `vmax` are the largest values of **this state**. Decode with them, but draw all states with one fixed colour scale: otherwise the same colour means another depth in every state. `hmaxField` is the depth of this state, not the greatest depth so far.
+
+A saved state never changes, so keep it instead of asking again.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The simulation does not exist, state `k` is not saved yet, or the run was stopped in version 1.0.1 or older |
 
 ### Get the result grids
 

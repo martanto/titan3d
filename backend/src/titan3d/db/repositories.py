@@ -444,6 +444,16 @@ class JobRepository:
             )
         return [json.loads(row) for row in rows]
 
+    def frame(self, job_id: str, k: int) -> dict[str, Any] | None:
+        """Statistics of one saved state; its file exists before this record does."""
+        with self.database.read() as c:
+            row = c.execute(
+                sa.select(job_frames.c.stats_json).where(
+                    job_frames.c.job_id == job_id, job_frames.c.k == k
+                )
+            ).scalar_one_or_none()
+        return json.loads(row) if row else None
+
     def latest_frame(self, job_id: str) -> dict[str, Any] | None:
         with self.database.read() as c:
             row = c.execute(

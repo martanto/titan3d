@@ -881,6 +881,72 @@
         }
       }
     },
+    "/api/v1/simulations/{job_id}/frames/{k}/map": {
+      "get": {
+        "tags": [
+          "simulations"
+        ],
+        "summary": "Map of one saved state (gzipped JSON)",
+        "description": "One state in the format of ``/result``, also while the run is going or after it\nstopped early. Its colour scales (`hmax`, `vmax`) hold for this state only.",
+        "operationId": "get_frame_map_api_v1_simulations__job_id__frames__k__map_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "k",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "description": "Saved state, from 0",
+              "title": "K"
+            },
+            "description": "Saved state, from 0"
+          },
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/simulations/{job_id}/files/{name}": {
       "get": {
         "tags": [

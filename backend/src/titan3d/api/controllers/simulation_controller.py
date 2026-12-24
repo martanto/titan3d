@@ -1,5 +1,7 @@
 """Simulation jobs: submit, inspect, cancel, duplicate, download."""
 
+import gzip
+import json
 import math
 import uuid
 import shutil
@@ -13,7 +15,7 @@ from titan3d.core.dem import DemError, load_domain, lonlat_to_xy
 from titan3d.api.errors import Conflict, NotFound, Unprocessable
 from titan3d.core.params import FlowModel
 from titan3d.db.repositories import DemRecord, JobRecord, JobRepository
-from titan3d.api.workers.runner import run_cpus, build_bundle, build_scenario
+from titan3d.api.workers.runner import run_cpus, frame_map, build_bundle, build_scenario
 from titan3d.api.schemas.scenario import Engine, StoredScenario, ScenarioRequest
 from titan3d.api.schemas.simulation import (
     GridOut,
@@ -425,6 +427,25 @@ class SimulationController:
                 f"Simulation is {rec.status}; results exist only when completed."
             )
         return build_bundle(self.run_dir(job_id), max_cells)
+
+    def frame_map(self, job_id: str, k: int, max_cells: int) -> bytes:
+        """Gzipped viewer bundle with one saved state of a run in any status."""
+        rec = self.record(job_id)
+        stats = self.repo.frame(job_id, k)
+        if stats is None:
+            raise NotFound(
+                f"State {k} is not saved; simulation '{job_id}' has {rec.frames} so far."
+            )
+        try:
+            data = frame_map(
+                self.run_dir(job_id), k, stats, self.scenario_of(rec).model, max_cells
+            )
+        except FileNotFoundError as exc:
+            raise NotFound(
+                "This run was stopped in an earlier version of titan3d, which kept no "
+                "terrain for its maps."
+            ) from exc
+        return gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 6)
 
     def artifact_path(self, job_id: str, name: str) -> tuple[Path, str]:
         """Path and media type of a downloadable artifact."""

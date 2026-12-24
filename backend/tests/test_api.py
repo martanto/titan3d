@@ -662,6 +662,82 @@ def test_list_pages_and_filters(client: TestClient, completed: str) -> None:
         client.delete(f"{url}/page{k}")
 
 
+def decoded(bundle: dict[str, Any], name: str) -> np.ndarray:
+    raw = np.frombuffer(zlib.decompress(base64.b64decode(bundle[name])), np.uint8)
+    values = raw.reshape(-1, bundle["meta"]["ny"], bundle["meta"]["nx"]) / 255
+    return (
+        values**2 * bundle["meta"]["hmax"]
+        if name != "speed"
+        else values * bundle["meta"]["vmax"]
+    )
+
+
+def test_frame_map_matches_the_result(client: TestClient, completed: str) -> None:
+    url = f"/api/v1/simulations/{completed}"
+    result = client.get(f"{url}/result").json()
+    for k in range(5):
+        response = client.get(f"{url}/frames/{k}/map")
+        assert response.headers["cache-control"].startswith("private")
+        one = response.json()
+        assert set(one) == set(result)
+        assert one["terrain"] == result["terrain"]
+        assert one["stats"] == [result["stats"][k]]
+        meta = one["meta"]
+        assert meta["nframes"] == 1 and meta["frame"] == k and meta["t"] == k * 5.0
+        assert meta["partial"] is True and "partial" not in result["meta"]
+        for name, top in (("depth", "hmax"), ("speed", "vmax")):
+            step = 2 * result["meta"][top] / 255
+            whole = decoded(result, name)[k]
+            assert np.allclose(decoded(one, name)[0], whole, atol=step)
+    missing = client.get(f"{url}/frames/5/map")
+    assert missing.status_code == 404 and "has 5 so far" in missing.text
+    assert client.get(f"{url}/frames/-1/map").status_code == 422
+    assert client.get("/api/v1/simulations/nope/frames/0/map").status_code == 404
+
+
+@pytest.mark.parametrize("model", ["single-phase", "pitman-le"])
+def test_frame_map_of_a_running_and_a_cancelled_run(
+    client: TestClient, uploaded: str, model: str
+) -> None:
+    request = scenario(uploaded, name="Long", model=model, t_end=3000.0)
+    if model == "pitman-le":
+        request["output_every"] = 2.0
+        request["piles"][0]["solid_fraction"] = 0.7
+        request["material"]["two_phase"] = {
+            "reference_length_m": 4000,
+            "reference_height_m": 100,
+        }
+    created = client.post("/api/v1/simulations", json=request)
+    assert created.status_code == 202, created.text
+    url = f"/api/v1/simulations/{created.json()['id']}"
+    running = wait_for(
+        lambda: (j := client.get(url).json())["progress"]["frames"] >= 2 and j
+    )
+    # The two-phase solver may stop early by itself; its maps must stay available.
+    ends = ("cancelled",) if model == "single-phase" else ("cancelled", "failed")
+    assert running["status"] in ("running", *ends[1:])
+    assert client.get(f"{url}/result").status_code == 409
+    live = client.get(f"{url}/frames/1/map")
+    assert live.status_code == 200, live.text
+    client.post(f"{url}/cancel")
+    ended = wait_for(
+        lambda: (j := client.get(url).json())["status"] != "running" and j
+    )
+    assert ended["status"] in ends
+    assert client.get(f"{url}/frames/1/map").json() == live.json()
+    last = ended["progress"]["frames"] - 1
+    assert client.get(f"{url}/frames/{last}/map").status_code == 200
+    phases = {"solid_depth", "fluid_depth", "solid_speed", "fluid_speed"}
+    phases |= {"solid_fraction"}
+    assert set(live.json().get("phase_fields", {})) == (
+        phases if model == "pitman-le" else set()
+    )
+    client.app.state.simulations.run_dir(ended["id"]).joinpath("grid.npz").unlink()
+    old = client.get(f"{url}/frames/1/map")
+    assert old.status_code == 404 and "earlier version" in old.text
+    client.delete(url)
+
+
 def test_unknown_dem(client: TestClient) -> None:
     assert client.post("/api/v1/simulations", json=scenario("nope")).status_code == 404
 

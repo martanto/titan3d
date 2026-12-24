@@ -30,7 +30,10 @@ from titan3d.core.dem import (
     load_surface_classes,
 )
 from titan3d.core.grid import Grid, level_count
+from titan3d.core.stats import FrameStats
 from titan3d.core.export import (
+    FrameLoader,
+    PhaseLoader,
     viewer_bundle,
     write_geotiff,
     write_json_gz,
@@ -69,6 +72,13 @@ from titan3d.api.workers.native_titan2d import run_native, prepare_native
 
 DEFAULT_VIEW_CELLS = 640
 INUNDATION_THRESHOLD_M = 0.1
+PHASE_FIELDS = (
+    "solid_depth",
+    "fluid_depth",
+    "solid_speed",
+    "fluid_speed",
+    "solid_fraction",
+)
 
 
 def provenance(req: ScenarioRequest, dem_info: dict[str, Any] | None) -> dict[str, Any]:
@@ -307,41 +317,16 @@ def build_bundle(run_dir: Path, max_cells: int = DEFAULT_VIEW_CELLS) -> Path:
     out = run_dir / f"bundle_{max_cells}.json.gz"
     if out.exists():
         return out
-    with np.load(run_dir / "grid.npz") as z:
-        crs = str(z["crs"]) or None
-        grid = Grid(
-            b=z["b"], dx=float(z["dx"]), x0=float(z["x0"]), y0=float(z["y0"]), crs=crs
-        )
     with np.load(run_dir / "maxima.npz") as z:
         h_max = z["h_max"]
-    from titan3d.core.stats import FrameStats
-
     stats = [
         FrameStats(**s)
         for s in json.loads((run_dir / "stats.json").read_text(encoding="utf-8"))
     ]
-
-    def load(k: int) -> tuple[np.ndarray, np.ndarray]:
-        with np.load(run_dir / "frames" / f"{k:04d}.npz") as z:
-            return z["h"], z["speed"]
-
     meta = _bundle_meta(run_dir)
-
-    def load_phase(k: int) -> dict[str, np.ndarray]:
-        with np.load(run_dir / "frames" / f"{k:04d}.npz") as z:
-            return {
-                name: z[name]
-                for name in (
-                    "solid_depth",
-                    "fluid_depth",
-                    "solid_speed",
-                    "fluid_speed",
-                    "solid_fraction",
-                )
-            }
-
+    load, load_phase = frame_loaders(run_dir)
     data = viewer_bundle(
-        grid,
+        load_grid(run_dir),
         load,
         stats,
         h_max,
@@ -357,16 +342,8 @@ def build_bundle(run_dir: Path, max_cells: int = DEFAULT_VIEW_CELLS) -> Path:
     return out
 
 
-def write_artifacts(
-    run_dir: Path,
-    req: ScenarioRequest,
-    scenario: Scenario,
-    result: RunResult,
-    prov: dict[str, Any],
-    dem_name: str,
-) -> dict[str, Any]:
-    """Write grid, maxima, stats, GeoTIFFs, inundation outline, YAML and bundle."""
-    grid = scenario.grid
+def save_grid(run_dir: Path, grid: Grid) -> None:
+    """Save the terrain before the run starts, so its states can be drawn at any time."""
     np.savez_compressed(
         run_dir / "grid.npz",
         b=grid.b.astype(np.float32),
@@ -375,6 +352,62 @@ def write_artifacts(
         y0=grid.y0,
         crs=np.array(grid.crs or ""),
     )
+
+
+def load_grid(run_dir: Path) -> Grid:
+    """Grid written by :func:`save_grid`."""
+    with np.load(run_dir / "grid.npz") as z:
+        crs = str(z["crs"]) or None
+        return Grid(
+            b=z["b"], dx=float(z["dx"]), x0=float(z["x0"]), y0=float(z["y0"]), crs=crs
+        )
+
+
+def frame_loaders(run_dir: Path) -> tuple[FrameLoader, PhaseLoader]:
+    """Readers of the saved states: depth and speed, and the two-phase fields."""
+
+    def load(k: int) -> tuple[np.ndarray, np.ndarray]:
+        with np.load(run_dir / "frames" / f"{k:04d}.npz") as z:
+            return z["h"], z["speed"]
+
+    def load_phase(k: int) -> dict[str, np.ndarray]:
+        with np.load(run_dir / "frames" / f"{k:04d}.npz") as z:
+            return {name: z[name] for name in PHASE_FIELDS}
+
+    return load, load_phase
+
+
+def frame_map(
+    run_dir: Path,
+    k: int,
+    stats: dict[str, Any],
+    model: FlowModel,
+    max_cells: int = DEFAULT_VIEW_CELLS,
+) -> dict[str, Any]:
+    """Viewer bundle with one saved state, also of a run that is not complete."""
+    load, load_phase = frame_loaders(run_dir)
+    depth, speed = load(k)
+    return viewer_bundle(
+        load_grid(run_dir),
+        lambda _: (depth, speed),
+        [FrameStats(**stats)],
+        depth,
+        {"model": model.value, "frame": k, "t": stats["t"], "partial": True},
+        max_cells,
+        load_phase=(lambda _: load_phase(k)) if model == FlowModel.PITMAN_LE else None,
+    )
+
+
+def write_artifacts(
+    run_dir: Path,
+    req: ScenarioRequest,
+    scenario: Scenario,
+    result: RunResult,
+    prov: dict[str, Any],
+    dem_name: str,
+) -> dict[str, Any]:
+    """Write maxima, stats, GeoTIFFs, inundation outline, YAML and bundle."""
+    grid = scenario.grid
     np.savez_compressed(
         run_dir / "maxima.npz",
         allow_pickle=False,
@@ -572,6 +605,7 @@ def execute_run(
             if terrain is not None
             else scenario.grid.dx,
         }
+    save_grid(run_dir, scenario.grid)
     g = grid_summary(scenario.grid)
     logger.info(
         "grid {}×{} @ {} m ({}) — {} piles, {} flux sources, t_end {} s, {} CPUs",
