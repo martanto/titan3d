@@ -392,6 +392,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read starting points from a file
+         * @description Names and coordinates for `points` of a lahar. The server does not keep the file.
+         *
+         *     When the file has several point layers or unknown coordinates, `needs` names the
+         *     parameter to add.
+         */
+        post: operations["read_lahar_points_api_v1_lahars_points_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lahar settings as YAML
+         * @description Commented YAML for the given settings (download).
+         */
+        post: operations["export_lahar_api_v1_lahars_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate an uploaded lahar YAML
+         * @description Parse a `lahar.yaml`; returns field-level errors instead of failing.
+         *
+         *     The DEM and the simulation that it names may not exist on this server.
+         */
+        post: operations["import_lahar_api_v1_lahars_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lahars": {
         parameters: {
             query?: never;
@@ -777,6 +842,14 @@ export interface components {
              */
             phi_bed_deg: number;
         };
+        /** Body_import_lahar_api_v1_lahars_import_post */
+        Body_import_lahar_api_v1_lahars_import_post: {
+            /**
+             * File
+             * @description Lahar YAML
+             */
+            file: string;
+        };
         /** Body_import_scenario_api_v1_scenarios_import_post */
         Body_import_scenario_api_v1_scenarios_import_post: {
             /**
@@ -784,6 +857,24 @@ export interface components {
              * @description Scenario YAML
              */
             file: string;
+        };
+        /** Body_read_lahar_points_api_v1_lahars_points_post */
+        Body_read_lahar_points_api_v1_lahars_points_post: {
+            /**
+             * File
+             * @description GeoPackage, GeoJSON or CSV, at most 10 MB
+             */
+            file: string;
+            /**
+             * Epsg
+             * @description Coordinate system of a file that does not name its own
+             */
+            epsg?: number | null;
+            /**
+             * Layer
+             * @description Layer of a GeoPackage with several
+             */
+            layer?: string | null;
         };
         /** Body_set_material_api_v1_dems__dem_id__material_put */
         Body_set_material_api_v1_dems__dem_id__material_put: {
@@ -1230,6 +1321,17 @@ export interface components {
             estimated_cells: number;
         };
         /**
+         * LaharImportOut
+         * @description Result of importing the settings of a lahar.
+         */
+        LaharImportOut: {
+            /** Ok */
+            ok: boolean;
+            lahar?: components["schemas"]["LaharRequest"] | null;
+            /** Errors */
+            errors?: components["schemas"]["ImportErrorItem"][];
+        };
+        /**
          * LaharOut
          * @description A lahar run.
          */
@@ -1302,6 +1404,37 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+        };
+        /**
+         * LaharPointsOut
+         * @description Starting points of a file, or what is needed to read them.
+         */
+        LaharPointsOut: {
+            /**
+             * Points
+             * @description Points in longitude and latitude, each with its own name; empty when needs is set
+             */
+            points: components["schemas"]["PointIn"][];
+            /**
+             * Needs
+             * @description Send the file again with this parameter; null when the points are complete
+             */
+            needs: ("layer" | "epsg") | null;
+            /**
+             * Layer
+             * @description Layer that was read; null without layers
+             */
+            layer: string | null;
+            /**
+             * Layers
+             * @description Point layers of a GeoPackage
+             */
+            layers: components["schemas"]["PointLayerOut"][];
+            /**
+             * Skipped
+             * @description Features without a point, such as lines
+             */
+            skipped: number;
         };
         /**
          * LaharPreviewRequest
@@ -1989,6 +2122,16 @@ export interface components {
              * @description Label in the results
              */
             name: string;
+        };
+        /**
+         * PointLayerOut
+         * @description A point layer of a GeoPackage.
+         */
+        PointLayerOut: {
+            /** Name */
+            name: string;
+            /** Features */
+            features: number;
         };
         /**
          * PouliquenForterreIn
@@ -3575,6 +3718,111 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_lahar_points_api_v1_lahars_points_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_read_lahar_points_api_v1_lahars_points_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharPointsOut"];
+                };
+            };
+            /** @description The file is larger than 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The file has no usable points, or too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_lahar_api_v1_lahars_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaharRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "application/x-yaml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_lahar_api_v1_lahars_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_lahar_api_v1_lahars_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

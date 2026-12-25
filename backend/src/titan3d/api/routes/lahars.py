@@ -2,15 +2,19 @@
 
 from typing import Any, Literal, Annotated
 
-from fastapi import Query, Response, APIRouter, status
-from fastapi.responses import FileResponse
+from fastapi import File, Form, Query, Response, APIRouter, UploadFile, status
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from titan3d.api.deps import LaharsDep, ExternalRef
+from titan3d.api.errors import PayloadTooLarge
+from titan3d.api.config_files import read_config, yaml_download
 from titan3d.api.schemas.lahar import (
     LaharOut,
     LaharPage,
     LaharCreated,
     LaharRequest,
+    LaharImportOut,
+    LaharPointsOut,
     LaharPreviewRequest,
 )
 from titan3d.api.schemas.simulation import JobStatus
@@ -18,6 +22,7 @@ from titan3d.api.schemas.simulation import JobStatus
 
 router = APIRouter(prefix="/lahars", tags=["lahars"])
 
+MAX_POINT_FILE_MB = 10
 MaxCells = Annotated[
     int, Query(ge=128, le=1600, description="Detail: max cells per side")
 ]
@@ -59,6 +64,66 @@ def preview_lahar(
         media_type="application/json",
         headers={"Content-Encoding": "gzip"},
     )
+
+
+@router.post(
+    "/points",
+    summary="Read starting points from a file",
+    responses={
+        413: {"description": f"The file is larger than {MAX_POINT_FILE_MB} MB"},
+        422: {"description": "The file has no usable points, or too many"},
+    },
+)
+def read_lahar_points(
+    lahars: LaharsDep,
+    file: Annotated[
+        UploadFile, File(description="GeoPackage, GeoJSON or CSV, at most 10 MB")
+    ],
+    epsg: Annotated[
+        int | None,
+        Form(
+            ge=1,
+            le=999_999,
+            description="Coordinate system of a file that does not name its own",
+        ),
+    ] = None,
+    layer: Annotated[
+        str | None,
+        Form(max_length=200, description="Layer of a GeoPackage with several"),
+    ] = None,
+) -> LaharPointsOut:
+    """Names and coordinates for `points` of a lahar. The server does not keep the file.
+
+    When the file has several point layers or unknown coordinates, `needs` names the
+    parameter to add."""
+    data = file.file.read(MAX_POINT_FILE_MB * 2**20 + 1)
+    if len(data) > MAX_POINT_FILE_MB * 2**20:
+        raise PayloadTooLarge(
+            f"Files with starting points are limited to {MAX_POINT_FILE_MB} MB."
+        )
+    return lahars.points(data, epsg, layer)
+
+
+@router.post(
+    "/export",
+    summary="Lahar settings as YAML",
+    response_class=PlainTextResponse,
+    responses={200: {"content": {"application/x-yaml": {}}}},
+)
+def export_lahar(req: LaharRequest, lahars: LaharsDep) -> PlainTextResponse:
+    """Commented YAML for the given settings (download)."""
+    return yaml_download(lahars.export_yaml(req), req.name)
+
+
+@router.post("/import", summary="Validate an uploaded lahar YAML")
+async def import_lahar(
+    lahars: LaharsDep,
+    file: Annotated[UploadFile, File(description="Lahar YAML")],
+) -> LaharImportOut:
+    """Parse a `lahar.yaml`; returns field-level errors instead of failing.
+
+    The DEM and the simulation that it names may not exist on this server."""
+    return lahars.import_yaml(await read_config(file))
 
 
 @router.post(

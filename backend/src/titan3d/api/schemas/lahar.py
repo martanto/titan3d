@@ -10,9 +10,10 @@ from pydantic import Field, BaseModel, model_validator
 
 from titan3d.laharz.zones import COEFFICIENTS, Diagonal, FlowType
 from titan3d.laharz.hydrology import FlowDirections
+from titan3d.core.lahar_points import MAX_POINTS
 from titan3d.laharz.uncertainty import SCATTER
 from titan3d.api.schemas.scenario import Lat, Lon, PointIn, DomainIn, _Model
-from titan3d.api.schemas.simulation import GridOut, JobStatus
+from titan3d.api.schemas.simulation import GridOut, JobStatus, ImportErrorItem
 
 
 Volume = Annotated[float, Field(gt=0, le=1e10, description="Lahar volume [m³]")]
@@ -143,7 +144,7 @@ class LaharPreviewRequest(_Model):
     )
     points: list[PointIn] = Field(
         default_factory=list,
-        max_length=50,
+        max_length=MAX_POINTS,
         description="Starting points; they replace those of the energy cone",
     )
     snap_distance_m: float = Field(
@@ -277,6 +278,35 @@ class LaharRequest(LaharPreviewRequest):
                 "Set energy_cone or source, or add at least one starting point"
             )
         return self
+
+
+class PointLayerOut(BaseModel):
+    """A point layer of a GeoPackage."""
+
+    name: str
+    features: int
+
+
+class LaharPointsOut(BaseModel):
+    """Starting points of a file, or what is needed to read them."""
+
+    points: list[PointIn] = Field(
+        description="Points in longitude and latitude, each with its own name; empty when needs is set"
+    )
+    needs: Literal["layer", "epsg"] | None = Field(
+        description="Send the file again with this parameter; null when the points are complete"
+    )
+    layer: str | None = Field(description="Layer that was read; null without layers")
+    layers: list[PointLayerOut] = Field(description="Point layers of a GeoPackage")
+    skipped: int = Field(description="Features without a point, such as lines")
+
+
+class LaharImportOut(BaseModel):
+    """Result of importing the settings of a lahar."""
+
+    ok: bool
+    lahar: LaharRequest | None = None
+    errors: list[ImportErrorItem] = Field(default_factory=list)
 
 
 class LaharProgressOut(BaseModel):

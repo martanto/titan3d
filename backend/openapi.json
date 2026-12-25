@@ -1066,6 +1066,129 @@
         }
       }
     },
+    "/api/v1/lahars/points": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Read starting points from a file",
+        "description": "Names and coordinates for `points` of a lahar. The server does not keep the file.\n\nWhen the file has several point layers or unknown coordinates, `needs` names the\nparameter to add.",
+        "operationId": "read_lahar_points_api_v1_lahars_points_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_read_lahar_points_api_v1_lahars_points_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharPointsOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 10 MB"
+          },
+          "422": {
+            "description": "The file has no usable points, or too many"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/export": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Lahar settings as YAML",
+        "description": "Commented YAML for the given settings (download).",
+        "operationId": "export_lahar_api_v1_lahars_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaharRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-yaml": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/import": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Validate an uploaded lahar YAML",
+        "description": "Parse a `lahar.yaml`; returns field-level errors instead of failing.\n\nThe DEM and the simulation that it names may not exist on this server.",
+        "operationId": "import_lahar_api_v1_lahars_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_lahar_api_v1_lahars_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lahars": {
       "post": {
         "tags": [
@@ -2020,6 +2143,21 @@
         "title": "BedClassIn",
         "description": "Bed friction of one surface class of the DEM's material map."
       },
+      "Body_import_lahar_api_v1_lahars_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Lahar YAML"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_lahar_api_v1_lahars_import_post"
+      },
       "Body_import_scenario_api_v1_scenarios_import_post": {
         "properties": {
           "file": {
@@ -2034,6 +2172,48 @@
           "file"
         ],
         "title": "Body_import_scenario_api_v1_scenarios_import_post"
+      },
+      "Body_read_lahar_points_api_v1_lahars_points_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "GeoPackage, GeoJSON or CSV, at most 10 MB"
+          },
+          "epsg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 999999.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epsg",
+            "description": "Coordinate system of a file that does not name its own"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer",
+            "description": "Layer of a GeoPackage with several"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_read_lahar_points_api_v1_lahars_points_post"
       },
       "Body_set_material_api_v1_dems__dem_id__material_put": {
         "properties": {
@@ -2869,6 +3049,37 @@
         "title": "LaharCreated",
         "description": "Response to a submitted lahar."
       },
+      "LaharImportOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "lahar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaharRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorItem"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "LaharImportOut",
+        "description": "Result of importing the settings of a lahar."
+      },
       "LaharOut": {
         "properties": {
           "id": {
@@ -3046,6 +3257,69 @@
         ],
         "title": "LaharPage",
         "description": "One page of the list of lahars, newest first."
+      },
+      "LaharPointsOut": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointIn"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "Points in longitude and latitude, each with its own name; empty when needs is set"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "layer",
+                  "epsg"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs",
+            "description": "Send the file again with this parameter; null when the points are complete"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer",
+            "description": "Layer that was read; null without layers"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/PointLayerOut"
+            },
+            "type": "array",
+            "title": "Layers",
+            "description": "Point layers of a GeoPackage"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "description": "Features without a point, such as lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "points",
+          "needs",
+          "layer",
+          "layers",
+          "skipped"
+        ],
+        "title": "LaharPointsOut",
+        "description": "Starting points of a file, or what is needed to read them."
       },
       "LaharPreviewRequest": {
         "properties": {
@@ -4351,6 +4625,25 @@
         ],
         "title": "PointIn",
         "description": "Point at which depth and speed are recorded."
+      },
+      "PointLayerOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "features": {
+            "type": "integer",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "features"
+        ],
+        "title": "PointLayerOut",
+        "description": "A point layer of a GeoPackage."
       },
       "PouliquenForterreIn": {
         "properties": {

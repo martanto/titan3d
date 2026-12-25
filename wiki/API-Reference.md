@@ -71,6 +71,9 @@ The examples are real responses from Titan3D 1.0.0 to 1.2.1, with long parts sho
 | Method | Path | Action |
 |---|---|---|
 | `POST` | `/lahars/preview` | [Preview a lahar](#preview-a-lahar) |
+| `POST` | `/lahars/points` | [Read starting points from a file](#read-starting-points-from-a-file) |
+| `POST` | `/lahars/export` | [Export a lahar as YAML](#export-a-lahar-as-yaml) |
+| `POST` | `/lahars/import` | [Import a lahar from YAML](#import-a-lahar-from-yaml) |
 | `POST` | `/lahars` | [Submit a lahar](#submit-a-lahar) |
 | `GET` | `/lahars` | [List lahars](#list-lahars) |
 | `GET` | `/lahars/{job_id}` | [Get a lahar](#get-a-lahar) |
@@ -1791,6 +1794,102 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --com
 | 409 | The DEM is not ready, or the simulation is not completed |
 | 422 | As for [Submit a lahar](#submit-a-lahar), a point lies in the sea or on the edge of the area, or the deposit lies outside the area |
 | 503 | Another preview took longer than a minute. Try again |
+
+### Read starting points from a file
+
+```http
+POST /api/v1/lahars/points
+```
+
+Reads a GeoPackage, GeoJSON or CSV file and returns its points in longitude and latitude, ready for `points` of a [lahar](#lahar). The server does not keep the file.
+
+- **GeoPackage:** point layers in any coordinate system.
+- **GeoJSON:** points and multipoints, in longitude and latitude unless the file names another coordinate system.
+- **CSV:** the first line names the columns, separated by commas, semicolons or tabs. Use `lon` and `lat` (also `longitude` and `latitude`, `bujur` and `lintang`) for degrees in WGS 84. Use `x` and `y` (also `easting` and `northing`) for other coordinates, and send `epsg` with them.
+
+A column or property called `name`, `nama`, `label`, `title`, `point` or `id` names the points. Repeated names get a number, and names longer than 60 characters are shortened.
+
+**Request:** `multipart/form-data`
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `file` | form | file | **required** | At most 10 MB and 50 points |
+| `epsg` | form | integer, 1–999999 | | EPSG code of a file that does not name its coordinate system |
+| `layer` | form | string | | Layer of a GeoPackage with several point layers |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -F "file=@points.csv" -F "epsg=32749" \
+  http://127.0.0.1:8000/api/v1/lahars/points
+```
+
+**Response `200`**
+
+```json
+{
+  "points": [{"name": "Kobokan", "lon": 112.9342611, "lat": -8.1189402}],
+  "needs": null,
+  "layer": null,
+  "layers": [],
+  "skipped": 0
+}
+```
+
+If `needs` is `"layer"` or `"epsg"`, `points` is empty: send the file again with that parameter. `layers` lists the point layers of a GeoPackage as `{"name": …, "features": …}`. `skipped` counts features without a point, such as lines.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 413 | The file is larger than 10 MB |
+| 422 | The file is damaged, has no points or has more than 50, or `epsg` or `layer` is unknown |
+
+### Export a lahar as YAML
+
+```http
+POST /api/v1/lahars/export
+```
+
+Returns the settings as a commented YAML file, which the Lahar tab and [`titan3d lahar run`](CLI-Reference.md) can load.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| body | body | [lahar](#lahar) | **required** | JSON |
+
+**Response `200`**: `application/x-yaml`
+
+### Import a lahar from YAML
+
+```http
+POST /api/v1/lahars/import
+```
+
+Reads a YAML file, such as the `lahar.yaml` of a run, and returns it as a lahar. Mistakes in the file are listed in the response, which still has status `200`: check `ok`. The file may name a DEM or simulation that this server does not have; choose another one before you submit it.
+
+**Request:** `multipart/form-data`
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `file` | form | file | **required** | YAML in UTF-8, at most 256 KB |
+
+**Response `200`**: a file with a mistake
+
+```json
+{
+  "ok": false,
+  "lahar": null,
+  "errors": [{"loc": "energy_cone.hl", "msg": "Input should be greater than 0"}]
+}
+```
+
+For a valid file, `ok` is true, `errors` is empty and `lahar` holds the complete [lahar](#lahar).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 400 | The file is larger than 256 KB or not UTF-8 text |
 
 ### Submit a lahar
 

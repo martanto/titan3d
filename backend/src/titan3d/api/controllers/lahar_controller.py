@@ -23,9 +23,14 @@ from titan3d.api.schemas.lahar import (
     LaharCreated,
     LaharRequest,
     LaharSummary,
+    PointLayerOut,
+    LaharImportOut,
+    LaharPointsOut,
     LaharProgressOut,
     LaharPreviewRequest,
 )
+from titan3d.core.lahar_points import NeedsCrs, PointFileError, read_points
+from titan3d.api.schemas.scenario import PointIn
 from titan3d.api.schemas.simulation import GridOut, JobStatus
 from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.workers.lahar_runner import (
@@ -33,6 +38,7 @@ from titan3d.api.workers.lahar_runner import (
     lahar_spacing,
     build_lahar_bundle,
 )
+from titan3d.api.schemas.scenario_yaml import lahar_to_yaml, lahar_from_yaml
 from titan3d.api.workers.lahar_preview import preview_lahar
 from titan3d.api.workers.lahar_combined import (
     COMBINED_FILES,
@@ -41,6 +47,7 @@ from titan3d.api.workers.lahar_combined import (
 )
 from titan3d.api.controllers.dem_controller import DemController
 from titan3d.api.controllers.job_controller import JobController
+from titan3d.api.controllers.scenario_controller import import_errors
 
 
 PREVIEW_WAIT_S = 60.0
@@ -167,6 +174,42 @@ class LaharController(JobController):
     def get(self, job_id: str) -> LaharOut:
         """One lahar with progress."""
         return self.to_out(self.record(job_id))
+
+    # ------------------------------------------------------------ settings
+    @staticmethod
+    def points(data: bytes, epsg: int | None, layer: str | None) -> LaharPointsOut:
+        """Starting points of an uploaded file, which the server does not keep."""
+        try:
+            file = read_points(data, epsg, layer)
+        except NeedsCrs:
+            return LaharPointsOut(
+                points=[], needs="epsg", layer=layer, layers=[], skipped=0
+            )
+        except PointFileError as exc:
+            raise Unprocessable(str(exc)) from exc
+        return LaharPointsOut(
+            points=[PointIn(name=n, lon=x, lat=y) for n, x, y in file.points],
+            needs=None if file.points else "layer",
+            layer=file.layer,
+            layers=[PointLayerOut(name=n, features=k) for n, k in file.layers],
+            skipped=file.skipped,
+        )
+
+    @staticmethod
+    def export_yaml(req: LaharRequest) -> str:
+        """Commented YAML of the settings."""
+        return lahar_to_yaml(req)
+
+    @staticmethod
+    def import_yaml(text: str) -> LaharImportOut:
+        """Parse YAML, returning field-level errors instead of raising.
+
+        The DEM and the Titan3D run may be missing here; submitting checks them.
+        """
+        try:
+            return LaharImportOut(ok=True, lahar=lahar_from_yaml(text))
+        except ValueError as exc:
+            return LaharImportOut(ok=False, errors=import_errors(exc))
 
     # ------------------------------------------------------------ commands
     def _size(

@@ -60,7 +60,7 @@ def _to_yaml(req: BaseModel, title: str, usage: list[str]) -> str:
 def _mapping(text: str, what: str) -> dict[str, Any]:
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, RecursionError) as exc:
         raise ValueError(f"not valid YAML: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"the YAML document must be a mapping of {what} fields")
@@ -90,7 +90,7 @@ def lahar_to_yaml(req: LaharRequest) -> str:
     """Serialise the settings of a lahar to commented YAML."""
     usage = [
         "# Settings of lahar zones, after LaharZ: area only, no depth or speed.",
-        "# Run them again:",
+        "# Load it in the web app (Lahar → Load) or run it headless:",
         f"#   {COMMAND} lahar run --config this-file.yaml --dem PATH",
     ]
     if req.source is not None:
@@ -100,7 +100,12 @@ def lahar_to_yaml(req: LaharRequest) -> str:
 
 def lahar_from_yaml(text: str) -> LaharRequest:
     """Parse and validate YAML text; raises as :func:`scenario_from_yaml` does."""
-    return LaharRequest.model_validate(_mapping(text, "lahar"))
+    data = _mapping(text, "lahar")
+    if "piles" in data or "numerics" in data:
+        raise ValueError(
+            "this is a scenario of a Titan3D simulation, not the settings of a lahar"
+        )
+    return LaharRequest.model_validate(data)
 
 
 def override_numerics(

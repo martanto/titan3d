@@ -20,7 +20,9 @@ from titan3d.api.main import create_app
 from titan3d.api.routes import lahars
 from titan3d.api.workers import lahar_preview
 from tests.test_lahar_run import AREA, COLIMA, request
+from tests.test_lahar_points import wkb, geom, package
 from titan3d.api.controllers import lahar_controller
+from titan3d.api.schemas.lahar import LaharRequest
 from titan3d.api.schemas.scenario_yaml import lahar_to_yaml
 from titan3d.api.controllers.lahar_controller import LaharController
 
@@ -88,6 +90,60 @@ def test_run_to_the_files(client: TestClient, run: dict[str, Any]) -> None:
     result = client.get(f"{API}/{run['id']}/result", params={"max_cells": 140}).json()
     assert result["meta"]["nx"] == 140
     assert len(result["flows"]) == len(result["meta"]["flows"]) > 20
+
+
+def test_points_from_a_file(client: TestClient) -> None:
+    url = f"{API}/points"
+    file = {"file": ("p.csv", b"name,lon,lat\nA,-103.62,19.51\n", "text/csv")}
+    r = client.post(url, files=file)
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "points": [{"name": "A", "lon": -103.62, "lat": 19.51}],
+        "needs": None, "layer": None, "layers": [], "skipped": 0,
+    }  # fmt: skip
+    utm = {"file": ("p.csv", b"x,y\n644000,2158000\n", "text/csv")}
+    asked = client.post(url, files=utm).json()
+    assert (asked["points"], asked["needs"]) == ([], "epsg")
+    known = client.post(url, files=utm, data={"epsg": 32613}).json()
+    assert known["needs"] is None and known["points"][0]["name"] == "Point 1"
+    row = [("A", geom(wkb(-103.62, 19.51)))]
+    two = package({"a": ("POINT", 4326, row), "b": ("POINT", 4326, row * 2)})
+    gpkg = {"file": ("p.gpkg", two)}
+    asked = client.post(url, files=gpkg).json()
+    assert (asked["points"], asked["needs"]) == ([], "layer")
+    assert asked["layers"] == [{"name": "a", "features": 1}, {"name": "b", "features": 2}]  # fmt: skip
+    chosen = client.post(url, files=gpkg, data={"layer": "b"}).json()
+    assert [p["name"] for p in chosen["points"]] == ["A", "A 2"]
+    r = client.post(url, files={"file": ("p.csv", b"a,b\n1,2")})
+    assert r.status_code == 422 and "name the columns" in r.json()["detail"]
+    r = client.post(url, files={"file": ("p.csv", bytes(10 * 2**20 + 1))})
+    assert r.status_code == 413
+
+
+def test_settings_as_yaml(client: TestClient) -> None:
+    settings = body("dem-elsewhere", name="Lahar 火山", uncertainty={"samples": 50})
+    r = client.post(f"{API}/export", json=settings)
+    assert r.status_code == 200, r.text
+    assert 'filename="Lahar___.yaml"' in r.headers["content-disposition"]
+
+    def load(data: bytes) -> dict[str, Any]:
+        r = client.post(f"{API}/import", files={"file": ("lahar.yaml", data)})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    # the terrain is not on this server, and the settings still come back
+    out = load(r.content)
+    assert (out["ok"], out["errors"]) == (True, [])
+    want = LaharRequest.model_validate(settings).model_dump(mode="json")
+    assert out["lahar"] == want
+    out = load(r.content.replace(b"stream_threshold: 1000", b"stream_threshold: 0"))
+    assert (out["ok"], out["lahar"]) == (False, None)
+    assert [e["loc"] for e in out["errors"]] == ["stream_threshold"]
+    for data, problem in ((b"a: [", "not valid YAML"), (b"- 1", "mapping"), (b"[" * 9000, "YAML"), (b"piles: []", "simulation")):  # fmt: skip
+        (error,) = load(data)["errors"]
+        assert error["loc"] == "(file)" and problem in error["msg"]
+    r = client.post(f"{API}/import", files={"file": ("l.yaml", b"\xff")})
+    assert r.status_code == 400
 
 
 def test_kinds_do_not_mix(client: TestClient, run: dict[str, Any]) -> None:
