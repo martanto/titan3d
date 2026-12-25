@@ -10,7 +10,7 @@ from loguru import logger
 from titan3d.config import Settings
 from titan3d.db.database import Database
 from titan3d.db.repositories import JobRepository
-from titan3d.api.workers.runner import worker_main
+from titan3d.api.workers.worker import worker_main
 from titan3d.api.workers.native_titan2d import cleanup_native_container
 
 

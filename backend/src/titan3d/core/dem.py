@@ -322,6 +322,15 @@ def _mosaic_crs(src: rasterio.DatasetReader) -> CRS:
     return src.crs if src.crs is not None else CRS.from_string(ASSUMED_CRS)
 
 
+def native_resolution(mosaic: Path) -> float:
+    """Pixel size of a DEM in metres, rounded to centimetres."""
+    with rasterio.open(mosaic) as src:
+        crs = _mosaic_crs(src)
+        _, south, _, north = transform_bounds(crs, ASSUMED_CRS, *src.bounds)
+        res = (float(src.res[0]), float(src.res[1]))
+    return round(_approx_res_m(crs, res, (south + north) / 2), 2)
+
+
 def _warp(
     mosaic: Path, dst_crs: str, west: float, north: float, dx: float, nx: int, ny: int
 ) -> np.ndarray:

@@ -1,17 +1,12 @@
-"""Run execution shared by the background worker and the CLI.
+"""Execution of Titan3D runs, shared by the background worker and the CLI.
 
 ``execute_run`` turns a validated :class:`ScenarioRequest` into a core
 :class:`~titan3d.core.scenario.Scenario`, runs it, and writes all artifacts.
-``worker_main`` is the child-process entry point that wires progress and
-cancellation to SQLite.
 """
 
-import sys
 import json
-import time
 import hashlib
 import platform
-import traceback
 from typing import Any
 from pathlib import Path
 from collections.abc import Callable
@@ -55,7 +50,6 @@ from titan3d.core.scenario import (
     Progress,
     Scenario,
     RunResult,
-    RunCancelled,
     run_scenario,
 )
 from titan3d.core.measurements import (
@@ -81,11 +75,24 @@ PHASE_FIELDS = (
 )
 
 
-def provenance(req: ScenarioRequest, dem_info: dict[str, Any] | None) -> dict[str, Any]:
-    """Versions and inputs that identify how a run was produced."""
+def software() -> dict[str, Any]:
+    """Versions of titan3d and of the libraries that decide its results."""
     import numba
     import rasterio
 
+    return {
+        "titan3d_version": package_version(),
+        "git_commit": git_commit(),
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "numba": numba.__version__,
+        "rasterio": rasterio.__version__,
+        "platform": platform.platform(),
+    }
+
+
+def provenance(req: ScenarioRequest, dem_info: dict[str, Any] | None) -> dict[str, Any]:
+    """Versions and inputs that identify how a run was produced."""
     n = req.numerics
     resolved = None
     if req.uses_titan2d_method:
@@ -101,8 +108,7 @@ def provenance(req: ScenarioRequest, dem_info: dict[str, Any] | None) -> dict[st
         }
 
     return {
-        "titan3d_version": package_version(),
-        "git_commit": git_commit(),
+        **software(),
         "dem_id": req.dem_id,
         "dem_sha256": (dem_info or {}).get("sha256"),
         "backend": req.numerics.backend.value,
@@ -113,11 +119,6 @@ def provenance(req: ScenarioRequest, dem_info: dict[str, Any] | None) -> dict[st
         if req.model == FlowModel.PITMAN_LE
         else None,
         "precision": req.numerics.precision.value,
-        "python": platform.python_version(),
-        "numpy": np.__version__,
-        "numba": numba.__version__,
-        "rasterio": rasterio.__version__,
-        "platform": platform.platform(),
         "mesh": {
             "type": "titan2d-adaptive",
             "finest_dx_m": n.dx,
@@ -649,105 +650,3 @@ def execute_run(
         prov["titan2d_method"] = result.titan2d_method
     logger.info("solver finished in {:.1f} s; writing artifacts", result.wall_time_s)
     return write_artifacts(run_dir, req, scenario, result, prov, dem_name)
-
-
-def worker_main(
-    job_id: str,
-    settings: Settings,
-) -> None:
-    """Child-process entry point: run one job using its own database engine."""
-    from titan3d.logging import setup_logging
-    from titan3d.db.database import Database
-    from titan3d.db.repositories import DemRepository, JobRepository
-
-    run_dir = settings.runs_dir / job_id
-    run_dir.mkdir(parents=True, exist_ok=True)
-    setup_logging(settings.log_level, run_dir / "run.log")
-    database = Database(settings)
-    jobs, dems = JobRepository(database), DemRepository(database)
-    job = jobs.get(job_id)
-    if job is None:
-        logger.error("job {} not found", job_id)
-        database.dispose()
-        return
-    import os
-
-    jobs.set_pid(job_id, os.getpid())
-    last_cancel_check = 0.0
-    cancelled = False
-
-    def should_cancel() -> bool:
-        nonlocal last_cancel_check, cancelled
-        now = time.monotonic()
-        if now - last_cancel_check >= 1.0:
-            last_cancel_check = now
-            cancelled = jobs.cancel_requested(job_id)
-        return cancelled
-
-    frames_logged = 0
-
-    def on_progress(p: Progress) -> None:
-        nonlocal frames_logged
-        values: dict[str, Any] = {
-            "sim_t": p.sim_t,
-            "steps": p.steps,
-            "frames": p.frames,
-            "elapsed_s": p.elapsed_s,
-            "eta_s": p.eta_s,
-        }
-        if p.latest is not None:
-            s = p.latest
-            values |= {
-                "hmax": s.hmax,
-                "umax": s.umax,
-                "runout": s.runout,
-                "area": s.area,
-                "vol_in_domain": s.vol,
-                "vol_out": s.vol_out,
-                "released_m3": s.released_m3,
-            }
-            if p.frames > frames_logged:
-                jobs.add_frame(job_id, p.frames - 1, s.to_dict())
-                frames_logged = p.frames
-        jobs.update_progress(job_id, values)
-
-    try:
-        dem = dems.get(job.dem_id)
-        if dem is None or dem.status != "ready" or not dem.mosaic_path:
-            raise DemError(f"DEM '{job.dem_id}' is not ready.")
-        req = ScenarioRequest.model_validate(job.scenario)
-        logger.info("job {} started: {}", job_id, req.name)
-        summary = execute_run(
-            req,
-            settings.resolve_path(dem.mosaic_path),
-            run_dir,
-            dem_info=dem.info,
-            dem_name=dem.name,
-            on_started=lambda prov, grid: jobs.set_started(job_id, prov, grid),
-            on_progress=on_progress,
-            should_cancel=should_cancel,
-            settings=settings,
-            material=settings.dems_dir / job.dem_id / "material.tif"
-            if req.material.bed_classes
-            else None,
-        )
-        jobs.update_progress(
-            job_id,
-            {
-                "sim_t": req.t_end,
-                "frames": summary["frames"],
-                "steps": summary["steps"],
-                "eta_s": 0.0,
-            },
-        )
-        jobs.finish(job_id, "completed")
-        logger.info("job {} completed", job_id)
-    except RunCancelled:
-        jobs.finish(job_id, "cancelled")
-        logger.warning("job {} cancelled", job_id)
-    except Exception as exc:  # noqa: BLE001 - every failure must be recorded
-        logger.error("job {} failed: {}\n{}", job_id, exc, traceback.format_exc())
-        jobs.finish(job_id, "failed", f"{type(exc).__name__}: {exc}")
-        sys.exit(1)
-    finally:
-        database.dispose()
