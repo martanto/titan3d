@@ -1436,6 +1436,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
     disposed = true;
     offServer();
     demLoad?.abort();
+    stage.onSurfaceChange = undefined;
     stage.onPick(undefined);
     stage.setProbe(undefined);
   };

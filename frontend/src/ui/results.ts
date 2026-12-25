@@ -804,6 +804,7 @@ export function mountResults(stage: Stage, panel: HTMLElement, job: Simulation):
     removeEventListener("keydown", onKey);
     if (presenter) setPresenter(false);
     stage.onViewChange = undefined;
+    stage.onSurfaceChange = undefined;
     stage.setProbe(undefined);
     stage.setCaptionActions([]);
     stage.setPlayback();
