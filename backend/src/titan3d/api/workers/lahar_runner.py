@@ -29,7 +29,7 @@ from titan3d.core.lahar import (
 )
 from titan3d.core.export import write_geotiff, write_json_gz
 from titan3d.core.scenario import RunCancelled
-from titan3d.api.schemas.lahar import LaharRequest
+from titan3d.api.schemas.lahar import LaharRequest, LaharPreviewRequest
 from titan3d.core.lahar_export import (
     AREA_ONLY,
     lahar_kml,
@@ -78,27 +78,28 @@ def lahar_provenance(
     }
 
 
-def lahar_grid(req: LaharRequest, mosaic: Path) -> Grid:
-    """Cut the area from the mosaic, at the resolution of the DEM by default."""
-    d = req.domain
-    dx = req.dx
-    if dx is None:
-        native = native_resolution(mosaic)
-        dx = max(native, MIN_DX)
-        if dx != native:
-            logger.warning("the DEM has {} m cells; using {} m", native, dx)
-    return load_domain(
-        mosaic, req.anchor, (d.west_km, d.east_km, d.south_km, d.north_km), dx
-    )
+def lahar_spacing(req: LaharPreviewRequest, mosaic: Path) -> float:
+    """Grid spacing [m]: that of the DEM unless the request sets one."""
+    if req.dx is not None:
+        return req.dx
+    return max(native_resolution(mosaic), MIN_DX)
 
 
-def lahar_starts(
-    req: LaharRequest, grid: Grid, channels: Channels
-) -> tuple[list[Start], Cone | None]:
-    """Starting points of a request, and its energy cone if it has one.
+def lahar_grid(req: LaharPreviewRequest, mosaic: Path) -> Grid:
+    """Cut the area from the mosaic."""
+    dx = lahar_spacing(req, mosaic)
+    if req.dx is None and dx == MIN_DX:
+        logger.info("the DEM has cells of {0} m or less; using {0} m", dx)
+    return load_domain(mosaic, req.anchor, req.domain.extents_km, dx)
+
+
+def lahar_places(
+    req: LaharPreviewRequest, grid: Grid
+) -> tuple[tuple[float, float] | None, list[tuple[float, float]]]:
+    """Apex of the energy cone and starting points of a request in grid metres.
 
     Raises:
-        DemError: If the apex or a point lies outside the area, or a point in the sea.
+        DemError: If one of them lies outside the area.
     """
 
     def place(lon: float, lat: float, what: str) -> tuple[float, float]:
@@ -107,12 +108,26 @@ def lahar_starts(
             raise DemError(f"{what} at ({lon:.5f}, {lat:.5f}) lies outside the area.")
         return x, y
 
+    c = req.energy_cone
+    apex = None if c is None else place(c.lon, c.lat, "The apex of the energy cone")
+    return apex, [place(p.lon, p.lat, f"Starting point {p.name!r}") for p in req.points]
+
+
+def lahar_starts(
+    req: LaharPreviewRequest, grid: Grid, channels: Channels
+) -> tuple[list[Start], Cone | None]:
+    """Starting points of a request, and its energy cone if it has one.
+
+    Raises:
+        DemError: If the apex or a point lies outside the area, or a point in the sea.
+    """
+    apex, places = lahar_places(req, grid)
     cone = None
-    if (c := req.energy_cone) is not None:
+    if (c := req.energy_cone) is not None and apex is not None:
         cone = cone_starts(
             grid,
             channels,
-            place(c.lon, c.lat, "The apex of the energy cone"),
+            apex,
             search_radius=c.search_radius_m,
             extra_height=c.extra_height_m,
             hl=c.hl,
@@ -125,17 +140,17 @@ def lahar_starts(
             grid,
             channels,
             p.name,
-            place(p.lon, p.lat, f"Starting point {p.name!r}"),
+            xy,
             snap_distance=req.snap_distance_m,
             sea=req.sea_level_m,
         )
-        for p in req.points
+        for p, xy in zip(req.points, places, strict=True)
     ]
     return starts, cone
 
 
 def lahar_warnings(
-    req: LaharRequest,
+    req: LaharPreviewRequest,
     grid: Grid,
     starts: Sequence[Start],
     cone: Cone | None,

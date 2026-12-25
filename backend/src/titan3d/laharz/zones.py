@@ -64,7 +64,7 @@ class Inundation(NamedTuple):
         return out
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _fill_holes(mask: np.ndarray) -> np.ndarray:
     """Cells that cannot reach the border through False cells, side by side."""
     ny, nx = mask.shape
@@ -89,7 +89,7 @@ def _fill_holes(mask: np.ndarray) -> np.ndarray:
     return ~outside
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _outline(raw: np.ndarray, zone: np.ndarray, gap: np.ndarray) -> np.ndarray:
     """Cone cells beside the outside, but not at the border or beside a gap."""
     ny, nx = zone.shape
@@ -105,7 +105,7 @@ def _outline(raw: np.ndarray, zone: np.ndarray, gap: np.ndarray) -> np.ndarray:
     return edge
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _inundate(
     dem: np.ndarray,
     flow: np.ndarray,

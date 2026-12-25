@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from titan3d.api.schemas.lahar import LaharRequest
 from titan3d.api.schemas.scenario import ScenarioRequest
 
 
@@ -30,6 +31,9 @@ TABLES = {
     "DEM object": "DemOut",
     "DEM info": "MosaicInfoOut",
     "Simulation object": "SimulationOut",
+    "Lahar": "LaharRequest",
+    "energy_cone": "EnergyConeIn",
+    "Lahar object": "LaharOut",
     "progress": "ProgressOut",
     "grid": "GridOut",
 }
@@ -80,12 +84,16 @@ def test_field_tables_match_the_schema(heading: str, schema: str) -> None:
             assert json.loads(default.strip("`")) == prop["default"], name
 
 
-def test_request_examples_are_valid_scenarios() -> None:
+def test_request_examples_are_valid() -> None:
     blocks = [json.loads(b) for b in re.findall(r"```json\n(.*?)\n```", TEXT, re.S)]
     examples = [b for b in blocks if isinstance(b, dict) and "domain" in b]
-    assert len(examples) == 6  # the default, the main example and four more
-    for example in examples:
+    lahars = [b for b in examples if "volumes_m3" in b]
+    scenarios = [b for b in examples if "volumes_m3" not in b]
+    assert len(scenarios) == 6  # the default, the main example and four more
+    for example in scenarios:
         ScenarioRequest.model_validate(example)
+    assert len(lahars) == 1
+    LaharRequest.model_validate(lahars[0])
 
 
 @pytest.mark.parametrize(

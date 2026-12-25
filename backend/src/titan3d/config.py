@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     max_cells: int = Field(
         default=5_000_000, ge=1, description="Largest grid the API accepts."
     )
+    max_lahar_cells: int = Field(
+        default=25_000_000, ge=1, description="Largest lahar grid the API accepts."
+    )
     max_run_hours: float = Field(
         default=6, ge=0, description="Time limit of a run in the queue; 0 for none."
     )

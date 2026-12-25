@@ -1,0 +1,151 @@
+"""Lahar endpoints: preview, submit, list, progress, cancel, duplicate, downloads."""
+
+from typing import Any, Literal, Annotated
+
+from fastapi import Query, Response, APIRouter, status
+from fastapi.responses import FileResponse
+
+from titan3d.api.deps import LaharsDep
+from titan3d.api.schemas.lahar import (
+    LaharOut,
+    LaharPage,
+    LaharCreated,
+    LaharRequest,
+    LaharPreviewRequest,
+)
+from titan3d.api.schemas.simulation import JobStatus
+
+
+router = APIRouter(prefix="/lahars", tags=["lahars"])
+
+MaxCells = Annotated[
+    int, Query(ge=128, le=1600, description="Detail: max cells per side")
+]
+BUNDLE: dict[int | str, dict[str, Any]] = {200: {"content": {"application/json": {}}}}
+SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "DEM not found"},
+    409: {"description": "DEM not ready"},
+    422: {"description": "Invalid"},
+}
+
+
+@router.post(
+    "/preview",
+    summary="Streams and starting points before a run (gzipped JSON)",
+    response_class=Response,
+    responses=BUNDLE
+    | SUBMIT_RESPONSES
+    | {503: {"description": "Another preview is still being calculated"}},
+)
+def preview_lahar(
+    req: LaharPreviewRequest, lahars: LaharsDep, max_cells: MaxCells = 640
+) -> Response:
+    """Terrain, streams, proximal zone and starting points, without running a lahar.
+
+    The first preview of an area can take up to a minute; later ones reuse its
+    streams. Without an energy cone and points, it shows the streams only."""
+    return Response(
+        lahars.preview(req, max_cells),
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip"},
+    )
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Queue a lahar",
+    responses=SUBMIT_RESPONSES,
+)
+def create_lahar(req: LaharRequest, lahars: LaharsDep) -> LaharCreated:
+    """Check the settings against the DEM and queue the lahar. It needs no simulation."""
+    return lahars.create(req)
+
+
+@router.get("", summary="List lahars")
+def list_lahars(
+    lahars: LaharsDep,
+    status: Annotated[
+        list[JobStatus] | None,
+        Query(description="Only these states; repeat the parameter for several"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**31)] = 0,
+) -> LaharPage:
+    """Most recent lahars first, one page at a time."""
+    return lahars.page(limit, offset, status or [])
+
+
+@router.get("/{job_id}", summary="Lahar status and progress")
+def get_lahar(job_id: str, lahars: LaharsDep) -> LaharOut:
+    """Status, live progress, settings, provenance and available artifacts."""
+    return lahars.get(job_id)
+
+
+@router.post("/{job_id}/cancel", summary="Cancel a lahar")
+def cancel_lahar(job_id: str, lahars: LaharsDep) -> LaharOut:
+    """Cancel a queued lahar, or ask a running one to stop after its current step."""
+    return lahars.cancel(job_id)
+
+
+@router.post(
+    "/{job_id}/duplicate",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Run the same lahar again",
+    responses=SUBMIT_RESPONSES,
+)
+def duplicate_lahar(job_id: str, lahars: LaharsDep) -> LaharCreated:
+    """Queue a new lahar with identical settings."""
+    return lahars.duplicate(job_id)
+
+
+@router.delete(
+    "/{job_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a lahar"
+)
+def delete_lahar(job_id: str, lahars: LaharsDep) -> Response:
+    """Delete a lahar and its artifacts (stops it if running)."""
+    lahars.delete(job_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{job_id}/result",
+    summary="Viewer bundle (gzipped JSON)",
+    response_class=FileResponse,
+    responses=BUNDLE,
+)
+def get_lahar_result(
+    job_id: str, lahars: LaharsDep, max_cells: MaxCells = 640
+) -> FileResponse:
+    """Terrain and the zone of every lahar (full resolution is in the GeoTIFFs)."""
+    return FileResponse(
+        lahars.result_path(job_id, max_cells),
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip"},
+    )
+
+
+LaharArtifact = Literal[
+    "zones.tif",
+    "zones.geojson",
+    "zones.kml",
+    "points.geojson",
+    "proximal_zone.geojson",
+    "streams.tif",
+    "summary.json",
+    "lahar.yaml",
+    "run.log",
+]
+
+
+@router.get(
+    "/{job_id}/files/{name}",
+    summary="Download an artifact",
+    response_class=FileResponse,
+)
+def get_lahar_artifact(
+    job_id: str, name: LaharArtifact, lahars: LaharsDep
+) -> FileResponse:
+    """Zones, starting points, energy cone, streams, settings, summary or log."""
+    path, media = lahars.artifact_path(job_id, name)
+    return FileResponse(path, media_type=media, filename=f"{job_id}_{name}")

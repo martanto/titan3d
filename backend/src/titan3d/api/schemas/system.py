@@ -149,6 +149,7 @@ class LimitsOut(BaseModel):
     """Largest run this server accepts."""
 
     max_cells: int = Field(description="Grid cells; larger grids are refused")
+    max_lahar_cells: int = Field(description="Grid cells of a lahar run")
     max_run_hours: float = Field(
         description="A run is stopped as failed after this time [h]; 0 means no limit"
     )

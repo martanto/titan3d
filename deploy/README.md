@@ -45,6 +45,7 @@ Run `uv run titan3d env init` in `backend/` to create the project-root `.env` fr
 | `TITAN3D_LOG_LEVEL` | INFO | Server log verbosity |
 | `TITAN3D_MAX_CONCURRENT_RUNS` | 1 | Parallel simulation workers |
 | `TITAN3D_MAX_CELLS` | 5000000 | Largest grid the server accepts, in cells. `titan3d run` has no limit |
+| `TITAN3D_MAX_LAHAR_CELLS` | 25000000 | Largest lahar grid the server accepts, in cells |
 | `TITAN3D_MAX_RUN_HOURS` | 6 | A run is stopped as failed after this time, not counting the queue; 0 for no limit |
 | `TITAN3D_MAX_UPLOAD_FILE_MB`, `TITAN3D_MAX_UPLOAD_FILES` | 1024, 64 | Per-file upload limit and file count limit |
 | `APP_TRUSTED_HOSTS` | `["*"]` | Allowed server hostnames or IP addresses, JSON list without ports |

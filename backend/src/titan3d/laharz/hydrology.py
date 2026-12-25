@@ -13,6 +13,8 @@ from numba import njit
 
 FlowDirections = Literal["laharz", "steepest"]
 
+# The kernels release Python's lock, so a server can answer while it calculates.
+
 # Codes as in LaharZ: 1 NE, 2 N, 3 NW, 4 W, 5 SW, 6 S, 7 SE, 8 E; 0 has no way down.
 ROW_STEP = np.array([0, -1, -1, -1, 0, 1, 1, 1, 0])
 COL_STEP = np.array([0, 1, 0, -1, -1, -1, 0, 1, 1])
@@ -26,13 +28,13 @@ class Drainage(NamedTuple):
     upstream: np.ndarray  # cells that drain through each cell, itself included
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _before(a: int, b: int, z: np.ndarray, rank: np.ndarray) -> bool:
     """Lower cells first; equal cells in the order they came, as in RichDEM."""
     return z[a] < z[b] or (z[a] == z[b] and rank[a] < rank[b])
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _push(
     heap: np.ndarray, size: int, cell: int, z: np.ndarray, rank: np.ndarray
 ) -> int:
@@ -47,7 +49,7 @@ def _push(
     return size + 1
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _pop(heap: np.ndarray, size: int, z: np.ndarray, rank: np.ndarray) -> int:
     """Close the gap after the top was taken; returns the new size."""
     size -= 1
@@ -67,7 +69,7 @@ def _pop(heap: np.ndarray, size: int, z: np.ndarray, rank: np.ndarray) -> int:
     return size
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _fill(dem: np.ndarray) -> np.ndarray:
     ny, nx = dem.shape
     filled = dem.copy()
@@ -124,7 +126,7 @@ def _fill(dem: np.ndarray) -> np.ndarray:
     return filled
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _directions(filled: np.ndarray, steepest: bool) -> np.ndarray:
     ny, nx = filled.shape
     flow = np.zeros(filled.shape, np.uint8)
@@ -142,7 +144,7 @@ def _directions(filled: np.ndarray, steepest: bool) -> np.ndarray:
     return flow
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _accumulate(flow: np.ndarray, weights: np.ndarray) -> np.ndarray:
     ny, nx = flow.shape
     codes = flow.ravel()

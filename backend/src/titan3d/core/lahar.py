@@ -177,6 +177,22 @@ def place_start(
     return _start(grid, channels, name, r, c, moved)
 
 
+def starts_problem(starts: Sequence[Start]) -> str | None:
+    """Why lahars cannot run from these points, and what to change."""
+    if not starts:
+        return (
+            "No stream leaves the energy cone inside this area. Use a larger area, "
+            "a steeper cone (higher H/L) or a lower stream threshold, or set the "
+            "starting points yourself."
+        )
+    if len(starts) > MAX_STARTS:
+        return (
+            f"{len(starts)} streams leave the energy cone; the limit is {MAX_STARTS}. "
+            "Use a higher stream threshold, or set the starting points yourself."
+        )
+    return None
+
+
 def run_flows(
     grid: Grid,
     channels: Channels,
@@ -198,17 +214,8 @@ def run_flows(
         LaharError: Without starting points, or with more than :data:`MAX_STARTS`.
         RunCancelled: When ``should_cancel`` says so.
     """
-    if not starts:
-        raise LaharError(
-            "No stream leaves the energy cone inside this area. Use a larger area, "
-            "a steeper cone (higher H/L) or a lower stream threshold, or set the "
-            "starting points yourself."
-        )
-    if len(starts) > MAX_STARTS:
-        raise LaharError(
-            f"{len(starts)} streams leave the energy cone; the limit is {MAX_STARTS}. "
-            "Use a higher stream threshold, or set the starting points yourself."
-        )
+    if problem := starts_problem(starts):
+        raise LaharError(problem)
     ny, nx = grid.ny, grid.nx
     scratch = np.zeros((ny, nx), bool)
     flows: list[Flow] = []

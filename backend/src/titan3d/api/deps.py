@@ -9,6 +9,7 @@ from titan3d.api.auth import bearer_token
 from titan3d.db.tokens import TokenRecord, TokenRepository
 from titan3d.api.errors import Unauthorized
 from titan3d.api.controllers.dem_controller import DemController
+from titan3d.api.controllers.lahar_controller import LaharController
 from titan3d.api.controllers.system_controller import SystemController
 from titan3d.api.controllers.scenario_controller import ScenarioController
 from titan3d.api.controllers.simulation_controller import SimulationController
@@ -27,6 +28,11 @@ def get_dems(request: Request) -> DemController:
 def get_simulations(request: Request) -> SimulationController:
     """Simulation controller."""
     return request.app.state.simulations
+
+
+def get_lahars(request: Request) -> LaharController:
+    """Lahar controller."""
+    return request.app.state.lahars
 
 
 def get_system(request: Request) -> SystemController:
@@ -56,6 +62,7 @@ def current_token(request: Request) -> TokenRecord:
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DemsDep = Annotated[DemController, Depends(get_dems)]
 SimulationsDep = Annotated[SimulationController, Depends(get_simulations)]
+LaharsDep = Annotated[LaharController, Depends(get_lahars)]
 ScenariosDep = Annotated[ScenarioController, Depends(get_scenarios)]
 TokensDep = Annotated[TokenRepository, Depends(get_tokens)]
 CurrentTokenDep = Annotated[TokenRecord, Depends(current_token)]

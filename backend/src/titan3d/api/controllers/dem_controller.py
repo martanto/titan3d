@@ -339,11 +339,11 @@ class DemController:
 
     # ---------------------------------------------------------------- delete
     def delete(self, dem_id: str) -> None:
-        """Delete a DEM that no simulation uses."""
+        """Delete a DEM that no simulation or lahar uses."""
         rec = self.record(dem_id)
         if rec.status == "processing":
             raise Conflict("The DEM is still being stitched.")
         if self.repo.job_count(dem_id):
-            raise Conflict("Simulations use this DEM; delete them first.")
+            raise Conflict("Simulations or lahars use this DEM; delete them first.")
         self.repo.delete(dem_id)
         shutil.rmtree(self.dem_dir(dem_id), ignore_errors=True)

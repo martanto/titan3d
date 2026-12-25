@@ -28,6 +28,7 @@ from titan3d.api.routes import (
     queue,
     token,
     health,
+    lahars,
     system,
     scenarios,
     simulations,
@@ -37,6 +38,7 @@ from titan3d.db.database import Database
 from titan3d.db.migration import prepare
 from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.controllers.dem_controller import DemController
+from titan3d.api.controllers.lahar_controller import LaharController
 from titan3d.api.controllers.system_controller import SystemController
 from titan3d.api.controllers.scenario_controller import ScenarioController
 from titan3d.api.controllers.simulation_controller import SimulationController
@@ -49,6 +51,8 @@ debris avalanches) on uploaded DEMs.
 Typical flow: upload or pick a DEM (`/dems`), submit a scenario
 (`POST /simulations`), poll its progress (`GET /simulations/{id}`), then load
 the viewer bundle (`/simulations/{id}/result`) and GIS artifacts.
+
+Lahar zones after LaharZ (`/lahars`) work the same way and need only a DEM.
 """
 
 
@@ -110,6 +114,7 @@ def create_app(
                 app.state.simulations = SimulationController(
                     settings, dems_ctl, dispatcher
                 )
+                app.state.lahars = LaharController(settings, dems_ctl, dispatcher)
                 app.state.scenarios = ScenarioController()
                 app.state.system = SystemController(
                     settings, dispatcher, frontend_mounted=frontend_mounted
@@ -178,6 +183,7 @@ def create_app(
         capabilities.router,
         dems.router,
         simulations.router,
+        lahars.router,
         scenarios.router,
         system.router,
         token.router,

@@ -140,7 +140,7 @@ A finished run opens on the maximum flow depth of the whole run, in plan view on
 - **Server:** disk (the partition of the output folder), memory (without reclaimable cache) and CPU. Disk and memory warn from 80 % and are critical from 90 %; CPU warns from 80 % and is critical from 95 %.
 - **Services:** the database, the queue (running, queued, worker processes, failed or interrupted in the last 24 h), the Numba kernels and the DEM store.
 - **Original Titan2D engine (optional):** a checklist of Docker, its engine, the runtime image and the toolchain, with a fix for each missing item. It does not change the overall condition.
-- **Storage:** the size of runs, DEMs, SQLite files, logs, backups and caches. **Clear caches** removes only terrain previews and playback bundles, which titan3d rebuilds when needed.
+- **Storage:** the size of runs, DEMs, SQLite files, logs, backups and caches. **Clear caches** removes only terrain previews, streams and playback bundles, which titan3d rebuilds when needed.
 
 Programs can read [readiness and the queue](API-Reference.md#health) from the API.
 

@@ -3,6 +3,7 @@
 Commands:
     titan3d stitch-dem   Stitch GeoTIFF tiles into one mosaic.
     titan3d run          Run a scenario headless from a YAML config.
+    titan3d lahar run    Find lahar zones from a YAML config.
     titan3d serve        Start the API and frontend server.
     titan3d api serve    Start the API-only server.
     titan3d env init     Create the .env settings file.
@@ -94,6 +95,19 @@ def init_config(out_path: Path) -> None:
 
     out_path.write_text(scenario_to_yaml(ScenarioRequest()), encoding="utf-8")
     click.echo(f"wrote {out_path}")
+
+
+def _run_dir(out_dir: Path | None) -> Path:
+    """Folder for the results of a run (default: output/runs/cli-<timestamp>)."""
+    from datetime import datetime
+
+    from titan3d.config import get_settings
+
+    if out_dir is None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        out_dir = get_settings().runs_dir / f"cli-{stamp}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return out_dir
 
 
 def _resolve_mosaic(dem: Path, out_dir: Path) -> Path:
@@ -225,12 +239,7 @@ def run(
         # Report a missing runtime before stitching tiles or creating outputs.
         if problem := native_runtime_problem(get_settings()):
             raise click.ClickException(problem)
-    if out_dir is None:
-        from datetime import datetime
-
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        out_dir = get_settings().runs_dir / f"cli-{stamp}"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = _run_dir(out_dir)
     setup_logging("INFO", out_dir / "run.log")
     mosaic = _resolve_mosaic(dem, out_dir)
     prepared = None
@@ -264,6 +273,66 @@ def run(
         material=prepared,
     )
     click.echo(json.dumps(summary, indent=2))
+
+
+@main.group("lahar")
+def lahar() -> None:
+    """Find the areas that lahars can cover, after LaharZ."""
+
+
+@lahar.command("run")
+@click.option(
+    "-c",
+    "--config",
+    "config_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    required=True,
+    help="Lahar YAML file.",
+)
+@click.option(
+    "--dem",
+    type=click.Path(exists=True, path_type=Path),
+    required=True,
+    help="Mosaic GeoTIFF or directory of tiles.",
+)
+@click.option(
+    "-o",
+    "--out",
+    "out_dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Directory for run artifacts (default: output/runs/cli-<timestamp>).",
+)
+def lahar_run(config_path: Path, dem: Path, out_dir: Path | None) -> None:
+    """Find lahar zones headless and write them to OUT. Needs only a DEM."""
+    from titan3d.logging import setup_logging
+    from titan3d.api.workers.lahar_runner import execute_lahar
+    from titan3d.api.schemas.scenario_yaml import lahar_from_yaml
+
+    try:
+        req = lahar_from_yaml(config_path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    out_dir = _run_dir(out_dir)
+    setup_logging("INFO", out_dir / "run.log")
+    shown = -1
+
+    def progress(done: float, elapsed: float, eta: float | None) -> None:
+        nonlocal shown
+        if (step := int(done * 10)) > shown:
+            shown = step
+            left = f"  eta {eta:5.1f} s" if eta is not None else ""
+            click.echo(f"{done:4.0%}  wall {elapsed:7.1f} s{left}")
+
+    try:
+        mosaic = _resolve_mosaic(dem, out_dir)
+        summary = execute_lahar(
+            req, mosaic, out_dir, dem_name=str(mosaic), on_progress=progress
+        )
+    except ValueError as exc:  # the DEM or the settings give no lahar
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(summary, indent=2))
+    click.echo(f"wrote {out_dir}")
 
 
 @main.group("titan2d")

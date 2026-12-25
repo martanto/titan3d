@@ -331,7 +331,7 @@ export function mountSystem(page: HTMLElement): () => void {
         h(
           "p",
           { class: "text-muted text-sm" },
-          "Clearing removes terrain previews and playback bundles only; runs, DEMs and downloads are kept and the caches are rebuilt when next opened.",
+          "Clearing removes terrain previews, streams and playback bundles only; runs, DEMs and downloads are kept and the caches are rebuilt when next opened.",
         ),
         h(
           "button",

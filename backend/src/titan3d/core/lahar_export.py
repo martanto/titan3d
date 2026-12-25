@@ -135,18 +135,22 @@ def points_geojson(points: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return _collection("starting_points", features)
 
 
-def proximal_geojson(grid: Grid, cone: Cone, hl: float) -> dict[str, Any]:
-    """The proximal hazard zone inside the energy cone."""
+def cone_properties(grid: Grid, cone: Cone, hl: float) -> dict[str, Any]:
+    """The numbers of an energy cone."""
     lon, lat = _lonlat(grid, [cone.apex])[0]
-    properties = {
+    return {
         "hl": hl,
         "area_km2": round(float(cone.zone.sum()) * grid.dx**2 / 1e6, 4),
         "apex_lon": lon,
         "apex_lat": lat,
     }
+
+
+def proximal_geojson(grid: Grid, cone: Cone, hl: float) -> dict[str, Any]:
+    """The proximal hazard zone inside the energy cone."""
     feature = {
         "type": "Feature",
-        "properties": properties,
+        "properties": cone_properties(grid, cone, hl),
         "geometry": _outline(grid, np.flatnonzero(cone.zone)),
     }
     return _collection("proximal_zone", [feature])

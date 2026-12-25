@@ -88,7 +88,11 @@ def scenario_from_yaml(text: str) -> ScenarioRequest:
 
 def lahar_to_yaml(req: LaharRequest) -> str:
     """Serialise the settings of a lahar to commented YAML."""
-    usage = ["# Settings of lahar zones, after LaharZ: area only, no depth or speed."]
+    usage = [
+        "# Settings of lahar zones, after LaharZ: area only, no depth or speed.",
+        "# Run them again:",
+        f"#   {COMMAND} lahar run --config this-file.yaml --dem PATH",
+    ]
     return _to_yaml(req, "lahar", usage)
 
 

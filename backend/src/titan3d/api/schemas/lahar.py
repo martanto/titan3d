@@ -4,13 +4,14 @@ A lahar needs only a DEM. It has no solver settings and no simulated time: Lahar
 the area that a volume covers, not its depth, speed or arrival time.
 """
 
-from typing import Literal, Annotated
+from typing import Any, Self, Literal, Annotated
 
-from pydantic import Field, model_validator
+from pydantic import Field, BaseModel, model_validator
 
 from titan3d.laharz.zones import COEFFICIENTS, Diagonal, FlowType
 from titan3d.laharz.hydrology import FlowDirections
 from titan3d.api.schemas.scenario import Lat, Lon, PointIn, DomainIn, _Model
+from titan3d.api.schemas.simulation import GridOut, JobStatus
 
 
 Volume = Annotated[float, Field(gt=0, le=1e10, description="Lahar volume [m³]")]
@@ -38,8 +39,8 @@ class EnergyConeIn(_Model):
     )
 
 
-class LaharRequest(_Model):
-    """A complete configuration of lahar zones."""
+class LaharPreviewRequest(_Model):
+    """Settings of lahar zones. A preview shows the streams before any point is set."""
 
     schema_version: Literal[1] = 1
     name: str = Field("Lahar", min_length=1, max_length=120)
@@ -116,9 +117,12 @@ class LaharRequest(_Model):
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "LaharRequest":
-        if self.energy_cone is None and not self.points:
-            raise ValueError("Set energy_cone, or add at least one starting point")
+    def _check(self) -> Self:
+        if self.energy_cone is None and not self.points and not self._centred:
+            raise ValueError(
+                "Set energy_cone, or add at least one starting point; a preview also "
+                "accepts domain.center_lon and domain.center_lat"
+            )
         if len({p.name for p in self.points}) != len(self.points):
             raise ValueError("Give each starting point its own name")
         if len(set(self.volumes_m3)) != len(self.volumes_m3):
@@ -132,6 +136,10 @@ class LaharRequest(_Model):
                 "set both domain.center_lon and domain.center_lat, or neither"
             )
         return self
+
+    @property
+    def _centred(self) -> bool:
+        return self.domain.center_lon is not None and self.domain.center_lat is not None
 
     @property
     def coefficients(self) -> tuple[float, float]:
@@ -149,3 +157,78 @@ class LaharRequest(_Model):
             return d.center_lon, d.center_lat
         at = self.energy_cone or self.points[0]
         return at.lon, at.lat
+
+
+class LaharRequest(LaharPreviewRequest):
+    """A complete configuration of lahar zones."""
+
+    @model_validator(mode="after")
+    def _check_start(self) -> Self:
+        if self.energy_cone is None and not self.points:
+            raise ValueError("Set energy_cone, or add at least one starting point")
+        return self
+
+
+class LaharProgressOut(BaseModel):
+    """Live progress of a lahar run."""
+
+    fraction: float = Field(description="Finished share of the work, 0 to 1")
+    elapsed_s: float = Field(description="Calculation time so far [s]")
+    eta_s: float | None = Field(description="Rough remaining time [s], or null")
+
+
+class _LaharJob(BaseModel):
+    id: str
+    name: str
+    dem_id: str
+    status: JobStatus
+    progress: LaharProgressOut
+    parent_job_id: str | None = Field(None, description="The run this one repeats")
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+    cancel_requested: bool = False
+
+
+class LaharOut(_LaharJob):
+    """A lahar run."""
+
+    request: LaharRequest = Field(description="The settings, with all defaults")
+    provenance: dict[str, Any] | None = Field(
+        None, description="Versions and DEM checksum; null until the run starts"
+    )
+    grid: GridOut | None = Field(None, description="Null until the run starts")
+    artifacts: list[str] = Field(
+        default_factory=list, description="Downloadable artifact names"
+    )
+
+
+class LaharSummary(_LaharJob):
+    """A lahar run in the list; get the run itself for its settings and files."""
+
+    flow_type: str | None = Field(description="Flow type; null when unreadable")
+    volumes_m3: list[float] | None = Field(description="Volumes; null when unreadable")
+    dx: float | None = Field(description="Grid spacing [m]; null until the run starts")
+    grid_shape: tuple[int, int] | None = Field(
+        description="Rows and columns; null until the run starts"
+    )
+
+
+class LaharPage(BaseModel):
+    """One page of the list of lahars, newest first."""
+
+    items: list[LaharSummary]
+    total: int = Field(description="Lahars that match the filter, on all pages")
+    limit: int
+    offset: int
+
+
+class LaharCreated(BaseModel):
+    """Response to a submitted lahar."""
+
+    id: str
+    status: JobStatus
+    dx: float = Field(description="Grid spacing [m]")
+    grid_shape: tuple[int, int] = Field(description="Rows and columns")
+    estimated_cells: int

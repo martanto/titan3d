@@ -21,7 +21,7 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | "The tiles are probably too far apart" | The upload mixes distant areas. Upload each area as a separate DEM. |
 | Upload fails: "CRS missing and bounds are not longitude/latitude" | Add a CRS to the GeoTIFF (for example `gdal_edit.py -a_srs EPSG:32749 tile.tif`). |
 | "…% of the domain has no elevation data" | Shrink the domain extents on the named side, or use a DEM that covers the runout path. |
-| "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`; `titan3d run` has no limit. |
+| "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`, or `TITAN3D_MAX_LAHAR_CELLS` for lahars; `titan3d run` and `titan3d lahar run` have no limit. |
 | The first run waits in "Compiling solver kernels" | Numba compiles once (about 10 s) and caches the result. |
 | A run shows *interrupted* | The server stopped during the run. Press **Run again**. |
 | A run fails with "Stopped after 6 h, the time limit of this server" | Use a coarser grid or a shorter time, or raise `TITAN3D_MAX_RUN_HOURS`. Its saved states are kept. |

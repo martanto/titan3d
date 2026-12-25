@@ -37,6 +37,7 @@ from titan3d.api.schemas.system import (
 )
 from titan3d.api.schemas.scenario import Engine
 from titan3d.api.workers.dispatcher import Dispatcher
+from titan3d.api.workers.lahar_preview import CHANNEL_CACHE
 from titan3d.api.workers.titan2d_setup import Requirement, titan2d_requirements
 from titan3d.api.workers.native_titan2d import (
     native_runtime_problem,
@@ -50,8 +51,12 @@ DISK_MEMORY = Thresholds(warning=0.80, critical=0.90)
 CPU = Thresholds(warning=0.80, critical=0.95)
 _RANK = {"normal": 0, "warning": 1, "critical": 2}
 _STARTED = time.time()
-# regenerable caches: terrain previews and playback bundles are rebuilt on request
-_CACHE_GLOBS = (("dems", "preview_*.json.gz"), ("runs", "bundle_*.json.gz"))
+# regenerable caches: previews, streams and playback bundles are rebuilt on request
+_CACHE_GLOBS = (
+    ("dems", "preview_*.json.gz"),
+    ("dems", CHANNEL_CACHE),
+    ("runs", "bundle_*.json.gz"),
+)
 
 
 def human_bytes(n: float) -> str:
@@ -420,7 +425,7 @@ class SystemController:
             StorageItem(
                 key="caches",
                 label="Playback and preview caches",
-                description="Terrain previews and playback bundles, rebuilt on request",
+                description="Terrain previews, streams and playback bundles, rebuilt on request",
                 files=cache_files,
                 bytes=cache_bytes,
                 size=human_bytes(cache_bytes),
@@ -485,6 +490,7 @@ class SystemController:
             ],
             limits=LimitsOut(
                 max_cells=self.settings.max_cells,
+                max_lahar_cells=self.settings.max_lahar_cells,
                 max_run_hours=self.settings.max_run_hours,
             ),
         )
@@ -539,7 +545,7 @@ class SystemController:
             return out
 
     def clear_caches(self) -> CacheClearOut:
-        """Delete terrain previews and playback bundles (rebuilt on next request)."""
+        """Delete previews, streams and playback bundles (rebuilt on next request)."""
         files = size = 0
         for sub, pattern in _CACHE_GLOBS:
             for p in (self.settings.output_dir / sub).rglob(pattern):
