@@ -4,10 +4,11 @@ import { FLOW_NAMES } from "../app/lahar";
 import { loadCombined, loadLaharResult, type Combined, type CombinedAreas, type LaharFlow, type LaharPoint, type LaharResult } from "../data/bundle";
 import { toLonLat } from "../geo/utm";
 import type { MapPoint, PickInfo } from "../scene/engine";
-import { COMBINED_TOKENS, ZONE_RIM, combinedClass, depthScale, sizeOf, smallestSize, zoneTexels, zoneTokens } from "../scene/lahar";
+import { CHANCE_LEVELS, COMBINED_TOKENS, ZONE_RIM, chanceRamp, chanceTexels, combinedClass, depthScale, sizeOf, smallestSize, zoneTexels, zoneTokens } from "../scene/lahar";
 import { h, icon, kids, toast } from "./dom";
 import { keepInput, seg } from "./fields";
 import { dateTime, duration, km2, lonLat, num, rounded, sharesText, volumeList, volumeText, volumesText } from "./format";
+import { LaharSectionView } from "./lahar-section";
 import { editLaharAsNew, runLaharAgain } from "./run-actions";
 import { Folds } from "./section";
 import type { MapKey, ProbeRows, Stage } from "./stage";
@@ -17,6 +18,8 @@ const FILES: [LaharArtifact, string, string][] = [
   ["zones.tif", "Zones", "GeoTIFF, full resolution"],
   ["zones.geojson", "Zones", "GeoJSON, WGS 84"],
   ["zones.kml", "Zones", "KML for Google Earth"],
+  ["probability.tif", "Chance", "GeoTIFF, a band per volume"],
+  ["probability.geojson", "Chance", "GeoJSON, 5, 50 and 95% lines"],
   ["points.geojson", "Starting points", "GeoJSON, WGS 84"],
   ["proximal_zone.geojson", "Energy cone", "GeoJSON, WGS 84"],
   ["streams.tif", "Streams", "GeoTIFF, full resolution"],
@@ -33,6 +36,7 @@ const COMBINED_FILES: [CombinedFile, string, string][] = [
 const CLASS_NAMES = ["Titan3D flow only", "Lahar only", "Titan3D flow and lahar"];
 /** What the map shows of a Titan3D run. */
 type FlowMode = "zones" | "depth" | "combined";
+const CHANCE_LIMITS = "Chance if a lahar starts, not how likely one is. Scatter of the equations only. Not an official hazard map.";
 const NAMED_POINTS = 10; // on the map; there can be hundreds
 const TABLE_ROWS = 10;
 const folds = new Folds(["zones", "lahars", "flow"]);
@@ -68,6 +72,8 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
   let sizes: number[] = []; // volumes, or shares of the deposit when a Titan3D run feeds the lahar
   let hidden = new Set<number>(); // sizes left out of the map
   let point: string | null = null; // null: all points
+  let chanceOn = false; // the chance of one size, for all points, instead of the zones
+  let chanceSize = 0;
   let tableSize = 0;
   let allRows = false;
   let band: Uint8Array = new Uint8Array(0);
@@ -81,6 +87,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
   let flowScale = 1;
   let flowError: string | null = null;
   let flowLoad: AbortController | null = null;
+  let section: LaharSectionView | null = null;
   const layers = { streams: false, cone: true, points: true };
 
   const flows = (): LaharFlow[] => result!.meta.flows;
@@ -89,14 +96,27 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
   const sizeText = (v: number) => (linked() ? sharesText([v]) : volumeText(v));
   const sizeList = (list: number[]) => (linked() ? `${sharesText(list)} of the deposit` : volumeList(list));
   /** The Titan3D run on the map now. */
-  const flow = () => (combined && mode !== "zones" ? { combined, mode, vmax: flowScale } : null);
+  const flow = () => (combined && mode !== "zones" && !chanceOn ? { combined, mode, vmax: flowScale } : null);
   const largestFirst = (list: LaharPoint[]) => [...list].sort((a, b) => (b.deposit_m3 ?? b.upstream_km2) - (a.deposit_m3 ?? a.upstream_km2));
   const shownSizes = () => sizes.filter((v) => !hidden.has(v));
+
+  const chanceIndex = () => sizes.indexOf(chanceSize);
+  /** Share of the lahars behind the chance of this size that the terrain edge cut off. */
+  function cutShare(): number {
+    const cut = result!.meta.uncertainty!.cut_off.filter((_, f) => sizeOf(flows()[f]) === chanceSize);
+    return cut.length ? cut.reduce((a, b) => a + b, 0) / cut.length : 0;
+  }
+  /** A share as whole per cent that never turns some into none, or part into all. */
+  const percentOf = (share: number) => (share > 0 && share < 0.01 ? "under 1%" : share > 0.99 && share < 1 ? "over 99%" : `${num(100 * share)}%`);
+  /** "a lahar of 1 million m³" */
+  const oneLahar = () => (linked() ? `a lahar with ${sizeText(chanceSize)} of the deposit upstream` : `a lahar of ${sizeText(chanceSize)}`);
 
   // ----------------------------------------------------------------- map
   /** Draw what the filters leave. */
   function draw(): void {
     if (!result) return;
+    stage.scene.setMarkers([], undefined, section?.gauges() ?? []);
+    if (chanceOn) { drawChance(); return; }
     band = smallestSize(result, sizes, (f) => isShown(flows()[f]));
     const over = flow();
     // the cone is too close to the colours of the flow to show both
@@ -111,6 +131,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
       ...(cone && result.proximal ? [{ symbol: "area", colour: "var(--cone)", text: "Energy cone" } as const] : []),
       ...(layers.streams ? [{ symbol: "line", colour: "var(--stream)", text: "Stream" } as const] : []),
       ...(layers.points ? [{ symbol: "point", colour: "var(--start)", text: "Starting point" } as const] : []),
+      ...(section?.active ? [{ symbol: "line", colour: "var(--accent)", text: "Cross-section" } as const] : []),
     ];
     stage.setColourbar(over?.mode === "depth" ? { mode: "max", vmax: flowScale, title: "Titan3D: maximum flow depth (m)", note: "deeper flow has the darkest colour", noOutline: true } : null);
     stage.setMapKey(key, over?.mode === "combined" ? "Ground covered by" : !shownSizes().length ? "" : sizes.length === 1 ? "Ground that lahars can cover"
@@ -118,7 +139,29 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
     drawText();
   }
 
+  function drawChance(): void {
+    stage.scene.setOverlay(chanceTexels(result!, result!.chance![chanceIndex()], layers), ZONE_RIM);
+    stage.scene.setPoints(mapPoints());
+    stage.setMapKey([
+      ...(layers.cone && result!.proximal ? [{ symbol: "area", colour: "var(--cone)", text: "Energy cone" } as const] : []),
+      ...(layers.streams ? [{ symbol: "line", colour: "var(--stream)", text: "Stream" } as const] : []),
+      ...(layers.points ? [{ symbol: "point", colour: "var(--start)", text: "Starting point" } as const] : []),
+      ...(section?.active ? [{ symbol: "line", colour: "var(--accent)", text: "Cross-section" } as const] : []),
+    ]);
+    stage.setScale({
+      title: `Chance of being covered, ${sizeText(chanceSize)}${linked() ? " of the deposit" : ""}`,
+      bytes: chanceRamp(),
+      ticks: CHANCE_LEVELS.map((p) => ({ at: p / 100, text: `${p}%` })),
+      notes: ["If a lahar starts, not how likely one is.", "Lines at 5, 50 and 95% appear as you zoom in."],
+    });
+    drawText();
+  }
+
   function mapPoints(): MapPoint[] {
+    return [...(section?.places() ?? []), ...startPoints()];
+  }
+
+  function startPoints(): MapPoint[] {
     if (!layers.points) return [];
     const { points } = result!.meta;
     if (point !== null) return points.filter((p) => p.name === point).map((p) => ({ kind: "start", x: p.x, y: p.y, label: p.name, selected: true }));
@@ -146,6 +189,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
 
   function drawText(): void {
     if (!result) return;
+    if (chanceOn) { drawChanceText(); return; }
     const list = flows().filter(isShown);
     const cut = list.filter((f) => !f.complete).length;
     const badges: { text: string; warn?: boolean }[] = [];
@@ -158,6 +202,31 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
     stage.setCaption(caption(list, cut), "Figure.", limits());
   }
 
+  function drawChanceText(): void {
+    const cut = cutShare();
+    stage.setBadges([
+      { text: `Chance for ${oneLahar()}` },
+      ...(cut ? [{ text: `${percentOf(cut)} of these lahars cut off by the terrain edge`, warn: true }] : []),
+      ...(stage.scene.view === "oblique" && vex !== 1 ? [{ text: `Vertical exaggeration ${vex.toFixed(1)}×`, warn: true }] : []),
+    ]);
+    stage.setCaption(chanceCaption(cut), "Figure.", CHANCE_LIMITS);
+  }
+
+  function chanceCaption(cut: number): string {
+    const m = result!.meta;
+    const u = m.uncertainty!;
+    const areas = u.sizes[chanceIndex()].area_km2;
+    return [
+      `Chance that ${oneLahar()} covers the ground if it starts at ${m.points.length === 1 ? "the starting point" : `one of ${num(m.points.length)} starting points; where several reach the ground, the largest chance of any one`}, for “${job.name}” on ${m.dem} (${m.crs}).`,
+      `At least ${u.levels_percent.map((p, i) => `${p}%: ${km2(areas[i])}`).join("; ")}.`,
+      `Share of ${num(u.samples)} lahars per starting point, with section and area limits that scatter independently (an assumption) by factors of error of ${u.section_factor} and ${u.area_factor} (${u.published ? "Griswold and Iverson, 2008" : "set by the user"}).`,
+      cut ? `${percentOf(cut)} of these lahars are cut off by the edge of the terrain: the chance beyond it is unknown, and near it the chance can be too low.` : "",
+      section?.caption() ?? "",
+      ...methodText(),
+      CHANCE_LIMITS,
+    ].filter(Boolean).join(" ");
+  }
+
   /** What the reader must know: it stays visible when the caption is folded. */
   const limits = () => (flow()
     ? "The flow and the lahars come from different methods. Not an official hazard map."
@@ -165,10 +234,8 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
 
   function caption(list: LaharFlow[], cut: number): string {
     const m = result!.meta;
-    const prov = m.provenance;
     const from = point !== null ? pointName(point) : count(m.points.length, "starting point");
     const cone = m.energy_cone;
-    const sha = typeof prov.dem_sha256 === "string" ? prov.dem_sha256.slice(0, 12) : "—";
     const over = flow();
     const sim = over?.combined.meta;
     const all = point === null && !hidden.size;
@@ -184,14 +251,26 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
       hidden.size ? `Not shown: ${sizeList(sizes.filter((v) => hidden.has(v)))}.` : "",
       point !== null && m.points.length > 1 ? `The other ${count(m.points.length - 1, "starting point")} are not shown.`.replace("point are", "point is") : "",
       cut ? `${num(cut)} of ${count(list.length, "zone")} ${cut === 1 ? "is" : "are"} cut off by the edge of the terrain.` : "",
+      section?.caption() ?? "",
+      ...methodText(),
+      limits(),
+    ].filter(Boolean).join(" ");
+  }
+
+  /** Method, starting points, grid and origin: the same for zones and chance. */
+  function methodText(): string[] {
+    const m = result!.meta;
+    const prov = m.provenance;
+    const cone = m.energy_cone;
+    const sha = typeof prov.dem_sha256 === "string" ? prov.dem_sha256.slice(0, 12) : "—";
+    return [
       `LaharZ method (Schilling, 1998), rewritten after LaharZ 2.1.4 (Blair, 2024): ${FLOW_NAMES[m.flow_type].toLowerCase()}, c1 = ${m.c1}, c2 = ${m.c2}, ${m.diagonal === "corrected" ? "corrected diagonal sections" : "diagonal sections as in LaharZ"}, water to the ${m.flow_directions === "laharz" ? "lowest neighbour" : "steepest slope"}.`,
       m.source ? `Starting points: where streams leave the flow of the Titan3D run “${m.source.title}” (${m.source.simulation_id}) for the last time. Volume: deposit upstream × share${m.source.bulking_factor === 1 ? "" : ` × bulking factor ${m.source.bulking_factor}`}${m.source.add_deposit_to_terrain ? ", with the deposit on the terrain" : ""}.` : "",
       cone ? `Starting points: where streams leave an energy cone with H/L ${cone.hl} from ${lonLat(cone.apex_lon, cone.apex_lat)}.` : "",
       `Grid ${num(m.grid.dx, 1)} m (${num(m.grid.nx)} × ${num(m.grid.ny)} cells)${m.stride > 1 ? `, drawn with ${num(m.dx, 1)} m cells, coloured when any part is covered` : ""}.`,
       `Terrain: ${surfaceNote(stage.scene.surface)}${stage.scene.contoursOn ? ", with contours" : ""}${stage.scene.view === "plan" ? "" : `; perspective view, vertical exaggeration ${vex.toFixed(1)}×`}.`,
       `titan3d ${prov.titan3d_version ?? ""} (${prov.git_commit ?? "—"}), DEM sha256 ${sha}…, lahar ${job.id}.`,
-      limits(),
-    ].filter(Boolean).join(" ");
+    ];
   }
 
   /** Whether an ascending list of cells holds a cell. */
@@ -208,6 +287,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
   function probe(p: PickInfo): ProbeRows | null {
     const crs = result?.meta.crs;
     if (!result || !crs) return null;
+    if (chanceOn) return chanceProbe(p, crs);
     const v = band[p.k];
     const over = flow();
     const depth = over ? (over.combined.depthQ[p.k] / 255) ** 2 * over.combined.meta.hmax : 0;
@@ -226,15 +306,70 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
     ];
   }
 
+  function chanceProbe(p: PickInfo, crs: string): ProbeRows {
+    const v = result!.chance![chanceIndex()][p.k];
+    const { samples } = result!.meta.uncertainty!;
+    return [
+      ["Position", lonLat(...toLonLat(crs, p.x, p.y))],
+      ["Elevation", `${num(p.z)} m a.s.l.`],
+      [linked() ? "Share" : "Volume", sizeText(chanceSize)],
+      ["Chance", !v ? `none of ${num(samples)} lahars` : v === 100 ? `all ${num(samples)} lahars` : v === 1 ? "under 2%" : `${v}%`],
+      ...(result!.proximal && layers.cone ? [["Energy cone", result!.proximal[p.k] ? "inside" : "outside"] as [string, string]] : []),
+    ];
+  }
+
   // --------------------------------------------------------------- panel
+  /** The chance is for all points together, so choosing one goes back to the zones. */
+  function showChance(on: boolean): void {
+    const reframe = on && point !== null;
+    chanceOn = on;
+    if (on) point = null;
+    draw();
+    if (reframe) frame();
+    refresh();
+    if (reframe) section?.followPoint();
+  }
+
   function choosePoint(name: string | null): void {
+    chanceOn = false;
     point = name;
     draw();
     frame();
     refresh();
+    section?.followPoint();
   }
 
   function zonesContent(): (HTMLElement | null)[] {
+    if (!result!.chance) return zoneList();
+    return [
+      seg("Map", [["zones", "Zones"], ["chance", "Chance"]], chanceOn ? "chance" : "zones", (v) => showChance(v === "chance")),
+      ...(chanceOn ? chanceContent() : zoneList()),
+    ];
+  }
+
+  function chanceContent(): (HTMLElement | null)[] {
+    const { points, uncertainty } = result!.meta;
+    const u = uncertainty!;
+    const cut = cutShare();
+    return [
+      sizes.length > 1 ? h("div", { class: "field inline-field" },
+        h("label", { for: "chance-size" }, linked() ? "Share" : "Volume"),
+        h("select", { id: "chance-size", onchange: (e: Event) => { chanceSize = Number((e.target as HTMLSelectElement).value); draw(); refresh(); } },
+          sizes.map((v) => h("option", { value: v, selected: v === chanceSize }, sizeText(v))))) : null,
+      h("table", { class: "measure-table lahar-table" },
+        h("caption", { class: "sr-only" }, `Area with at least each chance, for each ${linked() ? "share" : "volume"}`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, linked() ? "Share" : "Volume"),
+          u.levels_percent.map((p) => h("th", { scope: "col", class: "text-right" }, `≥ ${p}%`)))),
+        h("tbody", {}, u.sizes.map((row, i) => h("tr", { "aria-current": sizes[i] === chanceSize ? "true" : undefined },
+          h("th", { scope: "row" }, sizeText(sizes[i])), row.area_km2.map((a) => h("td", { class: "text-right" }, km2(a))))))),
+      cut ? h("p", { class: "note text-warn" }, `${percentOf(cut)} of the lahars for ${sizeText(chanceSize)} reach the edge of the terrain. The chance beyond it is unknown, and near it the chance can be too low.`) : null,
+      h("p", { class: "note" }, h("strong", {}, `This is the chance if ${oneLahar()} starts, not the chance that one happens.`),
+        points.length > 1 ? " Where lahars from several points reach the ground, it is the largest chance of any one of them." : ""),
+      h("p", { class: "hint" }, `It covers the scatter of the two LaharZ equations only, not the volume or the terrain. Section and area scatter independently, which is an assumption. Factors of error: ${u.section_factor} and ${u.area_factor}, ${u.published ? "from Griswold and Iverson (2008)" : "set by the user"}, with ${num(u.samples)} lahars per point and ${linked() ? "share" : "volume"}.`),
+    ];
+  }
+
+  function zoneList(): (HTMLElement | null)[] {
     const { points, volumes: totals, energy_cone: cone, source } = result!.meta;
     const tokens = zoneTokens(sizes.length);
     const areaOf = (v: number, i: number) => (point === null ? totals[i].area_km2 : flows().find((f) => f.point === point && sizeOf(f) === v)?.area_km2 ?? 0);
@@ -252,6 +387,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
           h("input", { type: "checkbox", id: `zone-${i}`, checked: !hidden.has(v),
             onchange: () => {
               if (!hidden.delete(v)) hidden.add(v);
+              section?.draw();
               draw();
               refresh();
             } }),
@@ -322,6 +458,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
     runId = id;
     combined = null;
     flowError = null;
+    if (id) chanceOn = false; // the chance map shows no flow
     mode = id ? next : "zones";
     refresh();
     draw();
@@ -357,7 +494,8 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
       flowError ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "Cannot show this run: "), flowError,
         h("div", { class: "mt-2" }, h("button", { type: "button", class: "btn small", onclick: () => void showRun(runId, "depth") }, "Try again"))) : null,
       ...(meta ? [
-        seg("Map", [["zones", "Zones"], ["depth", "Depth, zones"], ["combined", "Combined"]], mode, (v: FlowMode) => { mode = v; draw(); refresh(); }),
+        seg<FlowMode | "">("Map with this run", [["zones", "Zones"], ["depth", "Depth, zones"], ["combined", "Combined"]], chanceOn ? "" : mode, (v) => { mode = v || "zones"; chanceOn = false; draw(); refresh(); }),
+        chanceOn ? h("p", { class: "note" }, "The chance map does not show this run. Choose a map here to return to it.") : null,
         h("table", { class: "measure-table lahar-table combined-table" },
           h("caption", { class: "sr-only" }, "Areas that the flow and the lahars cover"),
           h("thead", {}, h("tr", {}, h("th", { scope: "col" }, linked() ? "Share" : "Volume"),
@@ -393,6 +531,33 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
   const check = (text: string, on: boolean, set: (on: boolean) => void) =>
     h("label", { class: "check" }, h("input", { type: "checkbox", checked: on, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), text);
 
+  /** The section follows the map while its part of the panel is open. */
+  function sectionFold(): HTMLElement {
+    const { points, sections } = result!.meta;
+    const longest = flows().reduce((a, b) => (b.length_km > a.length_km ? b : a));
+    section = new LaharSectionView(job, {
+      points: largestFirst(points).map((p) => p.name),
+      pointName,
+      longest,
+      sizes,
+      tokens: zoneTokens(sizes.length),
+      sizeText,
+      isHidden: (v) => hidden.has(v),
+      only: () => (point === null && points.length === 1 ? points[0].name : point),
+      available: Boolean(sections),
+      changed: draw,
+      zoomTo: (box) => stage.scene.focus(box),
+    });
+    const view = section;
+    const fold = folds.section("section", "Cross-section", null, view.root);
+    const follow = () => {
+      view.setActive(fold.open);
+      stage.onPick(view.picking ? (p) => view.pick(...toLonLat(result!.meta.crs!, p.x, p.y)) : undefined);
+    };
+    fold.addEventListener("toggle", follow);
+    return fold;
+  }
+
   function renderPanel(): void {
     const m = result!.meta;
     const r = job.request;
@@ -405,10 +570,11 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
         h("div", { class: "flex flex-wrap gap-2 mt-2" }, runLaharAgain(job.id), editLaharAsNew(job), h("a", { class: "btn small", href: "#/runs/lahar" }, "All lahars"))),
       h("div", { class: "panel-body" },
         m.warnings.length ? h("section", { class: "section" }, h("div", { class: "alert warn", role: "note" },
-          h("strong", {}, "Before you use these zones"),
+          h("strong", {}, m.uncertainty ? "Before you use these maps" : "Before you use these zones"),
           h("ul", { class: "list-disc pl-5 grid gap-1 mt-1" }, m.warnings.map((w) => h("li", {}, w))))) : null,
-        folds.section("zones", "Zones", () => (linked() ? `${sharesText(sizes)} of the deposit` : volumesText(sizes)), zones),
+        folds.section("zones", m.uncertainty ? "Zones and chance" : "Zones", () => (linked() ? `${sharesText(sizes)} of the deposit` : volumesText(sizes)), zones),
         folds.section("lahars", "Length and end", () => count(flows().length, "lahar"), lahars),
+        sectionFold(),
         folds.section("flow", "Titan3D run", () => (runId ? runs.find((x) => x.id === runId)?.text ?? runId : "None shown"), flowBox),
         folds.section("files", "Files", () => count(filesOf(job).length, "download"), laharFiles(job)),
         folds.section("display", "Display", null,
@@ -475,7 +641,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
       const first = !result;
       result = r;
       sizes = r.meta.volumes.map(sizeOf);
-      if (first) tableSize = sizes[sizes.length - 1];
+      if (first) tableSize = chanceSize = sizes[sizes.length - 1];
       combined = null; // on the cells of the old detail
       stage.scene.setMarkers([]);
       stage.scene.setTerrain(r);
@@ -483,7 +649,7 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
       stage.applySurface();
       stage.setTerrainLabel(`Terrain: ${r.meta.dem}`);
       stage.setCaptionActions([
-        h("button", { type: "button", class: "btn small", onclick: () => stage.exportFigure(`titan3d_lahar_${job.id}${flow() ? `_with_${runId}` : ""}${point === null ? "" : `_${point.replace(/[^\p{L}\p{N}]+/gu, "-")}`}.png`) },
+        h("button", { type: "button", class: "btn small", onclick: () => stage.exportFigure(`titan3d_lahar_${job.id}${chanceOn ? `_chance_${chanceSize}` : ""}${flow() ? `_with_${runId}` : ""}${point === null ? "" : `_${point.replace(/[^\p{L}\p{N}]+/gu, "-")}`}${section?.active ? "_section" : ""}.png`, (width) => section?.figure(width) ?? null) },
           icon("image"), "Export figure"),
         h("button", { type: "button", class: "btn small", onclick: async () => {
           await navigator.clipboard.writeText(stage.captionPlain);
@@ -519,6 +685,9 @@ export function mountLaharResults(stage: Stage, panel: HTMLElement, job: Lahar):
     disposed = true;
     ctrl.abort();
     flowLoad?.abort();
+    section?.dispose();
+    stage.onPick(undefined);
+    stage.scene.setMarkers([]);
     stage.hideMessage();
     stage.onViewChange = undefined;
     stage.onSurfaceChange = undefined;

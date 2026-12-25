@@ -1,5 +1,6 @@
 // Stage: WebGL scene + map furniture + colourbar + caption + probe + messages.
 // Every view is a figure: export composites map, furniture, colourbar and caption.
+import { paintPlot } from "./section-plot";
 import { FlowScene, type PickInfo, type SurfaceKind, type ViewKind } from "../scene/engine";
 import { drawFurniture } from "../scene/furniture";
 import { type FlowMode, RAMP_CITATION, RAMP_NAME, rampBytes, rampCss, depthMode } from "../scene/ramps";
@@ -17,6 +18,14 @@ export interface ColourbarSpec {
   title?: string;
   /** The field is drawn as texels: shallow flow is always left out, without an outline. */
   noOutline?: boolean;
+}
+
+/** A linear scale from 0 to 1 with colours of its own. `at` of a tick also marks a line on the map. */
+export interface OwnScale {
+  title: string;
+  bytes: Uint8Array;
+  ticks: { at: number; text: string }[];
+  notes: string[];
 }
 
 export type ProbeRows = [string, string][];
@@ -62,6 +71,7 @@ export class Stage {
   private pickHandler?: (p: PickInfo) => void;
   private probeProvider?: (p: PickInfo) => ProbeRows | null;
   private cb?: ColourbarSpec;
+  private own?: OwnScale;
   private classLegend: ClassLegend = [];
   private mapKey: MapKey = [];
   private mapKeyTitle = "";
@@ -140,7 +150,7 @@ export class Stage {
     this.scene.setTerrainMute(this.surfaceContext === "data" && k === "natural" ? 0.6 : 0);
     $("surfNatural").setAttribute("aria-pressed", String(k === "natural"));
     $("surfRelief").setAttribute("aria-pressed", String(k === "relief"));
-    if (!this.cb) this.drawClassLegend();
+    if (!this.cb && !this.own) this.drawClassLegend();
     this.onSurfaceChange?.();
   }
 
@@ -281,7 +291,7 @@ export class Stage {
 
   setClassLegend(items: ClassLegend): void {
     this.classLegend = items;
-    if (!this.cb) this.drawClassLegend();
+    if (!this.cb && !this.own) this.drawClassLegend();
   }
 
   /** Explain the symbols of a view that draws no data field; an empty key removes it. */
@@ -316,9 +326,25 @@ export class Stage {
     ];
   }
 
+  /** Scale of a field that has no ramp of its own. A map key stays above it. */
+  setScale(scale: OwnScale): void {
+    this.cb = undefined;
+    this.own = scale;
+    this.colourbar.classList.remove("map-key");
+    this.colourbar.replaceChildren(
+      ...(this.mapKey.length ? [h("div", { class: "key-above" }, ...this.keyNodes())] : []),
+      h("div", { class: "cb-title" }, scale.title),
+      h("div", { class: "cb-bar", style: `background:${bytesCss(scale.bytes)}` }),
+      h("div", { class: "cb-ticks own" }, scale.ticks.map((t) => h("span", { style: `left:${t.at * 100}%` }, t.text))),
+      h("div", { class: "cb-note" }, scale.notes.join(" ")),
+    );
+    this.colourbar.hidden = false;
+  }
+
   /** Scale of a data field. A map key, if there is one, stays above it. */
   setColourbar(spec: ColourbarSpec | null): void {
     this.cb = spec ?? undefined;
+    this.own = undefined;
     if (!spec) {
       this.drawClassLegend();
       return;
@@ -370,7 +396,8 @@ export class Stage {
 
   // ---------------------------------------------------------------- export
   /** Export the current view as a PNG figure (map + furniture + colourbar + caption). */
-  async exportFigure(filename: string): Promise<void> {
+  /** `below` draws a plot of the given width [CSS px] between the map and the caption. */
+  async exportFigure(filename: string, below?: (width: number) => SVGSVGElement | null): Promise<void> {
     const src = this.scene.snapshot();
     this.drawFurniture();
     const W = src.width;
@@ -384,7 +411,9 @@ export class Stage {
     const meas = document.createElement("canvas").getContext("2d")!;
     meas.font = `${13 * s}px ${font}`;
     const lines = wrap(meas, this.captionText, W - 2 * pad);
-    const capH = pad + lines.length * 18 * s + pad;
+    const plot = below?.(W / s - 32) ?? null;
+    const plotH = plot ? plot.viewBox.baseVal.height * s + pad : 0;
+    const capH = plotH + pad + lines.length * 18 * s + pad;
     const out = document.createElement("canvas");
     out.width = W;
     out.height = H + capH;
@@ -393,19 +422,21 @@ export class Stage {
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.drawImage(src, 0, 0);
     ctx.drawImage(this.furniture, 0, 0, W, H);
-    if (this.cb) this.drawColourbar(ctx, W - 290 * s, H - 98 * s, 270 * s, s, ink, paper, muted, font);
-    if (this.cb ? this.mapKey.length : !this.colourbar.hidden) this.exportLegend(ctx, W, this.cb ? H - 122 * s : H, s, ink, paper, font);
+    const scale = this.cb ?? this.own;
+    if (scale) this.drawColourbar(ctx, W - 290 * s, H - 98 * s, 270 * s, s, ink, paper, muted, font);
+    if (scale ? this.mapKey.length : !this.colourbar.hidden) this.exportLegend(ctx, W, scale ? H - 122 * s : H, s, ink, paper, font);
+    if (plot) paintPlot(ctx, plot, pad, H + pad, s);
     ctx.fillStyle = ink;
     ctx.font = `${13 * s}px ${font}`;
     ctx.textBaseline = "top";
-    lines.forEach((l, i) => ctx.fillText(l, pad, H + pad + i * 18 * s));
+    lines.forEach((l, i) => ctx.fillText(l, pad, H + plotH + pad + i * 18 * s));
     const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
     if (blob) download(blob, filename);
   }
 
   /** The surface classes or the map key, whichever the page shows. */
   private exportLegend(ctx: CanvasRenderingContext2D, W: number, H: number, s: number, ink: string, paper: string, font: string): void {
-    const classes = !this.cb && !this.colourbar.classList.contains("map-key");
+    const classes = !this.cb && !this.own && !this.colourbar.classList.contains("map-key");
     const all: MapKey = classes ? this.classLegend.map((c) => ({ ...c, symbol: "fill" })) : this.mapKey;
     const title = classes ? "Surface class" : this.mapKeyTitle;
     const rows = all.slice(0, LEGEND_ROWS);
@@ -445,14 +476,15 @@ export class Stage {
     muted: string,
     font: string,
   ): void {
-    const spec = this.cb!;
+    const spec = this.cb;
+    const own = this.own;
     ctx.fillStyle = paper;
     ctx.fillRect(x - 10 * s, y - 24 * s, w + 20 * s, 92 * s);
     ctx.fillStyle = ink;
     ctx.font = `600 ${12 * s}px ${font}`;
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(spec.title ?? TITLES[spec.mode][spec.plain ? 1 : 0], x, y - 8 * s);
-    const bytes = rampBytes(spec.mode);
+    ctx.fillText(spec ? (spec.title ?? TITLES[spec.mode][spec.plain ? 1 : 0]) : own!.title, x, y - 8 * s);
+    const bytes = spec ? rampBytes(spec.mode) : own!.bytes;
     for (let i = 0; i < w; i++) {
       const q = Math.round((i / (w - 1)) * 255) * 4;
       ctx.fillStyle = `rgb(${bytes[q]},${bytes[q + 1]},${bytes[q + 2]})`;
@@ -461,9 +493,20 @@ export class Stage {
     ctx.strokeStyle = ink;
     ctx.lineWidth = s;
     ctx.strokeRect(x, y, w, 12 * s);
-    const sqrtScale = depthMode(spec.mode);
     ctx.font = `${11 * s}px ${font}`;
     ctx.textBaseline = "top";
+    if (!spec) {
+      ctx.textAlign = "center";
+      for (const t of own!.ticks) {
+        ctx.fillRect(x + t.at * w - s / 2, y + 12 * s, s, 4 * s);
+        ctx.fillText(t.text, x + t.at * w, y + 18 * s);
+      }
+      ctx.textAlign = "left";
+      ctx.fillStyle = muted;
+      own!.notes.slice(0, 2).forEach((note, i) => ctx.fillText(note, x, y + (34 + 15 * i) * s));
+      return;
+    }
+    const sqrtScale = depthMode(spec.mode);
     [0, 0.25, 0.5, 0.75, 1].forEach((q, i) => {
       const v = (sqrtScale ? q * q : q) * spec.vmax;
       ctx.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
@@ -476,6 +519,12 @@ export class Stage {
     ctx.fillText(`${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]}`, x, y + 34 * s);
     ctx.fillText(RAMP_CITATION.replace("Colour maps: ", "").replace(" Scientific colour maps,", ""), x, y + 49 * s);
   }
+}
+
+/** CSS gradient of 256 RGBA samples. */
+function bytesCss(bytes: Uint8Array): string {
+  const stops = Array.from({ length: 17 }, (_, k) => 4 * Math.round((k / 16) * 255));
+  return `linear-gradient(90deg, ${stops.map((i) => `rgb(${bytes[i]} ${bytes[i + 1]} ${bytes[i + 2]})`).join(", ")})`;
 }
 
 /** Draw a key symbol in a 12 px box, as `keySymbol` shows it on the page. */

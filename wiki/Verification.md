@@ -62,7 +62,7 @@ titan3d's own two-phase (Pitman–Le) solver has **not** passed its comparison o
 
 With the settings of LaharZ 2.1.4, titan3d marks the same cells as the original program in all 368 lahars of 9 cases: 203 on small DEMs of Colima and Semeru, and 165 on DEMNAS tiles of Semeru. The energy cones, starting points, flow directions and streams are also the same.
 
-By default, titan3d corrects how LaharZ fills the sections of diagonal channels, so its zones differ: on Semeru, the two share 78 to 91% of their ground. [Lahar zones](Laharz.md#differences-from-laharz-214) explains why, and lists the [other checks](Laharz.md#checks). No zone has been compared with an observed lahar.
+By default, titan3d corrects how LaharZ fills the sections of diagonal channels, so its zones differ: on Semeru, the two share 78 to 91% of their ground. [Lahar zones](Laharz.md#differences-from-laharz-214) explains why, and lists the [other checks](Laharz.md#checks). No zone and no chance map has been compared with an observed lahar.
 
 ## Automated tests
 
@@ -81,6 +81,10 @@ By default, titan3d corrects how LaharZ fills the sections of diagonal channels,
 | Lahar streams, cones, starting points and zones against [saved LaharZ results](../backend/tests/laharz_reference/README.md) | The same cells on Colima and Semeru |
 | Corrected lahar sections in a V-shaped valley | Within 5% of the exact width in every direction |
 | Deposit of a run on the grid of a lahar | Volume within 1%, and no deposit counts twice |
+| Scatter of the lahar equations | Gives the published factors of error, and the 95% and 99% ranges of a debris flow |
+| Chance maps | 100% inside the zone and 0 outside without scatter; the same map on one or several threads |
+| Lahar cross-sections | Match the exact V-shaped valley and the cells of the zone |
+| Starting points from GeoPackage, GeoJSON and CSV | Correct positions; damaged and hostile files are refused |
 | Titan2D's source and flux operators | Match independent calculations and the original's restart data |
 | DEM stitching, CRS handling, coverage checks | Pass on synthetic tiles |
 | Runs in the database (lifecycle, concurrency, recovery), YAML round trip | Pass on SQLite and MySQL |
@@ -98,7 +102,7 @@ uv run pytest
 - **The real-terrain test** needs Semeru tiles in `dem/` and `TITAN3D_REAL_DEM=1`.
 - **The LaharZ comparison on full Semeru tiles** also needs `TITAN3D_REAL_DEM=1`, and the results of the original program: set `TITAN3D_DEMNAS_DIR` to the folder of the tiles and run `uv run python tests/build_laharz_reference.py --demnas` once.
 
-CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It also checks lint, formatting and types, checks that the committed API types are current, and builds the web app. On 24 December 2026, 624 tests passed and 1 was skipped.
+CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It also checks lint, formatting and types, checks that the committed API types are current, and builds the web app. On 25 December 2026, 884 tests passed locally and 56 were skipped: those that need MySQL or the full Semeru tiles.
 
 ## Detailed reports
 

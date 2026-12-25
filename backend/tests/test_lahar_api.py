@@ -20,7 +20,9 @@ from titan3d.api.main import create_app
 from titan3d.api.routes import lahars
 from titan3d.api.workers import lahar_preview
 from tests.test_lahar_run import AREA, COLIMA, request
+from tests.test_lahar_points import wkb, geom, package
 from titan3d.api.controllers import lahar_controller
+from titan3d.api.schemas.lahar import LaharRequest
 from titan3d.api.schemas.scenario_yaml import lahar_to_yaml
 from titan3d.api.controllers.lahar_controller import LaharController
 
@@ -77,7 +79,9 @@ def test_run_to_the_files(client: TestClient, run: dict[str, Any]) -> None:
     assert run["request"]["energy_cone"]["hl"] == 0.6
     # Every name in the route, the controller and the run is the same.
     names = list(LaharController.artifacts)
-    assert names == list(get_args(lahars.LaharArtifact)) == run["artifacts"]
+    assert names == list(get_args(lahars.LaharArtifact))
+    names = [n for n in names if not n.startswith("probability")]
+    assert names == run["artifacts"]
     for name in names:
         r = client.get(f"{API}/{run['id']}/files/{name}")
         assert r.status_code == 200 and r.content
@@ -86,6 +90,98 @@ def test_run_to_the_files(client: TestClient, run: dict[str, Any]) -> None:
     result = client.get(f"{API}/{run['id']}/result", params={"max_cells": 140}).json()
     assert result["meta"]["nx"] == 140
     assert len(result["flows"]) == len(result["meta"]["flows"]) > 20
+
+
+def test_points_from_a_file(client: TestClient) -> None:
+    url = f"{API}/points"
+    file = {"file": ("p.csv", b"name,lon,lat\nA,-103.62,19.51\n", "text/csv")}
+    r = client.post(url, files=file)
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "points": [{"name": "A", "lon": -103.62, "lat": 19.51}],
+        "needs": None, "layer": None, "layers": [], "skipped": 0,
+    }  # fmt: skip
+    utm = {"file": ("p.csv", b"x,y\n644000,2158000\n", "text/csv")}
+    asked = client.post(url, files=utm).json()
+    assert (asked["points"], asked["needs"]) == ([], "epsg")
+    known = client.post(url, files=utm, data={"epsg": 32613}).json()
+    assert known["needs"] is None and known["points"][0]["name"] == "Point 1"
+    row = [("A", geom(wkb(-103.62, 19.51)))]
+    two = package({"a": ("POINT", 4326, row), "b": ("POINT", 4326, row * 2)})
+    gpkg = {"file": ("p.gpkg", two)}
+    asked = client.post(url, files=gpkg).json()
+    assert (asked["points"], asked["needs"]) == ([], "layer")
+    assert asked["layers"] == [{"name": "a", "features": 1}, {"name": "b", "features": 2}]  # fmt: skip
+    chosen = client.post(url, files=gpkg, data={"layer": "b"}).json()
+    assert [p["name"] for p in chosen["points"]] == ["A", "A 2"]
+    r = client.post(url, files={"file": ("p.csv", b"a,b\n1,2")})
+    assert r.status_code == 422 and "name the columns" in r.json()["detail"]
+    r = client.post(url, files={"file": ("p.csv", bytes(10 * 2**20 + 1))})
+    assert r.status_code == 413
+
+
+def test_settings_as_yaml(client: TestClient) -> None:
+    settings = body("dem-elsewhere", name="Lahar 火山", uncertainty={"samples": 50})
+    r = client.post(f"{API}/export", json=settings)
+    assert r.status_code == 200, r.text
+    assert 'filename="Lahar___.yaml"' in r.headers["content-disposition"]
+
+    def load(data: bytes) -> dict[str, Any]:
+        r = client.post(f"{API}/import", files={"file": ("lahar.yaml", data)})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    # the terrain is not on this server, and the settings still come back
+    out = load(r.content)
+    assert (out["ok"], out["errors"]) == (True, [])
+    want = LaharRequest.model_validate(settings).model_dump(mode="json")
+    assert out["lahar"] == want
+    out = load(r.content.replace(b"stream_threshold: 1000", b"stream_threshold: 0"))
+    assert (out["ok"], out["lahar"]) == (False, None)
+    assert [e["loc"] for e in out["errors"]] == ["stream_threshold"]
+    for data, problem in ((b"a: [", "not valid YAML"), (b"- 1", "mapping"), (b"[" * 9000, "YAML"), (b"piles: []", "simulation")):  # fmt: skip
+        (error,) = load(data)["errors"]
+        assert error["loc"] == "(file)" and problem in error["msg"]
+    r = client.post(f"{API}/import", files={"file": ("l.yaml", b"\xff")})
+    assert r.status_code == 400
+
+
+def test_cross_section(client: TestClient, run: dict[str, Any]) -> None:
+    url = f"{API}/{run['id']}/section"
+    meta = client.get(f"{API}/{run['id']}/result").json()["meta"]
+    assert meta["sections"] is True
+    flow = max(meta["flows"], key=lambda f: f["length_km"])
+    ask = {"point": flow["point"], "distance_km": 0}
+    first = client.get(url, params=ask).json()
+    start = next(p for p in meta["points"] if p["name"] == flow["point"])
+    assert (first["x"], first["y"], first["distance_km"]) == (start["x"], start["y"], 0)
+    assert first["moved_m"] is None and flow["point"] in first["points"]
+    assert first["length_km"] == pytest.approx(flow["length_km"], abs=0.01)
+    assert [n["across"] for n in first["lines"]] == [True, False, False]
+    levels = first["lines"][0]["levels"]
+    assert [v["volume_m3"] for v in levels] == [1e3, 1e4]
+    longest = [1e3, 1e4].index(flow["volume_m3"])  # not always the largest volume
+    assert levels[longest]["limit_m2"] == flow["section_limit_m2"]
+    # a place far down the channel leads to the same cell as its distance
+    last = client.get(url, params=ask | {"distance_km": 1e6}).json()
+    assert last["distance_km"] == last["length_km"]
+    place = {"lon": last["lon"], "lat": last["lat"]}
+    near = client.get(url, params=place).json()
+    assert (near["x"], near["y"], near["moved_m"]) == (last["x"], last["y"], 0)
+    for bad in (
+        {},
+        {"lon": 1},
+        {"distance_km": 1},
+        place | ask,
+        place | {"point": "?"},
+    ):
+        assert client.get(url, params=bad).status_code == 422, bad
+    kept = client.app.state.settings.runs_dir / run["id"] / "channels.npz"
+    kept.rename(kept.with_suffix(".old"))
+    r = client.get(url, params=ask)
+    kept.with_suffix(".old").rename(kept)
+    assert r.status_code == 409 and "Run it again" in r.json()["detail"]
+    assert client.get(f"{API}/none/section", params=ask).status_code == 404
 
 
 def test_kinds_do_not_mix(client: TestClient, run: dict[str, Any]) -> None:
@@ -160,6 +256,41 @@ def test_repeated_submission_returns_the_same_lahar(
     assert freed.status_code == 202 and freed.json()["id"] != job_id
     finished(client, freed.json()["id"])
     client.delete(f"{API}/{freed.json()['id']}")
+
+
+def test_repeats_a_request_that_an_older_version_saved(
+    client: TestClient, dem: str
+) -> None:
+    ref, data = {"external_ref": "from-1.2.1"}, body(dem, name="Older")
+    saved = {k: v for k, v in data.items() if k != "uncertainty"}
+    jobs = client.app.state.dispatcher.jobs
+    jobs.create(
+        "older", "Older", dem, saved, 1.0, external_ref="from-1.2.1", kind="lahar"
+    )
+    jobs.request_cancel("older")
+    for sent in (saved, data):
+        again = client.post(API, json=sent, params=ref)
+        assert (again.status_code, again.json()["id"]) == (200, "older"), again.text
+    other = client.post(API, json=data | {"uncertainty": {}}, params=ref)
+    assert other.status_code == 409
+    jobs.delete("older")
+    jobs.create(
+        "gone", "Gone", dem, {"gone": 1}, 1.0, external_ref="from-1.2.1", kind="lahar"
+    )
+    jobs.request_cancel("gone")
+    assert client.post(API, json=data, params=ref).status_code == 409
+    jobs.delete("gone")
+
+
+def test_chance_files_through_the_api(client: TestClient, dem: str) -> None:
+    created = client.post(API, json=body(dem, uncertainty={"samples": 50}))
+    lahar = finished(client, created.json()["id"])
+    assert lahar["status"] == "completed", lahar["error"]
+    assert lahar["artifacts"] == list(LaharController.artifacts)
+    for name in ("probability.tif", "probability.geojson"):
+        r = client.get(f"{API}/{lahar['id']}/files/{name}")
+        assert r.status_code == 200 and r.content
+    client.delete(f"{API}/{lahar['id']}")
 
 
 def test_reference_serves_one_job_of_either_kind(client: TestClient, dem: str) -> None:

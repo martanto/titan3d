@@ -392,6 +392,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read starting points from a file
+         * @description Names and coordinates for `points` of a lahar. The server does not keep the file.
+         *
+         *     When the file has several point layers or unknown coordinates, `needs` names the
+         *     parameter to add.
+         */
+        post: operations["read_lahar_points_api_v1_lahars_points_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lahar settings as YAML
+         * @description Commented YAML for the given settings (download).
+         */
+        post: operations["export_lahar_api_v1_lahars_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate an uploaded lahar YAML
+         * @description Parse a `lahar.yaml`; returns field-level errors instead of failing.
+         *
+         *     The DEM and the simulation that it names may not exist on this server.
+         */
+        post: operations["import_lahar_api_v1_lahars_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lahars": {
         parameters: {
             query?: never;
@@ -501,6 +566,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/{job_id}/section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cross-section of the valley
+         * @description Ground and level of every volume on the lines that LaharZ fills at one place.
+         *
+         *     The level only sets the width of the zone: it is not a forecast of the depth.
+         */
+        get: operations["get_lahar_section_api_v1_lahars__job_id__section_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lahars/{job_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -511,6 +598,8 @@ export interface paths {
         /**
          * Download an artifact
          * @description Zones, starting points, energy cone, streams, settings, summary or log.
+         *
+         *     The probability files exist only for a lahar with uncertainty.
          */
         get: operations["get_lahar_artifact_api_v1_lahars__job_id__files__name__get"];
         put?: never;
@@ -775,6 +864,14 @@ export interface components {
              */
             phi_bed_deg: number;
         };
+        /** Body_import_lahar_api_v1_lahars_import_post */
+        Body_import_lahar_api_v1_lahars_import_post: {
+            /**
+             * File
+             * @description Lahar YAML
+             */
+            file: string;
+        };
         /** Body_import_scenario_api_v1_scenarios_import_post */
         Body_import_scenario_api_v1_scenarios_import_post: {
             /**
@@ -782,6 +879,24 @@ export interface components {
              * @description Scenario YAML
              */
             file: string;
+        };
+        /** Body_read_lahar_points_api_v1_lahars_points_post */
+        Body_read_lahar_points_api_v1_lahars_points_post: {
+            /**
+             * File
+             * @description GeoPackage, GeoJSON or CSV, at most 10 MB
+             */
+            file: string;
+            /**
+             * Epsg
+             * @description Coordinate system of a file that does not name its own
+             */
+            epsg?: number | null;
+            /**
+             * Layer
+             * @description Layer of a GeoPackage with several
+             */
+            layer?: string | null;
         };
         /** Body_set_material_api_v1_dems__dem_id__material_put */
         Body_set_material_api_v1_dems__dem_id__material_put: {
@@ -1228,6 +1343,17 @@ export interface components {
             estimated_cells: number;
         };
         /**
+         * LaharImportOut
+         * @description Result of importing the settings of a lahar.
+         */
+        LaharImportOut: {
+            /** Ok */
+            ok: boolean;
+            lahar?: components["schemas"]["LaharRequest"] | null;
+            /** Errors */
+            errors?: components["schemas"]["ImportErrorItem"][];
+        };
+        /**
          * LaharOut
          * @description A lahar run.
          */
@@ -1300,6 +1426,37 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+        };
+        /**
+         * LaharPointsOut
+         * @description Starting points of a file, or what is needed to read them.
+         */
+        LaharPointsOut: {
+            /**
+             * Points
+             * @description Points in longitude and latitude, each with its own name; empty when needs is set
+             */
+            points: components["schemas"]["PointIn"][];
+            /**
+             * Needs
+             * @description Send the file again with this parameter; null when the points are complete
+             */
+            needs: ("layer" | "epsg") | null;
+            /**
+             * Layer
+             * @description Layer that was read; null without layers
+             */
+            layer: string | null;
+            /**
+             * Layers
+             * @description Point layers of a GeoPackage
+             */
+            layers: components["schemas"]["PointLayerOut"][];
+            /**
+             * Skipped
+             * @description Features without a point, such as lines
+             */
+            skipped: number;
         };
         /**
          * LaharPreviewRequest
@@ -1393,6 +1550,8 @@ export interface components {
              * @default 1
              */
             level_step_m: number;
+            /** @description Also map the chance that a lahar of each volume covers a place; a preview ignores it */
+            uncertainty?: components["schemas"]["UncertaintyIn"] | null;
         };
         /**
          * LaharProgressOut
@@ -1507,6 +1666,62 @@ export interface components {
              * @default 1
              */
             level_step_m: number;
+            /** @description Also map the chance that a lahar of each volume covers a place; a preview ignores it */
+            uncertainty?: components["schemas"]["UncertaintyIn"] | null;
+        };
+        /**
+         * LaharSectionOut
+         * @description Cross-sections of the valley at one cell of a lahar's channel.
+         */
+        LaharSectionOut: {
+            /**
+             * Point
+             * @description Starting point of the lahars
+             */
+            point: string;
+            /**
+             * Points
+             * @description All starting points whose lahars pass here
+             */
+            points: string[];
+            /**
+             * Distance Km
+             * @description Distance along the channel from point
+             */
+            distance_km: number;
+            /**
+             * Length Km
+             * @description Channel length of the longest lahar
+             */
+            length_km: number;
+            /** Lon */
+            lon: number;
+            /** Lat */
+            lat: number;
+            /**
+             * X
+             * @description Place in the CRS of the grid [m]
+             */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Elevation M
+             * @description Ground in the channel
+             */
+            elevation_m: number;
+            /**
+             * Moved M
+             * @description Distance from the place that the request gave, or null
+             */
+            moved_m: number | null;
+            /**
+             * Lines
+             * @description The line across comes first, if LaharZ fills it
+             */
+            lines: components["schemas"]["SectionLineOut"][];
+            /** Note */
+            note: string;
         };
         /**
          * LaharSummary
@@ -1985,6 +2200,16 @@ export interface components {
             name: string;
         };
         /**
+         * PointLayerOut
+         * @description A point layer of a GeoPackage.
+         */
+        PointLayerOut: {
+            /** Name */
+            name: string;
+            /** Features */
+            features: number;
+        };
+        /**
          * PouliquenForterreIn
          * @description Pouliquen–Forterre friction: grows with speed and falls with depth.
          */
@@ -2287,6 +2512,94 @@ export interface components {
              * @default 2
              */
             output_every: number;
+        };
+        /**
+         * SectionLevelOut
+         * @description How far one lahar fills a line across its channel.
+         */
+        SectionLevelOut: {
+            /** Volume M3 */
+            volume_m3: number;
+            /**
+             * Fraction
+             * @description Share of the deposit, or null
+             */
+            fraction: number | null;
+            /**
+             * Status
+             * @description filled: up to its limit; edge: the terrain ended first; area: the lahar had covered all its area; before: it ended upstream, so the numbers are null
+             * @enum {string}
+             */
+            status: "filled" | "edge" | "area" | "before";
+            /**
+             * Level M
+             * @description Height of the level [m a.s.l.]; not a forecast of the flow depth
+             */
+            level_m: number | null;
+            /**
+             * From M
+             * @description Left end of the filled ground [m]
+             */
+            from_m: number | null;
+            /**
+             * To M
+             * @description Right end of the filled ground [m]
+             */
+            to_m: number | null;
+            /** Width M */
+            width_m: number | null;
+            /**
+             * Area M2
+             * @description Cross-section up to the level
+             */
+            area_m2: number | null;
+            /**
+             * Limit M2
+             * @description c1 V^(2/3), at which the level stops rising
+             */
+            limit_m2: number;
+        };
+        /**
+         * SectionLineOut
+         * @description Ground along one of the lines that LaharZ fills, and the levels on it.
+         */
+        SectionLineOut: {
+            /**
+             * Name
+             * @description From the left to the right end
+             * @enum {string}
+             */
+            name: "north-south" | "west-east" | "southwest-northeast" | "northwest-southeast";
+            /**
+             * Across
+             * @description Whether it lies across the channel
+             */
+            across: boolean;
+            /**
+             * Spacing M
+             * @description Distance between two values
+             */
+            spacing_m: number;
+            /**
+             * Ends
+             * @description [x, y] of both ends [m]
+             */
+            ends: number[][];
+            /**
+             * Distance M
+             * @description From the channel, negative to the left
+             */
+            distance_m: number[];
+            /**
+             * Elevation M
+             * @description Ground; null in a gap
+             */
+            elevation_m: (number | null)[];
+            /**
+             * Levels
+             * @description Smallest volume first
+             */
+            levels: components["schemas"]["SectionLevelOut"][];
         };
         /**
          * ServiceItem
@@ -2779,6 +3092,31 @@ export interface components {
              * @description Titan2D compatibility height scale [m]
              */
             reference_height_m?: number | null;
+        };
+        /**
+         * UncertaintyIn
+         * @description Chance that a lahar covers a place, from the scatter of observed flows.
+         *
+         *     It covers the scatter of the two LaharZ equations only: not the volume, the terrain
+         *     or how likely a lahar is.
+         */
+        UncertaintyIn: {
+            /**
+             * Samples
+             * @description Lahars that run for each point and volume; more give a smoother map
+             * @default 200
+             */
+            samples: number;
+            /**
+             * Section Factor
+             * @description Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)
+             */
+            section_factor?: number | null;
+            /**
+             * Area Factor
+             * @description Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)
+             */
+            area_factor?: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3547,6 +3885,111 @@ export interface operations {
             };
         };
     };
+    read_lahar_points_api_v1_lahars_points_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_read_lahar_points_api_v1_lahars_points_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharPointsOut"];
+                };
+            };
+            /** @description The file is larger than 10 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The file has no usable points, or too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_lahar_api_v1_lahars_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaharRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "application/x-yaml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_lahar_api_v1_lahars_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_lahar_api_v1_lahars_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_lahars_api_v1_lahars_get: {
         parameters: {
             query?: {
@@ -3820,13 +4263,64 @@ export interface operations {
             };
         };
     };
+    get_lahar_section_api_v1_lahars__job_id__section_get: {
+        parameters: {
+            query?: {
+                /** @description Starting point; with lon and lat, by default any */
+                point?: string | null;
+                /** @description The nearest channel cell is used */
+                lon?: number | null;
+                lat?: number | null;
+                /** @description Along the channel from point, instead of a place */
+                distance_km?: number | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharSectionOut"];
+                };
+            };
+            /** @description Lahar not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not completed, or calculated before version 1.3.0 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such starting point, or not one place */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_lahar_artifact_api_v1_lahars__job_id__files__name__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 job_id: string;
-                name: "zones.tif" | "zones.geojson" | "zones.kml" | "points.geojson" | "proximal_zone.geojson" | "streams.tif" | "summary.json" | "lahar.yaml" | "run.log";
+                name: "zones.tif" | "zones.geojson" | "zones.kml" | "points.geojson" | "proximal_zone.geojson" | "streams.tif" | "probability.tif" | "probability.geojson" | "summary.json" | "lahar.yaml" | "run.log";
             };
             cookie?: never;
         };

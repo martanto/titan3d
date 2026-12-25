@@ -34,6 +34,7 @@ TABLES = {
     "Lahar": "LaharRequest",
     "energy_cone": "EnergyConeIn",
     "source": "DepositIn",
+    "uncertainty": "UncertaintyIn",
     "Lahar object": "LaharOut",
     "progress": "ProgressOut",
     "grid": "GridOut",

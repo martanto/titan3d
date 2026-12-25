@@ -2,15 +2,20 @@
 
 from typing import Any, Literal, Annotated
 
-from fastapi import Query, Response, APIRouter, status
-from fastapi.responses import FileResponse
+from fastapi import File, Form, Query, Response, APIRouter, UploadFile, status
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from titan3d.api.deps import LaharsDep, ExternalRef
+from titan3d.api.errors import PayloadTooLarge
+from titan3d.api.config_files import read_config, yaml_download
 from titan3d.api.schemas.lahar import (
     LaharOut,
     LaharPage,
     LaharCreated,
     LaharRequest,
+    LaharImportOut,
+    LaharPointsOut,
+    LaharSectionOut,
     LaharPreviewRequest,
 )
 from titan3d.api.schemas.simulation import JobStatus
@@ -18,6 +23,7 @@ from titan3d.api.schemas.simulation import JobStatus
 
 router = APIRouter(prefix="/lahars", tags=["lahars"])
 
+MAX_POINT_FILE_MB = 10
 MaxCells = Annotated[
     int, Query(ge=128, le=1600, description="Detail: max cells per side")
 ]
@@ -59,6 +65,66 @@ def preview_lahar(
         media_type="application/json",
         headers={"Content-Encoding": "gzip"},
     )
+
+
+@router.post(
+    "/points",
+    summary="Read starting points from a file",
+    responses={
+        413: {"description": f"The file is larger than {MAX_POINT_FILE_MB} MB"},
+        422: {"description": "The file has no usable points, or too many"},
+    },
+)
+def read_lahar_points(
+    lahars: LaharsDep,
+    file: Annotated[
+        UploadFile, File(description="GeoPackage, GeoJSON or CSV, at most 10 MB")
+    ],
+    epsg: Annotated[
+        int | None,
+        Form(
+            ge=1,
+            le=999_999,
+            description="Coordinate system of a file that does not name its own",
+        ),
+    ] = None,
+    layer: Annotated[
+        str | None,
+        Form(max_length=200, description="Layer of a GeoPackage with several"),
+    ] = None,
+) -> LaharPointsOut:
+    """Names and coordinates for `points` of a lahar. The server does not keep the file.
+
+    When the file has several point layers or unknown coordinates, `needs` names the
+    parameter to add."""
+    data = file.file.read(MAX_POINT_FILE_MB * 2**20 + 1)
+    if len(data) > MAX_POINT_FILE_MB * 2**20:
+        raise PayloadTooLarge(
+            f"Files with starting points are limited to {MAX_POINT_FILE_MB} MB."
+        )
+    return lahars.points(data, epsg, layer)
+
+
+@router.post(
+    "/export",
+    summary="Lahar settings as YAML",
+    response_class=PlainTextResponse,
+    responses={200: {"content": {"application/x-yaml": {}}}},
+)
+def export_lahar(req: LaharRequest, lahars: LaharsDep) -> PlainTextResponse:
+    """Commented YAML for the given settings (download)."""
+    return yaml_download(lahars.export_yaml(req), req.name)
+
+
+@router.post("/import", summary="Validate an uploaded lahar YAML")
+async def import_lahar(
+    lahars: LaharsDep,
+    file: Annotated[UploadFile, File(description="Lahar YAML")],
+) -> LaharImportOut:
+    """Parse a `lahar.yaml`; returns field-level errors instead of failing.
+
+    The DEM and the simulation that it names may not exist on this server."""
+    return lahars.import_yaml(await read_config(file))
 
 
 @router.post(
@@ -155,6 +221,38 @@ def get_lahar_result(
     )
 
 
+@router.get(
+    "/{job_id}/section",
+    summary="Cross-section of the valley",
+    responses={
+        404: {"description": "Lahar not found"},
+        409: {"description": "Not completed, or calculated before version 1.3.0"},
+        422: {"description": "No such starting point, or not one place"},
+    },
+)
+def get_lahar_section(
+    job_id: str,
+    lahars: LaharsDep,
+    point: Annotated[
+        str | None,
+        Query(description="Starting point; with lon and lat, by default any"),
+    ] = None,
+    lon: Annotated[
+        float | None,
+        Query(ge=-180, le=180, description="The nearest channel cell is used"),
+    ] = None,
+    lat: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    distance_km: Annotated[
+        float | None,
+        Query(ge=0, description="Along the channel from point, instead of a place"),
+    ] = None,
+) -> LaharSectionOut:
+    """Ground and level of every volume on the lines that LaharZ fills at one place.
+
+    The level only sets the width of the zone: it is not a forecast of the depth."""
+    return lahars.section(job_id, point, (lon, lat), distance_km)
+
+
 LaharArtifact = Literal[
     "zones.tif",
     "zones.geojson",
@@ -162,6 +260,8 @@ LaharArtifact = Literal[
     "points.geojson",
     "proximal_zone.geojson",
     "streams.tif",
+    "probability.tif",
+    "probability.geojson",
     "summary.json",
     "lahar.yaml",
     "run.log",
@@ -176,7 +276,9 @@ LaharArtifact = Literal[
 def get_lahar_artifact(
     job_id: str, name: LaharArtifact, lahars: LaharsDep
 ) -> FileResponse:
-    """Zones, starting points, energy cone, streams, settings, summary or log."""
+    """Zones, starting points, energy cone, streams, settings, summary or log.
+
+    The probability files exist only for a lahar with uncertainty."""
     path, media = lahars.artifact_path(job_id, name)
     return FileResponse(path, media_type=media, filename=f"{job_id}_{name}")
 

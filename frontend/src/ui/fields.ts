@@ -34,7 +34,8 @@ export class Fields {
     this.scope = "scenario";
   }
 
-  num(label: string, unit: string, get: () => number, set: (v: number) => void, o: NumOpts = {}): HTMLElement {
+  /** `get` returns null for a value that the user has not entered yet. */
+  num(label: string, unit: string, get: () => number | null, set: (v: number) => void, o: NumOpts = {}): HTMLElement {
     const slug = label.replace(/\W+/g, "-").toLowerCase();
     const fieldKey = `${this.scope}-${slug}`;
     const ordinal = this.counts.get(fieldKey) ?? 0;
@@ -45,8 +46,8 @@ export class Fields {
       id,
       type: "number",
       inputmode: o.step === 1 ? "numeric" : "decimal",
-      value: String(get()),
-      "data-committed": String(get()),
+      value: String(get() ?? ""),
+      "data-committed": String(get() ?? ""),
       required: true,
       min: o.min,
       max: o.max,

@@ -450,6 +450,14 @@ p {
   left: auto;
   right: 0;
 }
+/* ticks that all lie inside the scale */
+.colourbar .cb-ticks.own span {
+  transform: translateX(-50%);
+}
+.colourbar .cb-ticks.own span::before {
+  left: 50%;
+  right: auto;
+}
 .colourbar .cb-note {
   color: var(--muted);
   margin-top: 2px;
@@ -1295,6 +1303,11 @@ details.more > div {
 .lahar-table th:last-child {
   padding-right: 0;
 }
+/* the row that the map shows */
+.lahar-table tr[aria-current="true"] > * {
+  background: var(--accent-weak);
+  font-weight: 600;
+}
 /* a table row that filters the map */
 .link {
   padding: 0;
@@ -1542,6 +1555,67 @@ dl.params dd {
   stroke: var(--fg);
   stroke-width: 1;
   stroke-dasharray: 3 3;
+}
+
+/* the ground across a channel, with the level of each volume */
+.plot-box {
+  aspect-ratio: 304 / 200;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.plot-box[aria-busy="true"]:empty {
+  background: var(--panel-2);
+  border-radius: var(--radius);
+}
+.plot-box .section-plot {
+  height: auto;
+  cursor: inherit;
+}
+.plot-readout {
+  min-height: 2.9em; /* two lines, so that nothing below moves */
+  font-variant-numeric: tabular-nums;
+}
+.section-plot path {
+  fill: none;
+}
+.section-plot .gridline {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.section-plot .axis {
+  stroke: var(--fg);
+  stroke-width: 1;
+}
+.section-plot .ground {
+  fill: var(--terrain-mid);
+}
+.section-plot .bed {
+  stroke: var(--fg);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.section-plot .cursor {
+  stroke: var(--fg);
+  stroke-width: 1;
+}
+.section-plot text {
+  font: 400 10.5px var(--font);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.section-plot .side {
+  font-weight: 600;
+  fill: var(--fg);
+}
+.section-plot .plot-title {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--fg);
+}
+.section-table .class-swatch {
+  display: inline-block;
+  margin-inline-end: var(--s1);
+  vertical-align: -1px;
 }
 
 /* ------------------------------------------------------------- transport */
@@ -2102,6 +2176,9 @@ dl.params dd {
   }
   .caption p {
     flex: 1 1 0;
+  }
+  .caption .caption-fixed {
+    flex: 0 1 auto;
   }
   .caption.open p {
     flex: 1 1 100%;

@@ -6,8 +6,8 @@
 // that, other settings update the map by themselves.
 import { api, type Dem, type MeasuringPoint, type SimulationSummary } from "../api/client";
 import {
-  FLOW_NAMES, MAX_POINTS, MAX_SHARES, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
-  toPreview, toRequest, type FlowType, type LaharDraft,
+  FLOW_NAMES, MAX_POINTS, MAX_SHARES, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, ownScatter, publishedScatter, saveDraft,
+  toDraft, toPreview, toRequest, type FlowType, type LaharDraft,
 } from "../app/lahar";
 import { server } from "../app/server";
 import { store } from "../app/store";
@@ -16,9 +16,10 @@ import { toLonLat, toUtm } from "../geo/utm";
 import { laharTexels } from "../scene/lahar";
 import type { MapPoint, PickInfo } from "../scene/engine";
 import { DemPicker, firstTerrain } from "./dem-picker";
-import { debounce, h, icon, kids, toast } from "./dom";
+import { debounce, download, h, icon, kids, toast } from "./dom";
 import { Fields, hasInvalid, keepInput, seg } from "./fields";
 import { dateTime, km2, lonLat, num, rounded, sharesText, volumeText, volumesText } from "./format";
+import { PointImport } from "./point-import";
 import { Folds } from "./section";
 import type { MapKey, ProbeRows, Stage } from "./stage";
 import { anchorOf, domainBox, ensurePreview, fitArea, surfaceNote, terrainCaption, terrainProbe, terrainReach } from "./terrain";
@@ -55,6 +56,10 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   let failure: { settings: string; message: string } | null = null;
   let runError: string | null = null;
   let submitting = false;
+  /** Why the last settings file could not be used. */
+  let loadErrors: string[] = [];
+  /** What a settings file names but this server does not have, until the user chooses another. */
+  let missing: { dem?: string; run?: string } = {};
   /** Completed Titan3D runs, or null until they are loaded. */
   let runs: SimulationSummary[] | null = null;
   let onMap: "terrain" | LaharArea | null = null;
@@ -70,6 +75,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     uploadFailed: (message) => { runError = message; render(); },
     disposed: () => disposed,
   });
+
+  const importer = new PointImport({ count: () => d().points.length, accept: takePoints, render });
 
   const currentDem = () => store.dems.find((x) => x.id === draft?.dem_id && x.status === "ready");
   const terrain = (): Preview | null => (store.preview && store.previewFor === draft?.dem_id ? store.preview : null);
@@ -101,6 +108,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     if (!server.up) return "Waiting for the server.";
     if (hasInvalid(panel)) return "Correct the highlighted fields.";
     if (!terrain()) return "Select a ready terrain.";
+    const { terrain: off, area: out } = outside();
+    if (off.length + out.length) return "Move or remove the points outside the area.";
     return null;
   }
 
@@ -284,6 +293,94 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     changed(true);
   }
 
+  // ------------------------------------------------------ settings files
+  /** What is still missing before these settings can run or be saved. */
+  function incomplete(): string | null {
+    const { start, scatter } = d();
+    return start === "points" && !d().points.length ? "Add at least one starting point."
+      : start === "deposit" && !d().deposit.simulation_id ? "Choose a Titan3D run under Starting points."
+      : scatter.on && ownScatter(d()) && (scatter.section_factor === null || scatter.area_factor === null) ? "Enter both factors of error under Volumes."
+      : null;
+  }
+
+  async function saveSettings(): Promise<void> {
+    const why = hasInvalid(panel) ? "Correct the highlighted fields." : !d().dem_id ? "Select a terrain." : incomplete();
+    if (why) return toast(`Not saved. ${why}`);
+    try {
+      download(await api.exportLahar(toRequest(d())), `${d().name.replace(/[^\w-]+/g, "_")}.yaml`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  async function loadSettings(file: File): Promise<void> {
+    loadErrors = [];
+    try {
+      const { lahar, errors } = await api.importLahar(file);
+      const loaded = lahar && toDraft(lahar);
+      if (disposed) return;
+      if (!loaded) {
+        loadErrors = (errors ?? []).map((e) => `${e.loc.startsWith("(") ? "" : `${e.loc}: `}${e.msg.replace(/^Value error, /, "")}`);
+        return render();
+      }
+      const run = loaded.deposit.simulation_id;
+      const [dems, runKnown] = await Promise.all([api.listDems(), !run || completed(run)]);
+      if (disposed) return;
+      store.dems = dems;
+      const dem = dems.find((x) => x.id === loaded.dem_id && x.status === "ready");
+      missing = { dem: dem ? undefined : loaded.dem_id, run: runKnown ? undefined : run };
+      if (!runKnown) loaded.deposit.simulation_id = "";
+      if (!dem) loaded.dem_id = "";
+      draft = loaded;
+      target = null;
+      failure = null;
+      importer.close();
+      toast(`Loaded “${loaded.name}”.`);
+      if (dem) return await selectDem(dem);
+      demLoad?.abort();
+      askTerrain();
+      changed(true);
+    } catch (e) {
+      if (disposed) return;
+      loadErrors = [(e as Error).message];
+      render();
+    }
+  }
+
+  /** Whether this server has the result of a Titan3D run. */
+  async function completed(id: string): Promise<boolean> {
+    try {
+      return (await api.getSimulation(id)).status === "completed";
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return false;
+      throw e;
+    }
+  }
+
+  /** The settings name no terrain of this server: show none until the user chooses. */
+  function askTerrain(): void {
+    onMap = null;
+    folds.expand("terrain");
+    stage.setTerrainLabel("");
+    stage.scene.setPoints([]);
+    stage.scene.setMarkers([]);
+    stage.scene.setOverlay(null);
+    stage.setMapKey([]);
+    stage.setBadges([]);
+    stage.setCaption("");
+    stage.setProbe(undefined);
+    stage.showMessage("empty", "Choose a terrain", "The other settings are ready. Select or upload their terrain under Terrain.");
+  }
+
+  function loadNotes(): (HTMLElement | null)[] {
+    return [
+      loadErrors.length ? h("div", { class: "alert mt-2", role: "alert" }, h("strong", {}, "This file could not be loaded. "), "Your settings are unchanged.",
+        h("ul", { class: "list-disc pl-5 mt-1 break-words" }, loadErrors.slice(0, 8).map((e) => h("li", {}, e)), loadErrors.length > 8 ? h("li", {}, `and ${loadErrors.length - 8} more`) : null)) : null,
+      missing.dem && !d().dem_id ? h("div", { class: "alert mt-2", role: "alert" }, h("strong", {}, "Choose a terrain: "), `this server does not have ${missing.dem}, which the file names. The other settings are kept.`) : null,
+      missing.run && !d().deposit.simulation_id && d().start === "deposit" ? h("div", { class: "alert mt-2", role: "alert" }, h("strong", {}, "Choose a Titan3D run: "), `this server has no completed run ${missing.run}, which the file names. The other settings are kept.`) : null,
+    ];
+  }
+
   // ------------------------------------------------------------- terrain
   async function selectDem(dem: Dem): Promise<void> {
     demLoad?.abort();
@@ -292,6 +389,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     try {
       const p = await ensurePreview(stage, dem.id, signal);
       if (disposed || signal.aborted) return;
+      stage.hideMessage(); // of settings without a terrain
       const s = p.meta.summit;
       if (!s) throw new Error("This terrain has no heights.");
       if (!draft || !onTerrain(p.meta, draft.area.center_lon, draft.area.center_lat)) {
@@ -299,7 +397,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         const fresh = newDraft(dem.id, s);
         draft = old ? { ...old, dem_id: dem.id, cone: { ...old.cone, lon: fresh.cone.lon, lat: fresh.cone.lat }, points: [], area: fresh.area } : fresh;
         fitArea(draft.area, reach(p));
-        if (old) toast("The area and the apex moved to the highest point of this terrain.");
+        if (old) toast(`The area and the apex moved to the highest point of this terrain.${old.points.length ? " Your points lie elsewhere and were removed." : ""}`, old.points.length ? 6000 : undefined);
       } else if (draft.fit) fitArea(draft.area, reach(p));
       delete draft.fit;
       draft.dem_id = dem.id;
@@ -366,6 +464,82 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     d().points.push({ name: `Point ${n}`, ...at });
   }
 
+  /** Use the points of a file; a name that is already taken gets a number. */
+  function takePoints(found: MeasuringPoint[], replace: boolean): void {
+    if (replace) d().points = [];
+    const names = new Set(d().points.map((p) => p.name));
+    for (const p of found) {
+      let { name } = p;
+      for (let n = 2; names.has(name); n++) name = `${p.name.slice(0, 55)} ${n}`;
+      names.add(name);
+      d().points.push({ ...p, name });
+    }
+    target = null;
+    toast(`${found.length} point${found.length === 1 ? "" : "s"} imported.`);
+    changed(true);
+    panel.querySelector<HTMLButtonElement>("#add-points")?.focus({ preventScroll: true });
+  }
+
+  /** The user's points that the server would refuse. */
+  function outside(): { terrain: MeasuringPoint[]; area: MeasuringPoint[] } {
+    const out = { terrain: [] as MeasuringPoint[], area: [] as MeasuringPoint[] };
+    const p = terrain();
+    if (!p || !draft || d().start !== "points") return out;
+    const crs = p.meta.crs ?? "EPSG:32749";
+    const { x0, y0, dx, nx, ny } = p.meta;
+    const box = domainBox({ domain: d().area }, crs);
+    for (const q of d().points) {
+      const [x, y] = toUtm(crs, q.lon, q.lat);
+      const [i, j] = [Math.round((x - x0) / dx), Math.round((y - y0) / dx)];
+      if (i < 0 || j < 0 || i >= nx || j >= ny || !p.valid[j * nx + i]) out.terrain.push(q);
+      else if (x < box.west || x > box.east || y < box.south || y > box.north) out.area.push(q);
+    }
+    return out;
+  }
+
+  function outsideNotes(): (HTMLElement | null)[] {
+    const { terrain: off, area: out } = outside();
+    const names = (list: MeasuringPoint[]) => `${list.slice(0, 10).map((q) => q.name).join(", ")}${list.length > 10 ? ` and ${list.length - 10} more` : ""}`;
+    const remove = (list: MeasuringPoint[], id: string) => h("button", { type: "button", class: "btn small", id,
+      onclick: () => {
+        d().points = d().points.filter((q) => !list.includes(q));
+        target = null;
+        changed(true);
+        panel.querySelector<HTMLButtonElement>("#add-points")?.focus({ preventScroll: true });
+      } }, `Remove ${list.length === 1 ? "it" : "them"}`);
+    return [
+      off.length ? h("div", { class: "alert break-words" }, h("p", {}, h("strong", {}, "Outside the terrain: "), `${names(off)}.`), h("div", { class: "mt-2" }, remove(off, "remove-off"))) : null,
+      out.length ? h("div", { class: "alert break-words" }, h("p", {}, h("strong", {}, "Outside the area: "), `${names(out)}.`),
+        h("div", { class: "flex flex-wrap gap-2 mt-2" }, h("button", { type: "button", class: "btn small", id: "area-to-points", onclick: areaToPoints }, "Move the area to the points"), remove(out, "remove-out"))) : null,
+    ];
+  }
+
+  /** Centre the area on the points, and widen it where they need more room. */
+  function areaToPoints(): void {
+    const p = terrain();
+    if (!p) return;
+    const off = outside().terrain;
+    const inside = d().points.filter((q) => !off.includes(q));
+    const lons = inside.map((q) => q.lon);
+    const lats = inside.map((q) => q.lat);
+    const a = d().area;
+    a.center_lon = Number(((Math.min(...lons) + Math.max(...lons)) / 2).toFixed(6));
+    a.center_lat = Number(((Math.min(...lats) + Math.max(...lats)) / 2).toFixed(6));
+    const crs = p.meta.crs ?? "EPSG:32749";
+    const [cx, cy] = toUtm(crs, a.center_lon, a.center_lat);
+    for (const q of inside) {
+      const [x, y] = toUtm(crs, q.lon, q.lat);
+      const need = (metres: number) => Math.ceil(metres / 100) / 10 + 1; // a margin of 1 km
+      if (x < cx) a.west_km = Math.max(a.west_km, need(cx - x));
+      else a.east_km = Math.max(a.east_km, need(x - cx));
+      if (y < cy) a.south_km = Math.max(a.south_km, need(cy - y));
+      else a.north_km = Math.max(a.north_km, need(y - cy));
+    }
+    fitArea(a, reach(p));
+    onMap = null; // the map follows
+    changed(true);
+  }
+
   /** By deposit, or by upstream area when no deposit feeds the points. */
   const largestFirst = (points: LaharPoint[]) => [...points].sort((a, b) => (b.deposit_m3 ?? b.upstream_km2) - (a.deposit_m3 ?? a.upstream_km2));
 
@@ -397,7 +571,10 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         h("div", { class: "flex flex-wrap gap-2" },
           h("button", { type: "button", class: "btn small", id: "add-points", "aria-pressed": String(target?.kind === "add"), disabled: d().points.length >= MAX_POINTS,
             onclick: () => { target = target?.kind === "add" ? null : { kind: "add" }; render(); drawMap(); } },
-          icon(target?.kind === "add" ? "target" : "plus"), target?.kind === "add" ? "Done adding" : "Add points on the map")),
+          icon(target?.kind === "add" ? "target" : "plus"), target?.kind === "add" ? "Done adding" : "Add on the map"),
+          ...importer.button()),
+        importer.card(),
+        h("div", { id: "points-outside", class: "grid gap-2 empty:hidden" }),
         h("div", { class: "grid grid-cols-2 gap-3" },
           fields.num("Snap distance", "m", () => d().snap_distance_m, (v) => (d().snap_distance_m = v), { min: 0, max: 5000, help: "Without a stream in reach, the lahar starts at the point itself." }),
           thresholdField()),
@@ -647,7 +824,47 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           panel.querySelector<HTMLInputElement>(`#lahar-volume-${d().volumes_m3.length - 1}`)?.select();
         } }, icon("plus"), "Add volume"))]),
       h("p", { class: "hint", "data-formula": "" }),
+      ...scatterFields(),
     ];
+  }
+
+  function scatterFields(): (HTMLElement | null)[] {
+    const s = d().scatter;
+    const published = publishedScatter(d());
+    const own = ownScatter(d());
+    return [
+      h("label", { class: "check" },
+        h("input", { type: "checkbox", id: "show-uncertainty", checked: s.on,
+          onchange: (e: Event) => { s.on = (e.target as HTMLInputElement).checked; changed(true); } }),
+        "Show uncertainty"),
+      h("p", { class: "hint" }, "Also maps the chance that a lahar of each volume covers a place, from many lahars whose section and area limits scatter as those of observed flows do."),
+      ...(s.on ? [
+        fields.num("Lahars per point and volume", "", () => s.samples, (v) => (s.samples = v), { min: 50, max: 1000, step: 1, help: "More give a smoother map and take longer." }),
+        published ? seg("Factors of error", [["published", "Published"], ["own", "My own"]], s.own ? "own" : "published", (v) => { s.own = v === "own"; changed(true); }) : null,
+        own ? h("div", { class: "grid grid-cols-2 gap-3" },
+          fields.num("Section factor", "×", () => s.section_factor, (v) => (s.section_factor = v), { min: 1, max: 10, help: "About two of three observed sections lie between the expected one divided by this factor and multiplied by it." }),
+          fields.num("Area factor", "×", () => s.area_factor, (v) => (s.area_factor = v), { min: 1, max: 10, help: "The same for the covered area." })) : null,
+        h("p", { class: "hint" }, published
+          ? own ? `Published for this flow type: section ${published[0]}, area ${published[1]} (Griswold and Iverson, 2008).`
+            : `Section ${published[0]}, area ${published[1]}: about two of three observed flows lie within these factors (Griswold and Iverson, 2008).`
+          : "No scatter is published for this flow type, so enter both factors."),
+        h("p", { class: "note", "data-samples": "" }),
+      ] : []),
+    ];
+  }
+
+  /** How many lahars the uncertainty needs, as far as the starting points are known. */
+  function samplesText(): string {
+    const { samples } = d().scatter;
+    const at = placed();
+    const [points, sizes] = d().start === "points" ? [d().points.length, d().volumes_m3.length] : [at?.length ?? 0, d().volumes_m3.length];
+    if (d().start === "deposit") {
+      const { fractions, bulking_factor: bulking, min_volume_m3: least } = d().deposit;
+      const flows = (at ?? []).reduce((n, p) => n + fractions.filter((f) => (p.deposit_m3 ?? 0) * f * bulking >= least * (1 - 1e-9)).length, 0);
+      return flows ? `${num(flows * samples)} lahars: ${num(samples)} for each of ${num(flows)}.` : `Up to ${num(fractions.length * samples)} lahars for each starting point.`;
+    }
+    if (!points) return `${num(sizes * samples)} lahars for each starting point.`;
+    return `${num(points * sizes * samples)} lahars: ${num(points)} starting point${points === 1 ? "" : "s"} × ${sizes} volume${sizes === 1 ? "" : "s"} × ${num(samples)}.`;
   }
 
   // -------------------------------------------------------------- method
@@ -687,12 +904,14 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         set(`[data-total="${i}"]`, at?.length ? `${volumes.length} lahar${volumes.length === 1 ? "" : "s"}, ${volumeText(rounded(volumes.reduce((a, b) => a + b, 0)))}` : "");
       });
     }
+    set("[data-samples]", samplesText());
     set("[data-threshold]", `= ${thresholdText()} upstream`);
     const known = placed();
     d().points.forEach((p, i) => {
       const at = known?.find((q) => q.name === p.name);
       set(`[data-placed="${i}"]`, at ? `${!at.on_stream ? "No stream in reach. " : at.moved_m ? `Moved ${num(at.moved_m)} m to the stream. ` : "On a stream. "}${km2(at.upstream_km2)} upstream, ${num(at.elevation_m)} m a.s.l.` : "");
     });
+    panel.querySelector("#points-outside")?.replaceChildren(...kids(...outsideNotes()));
     panel.querySelector("#start-result")?.replaceChildren(...kids(...startResult()));
     folds.refresh(panel);
     drawFoot();
@@ -734,9 +953,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const problem = upToDate() ? area()!.meta.problem : null;
     const why = blocked()
       ?? (many ? "Solve this before running."
-        : d().start === "points" && !d().points.length ? "Add at least one starting point."
-        : d().start === "deposit" && !d().deposit.simulation_id ? "Choose a Titan3D run under Starting points."
-        : problem ? "Solve the problem under Starting points before running." : null);
+        : incomplete() ?? (problem ? "Solve the problem under Starting points before running." : null));
     footBox.replaceChildren(...kids(
       runError ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "Cannot run: "), runError) : null,
       draft && failed() ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "Cannot show the starting points: "), failed()) : null,
@@ -782,8 +999,19 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const last = lastLahar.get();
     const head = h("div", { class: "panel-head" },
       h("div", { class: "flex items-center gap-2" }, h("h1", { class: "mr-auto" }, "New lahar"),
-        last ? h("a", { class: "btn small", href: `#/lahar/${last}` }, "Last run") : null),
-      h("p", { class: "sub" }, "Maps the area that lahars of given volumes cover. It needs only a terrain; a Titan3D run can feed it."));
+        last ? h("a", { class: "btn small", href: `#/lahar/${last}` }, "Last run") : null,
+        ...(draft ? [
+          h("input", { type: "file", id: "lahar-file", class: "sr-only", accept: ".yaml,.yml,text/yaml,application/x-yaml",
+            onchange: (e: Event) => {
+              const file = (e.target as HTMLInputElement).files?.[0];
+              if (file) void loadSettings(file);
+            } }),
+          h("label", { for: "lahar-file", class: "btn small", title: "Load the settings of a lahar (YAML)" }, icon("upload"), "Load", h("span", { class: "sr-only" }, " settings")),
+          h("button", { type: "button", class: "btn small", id: "save-settings", title: "Save these settings as a file (YAML)", onclick: () => void saveSettings() },
+            icon("download"), "Save", h("span", { class: "sr-only" }, " settings")),
+        ] : [])),
+      h("p", { class: "sub" }, "Maps the area that lahars of given volumes cover. It needs only a terrain; a Titan3D run can feed it."),
+      ...(draft ? kids(...loadNotes()) : []));
     if (!draft) {
       panel.replaceChildren(head, h("div", { class: "panel-body" }, folds.section("terrain", "Terrain", () => picker.summary(), ...picker.nodes())));
       restore();
@@ -818,7 +1046,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           if (d().start === "deposit") return d().deposit.simulation_id ? `Titan3D deposit${found}` : "Choose a run";
           return d().start === "cone" ? `Energy cone, H/L ${d().cone.hl}${found}` : `${d().points.length} of my own`;
         }, ...startFields()),
-        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${d().start === "deposit" ? sharesText(d().deposit.fractions) : volumesText(d().volumes_m3)}`, ...volumeFields()),
+        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${d().start === "deposit" ? sharesText(d().deposit.fractions) : volumesText(d().volumes_m3)}${d().scatter.on ? ", uncertainty" : ""}`, ...volumeFields()),
         folds.section("method", "Method", () => `LaharZ${d().diagonal === "corrected" ? ", corrected diagonals" : ""}`, ...methodFields())),
       foot,
     );
@@ -833,6 +1061,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       if (disposed) return;
       render();
       void loadRuns();
+      if (draft && !draft.dem_id) return askTerrain(); // loaded from a file, without its terrain
       const dem = await firstTerrain(stage, draft?.dem_id, { render, disposed: () => disposed });
       if (dem && !disposed) await selectDem(dem);
     } catch (e) {

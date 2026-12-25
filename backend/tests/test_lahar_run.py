@@ -92,7 +92,7 @@ def read(path: Path) -> tuple[np.ndarray, rasterio.Affine, str]:
 def test_writes_every_file(run):
     folder, summary = run
     assert {p.name for p in folder.iterdir()} == {
-        "grid.npz", "zones.npz", "zones.tif", "zones.geojson", "zones.kml",
+        "grid.npz", "zones.npz", "channels.npz", "zones.tif", "zones.geojson", "zones.kml",
         "points.geojson", "proximal_zone.geojson", "streams.tif", "summary.json",
         "lahar.yaml", "bundle_640.json.gz",
     }  # fmt: skip

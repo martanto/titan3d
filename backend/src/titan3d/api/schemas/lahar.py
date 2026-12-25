@@ -10,8 +10,10 @@ from pydantic import Field, BaseModel, model_validator
 
 from titan3d.laharz.zones import COEFFICIENTS, Diagonal, FlowType
 from titan3d.laharz.hydrology import FlowDirections
+from titan3d.core.lahar_points import MAX_POINTS
+from titan3d.laharz.uncertainty import SCATTER
 from titan3d.api.schemas.scenario import Lat, Lon, PointIn, DomainIn, _Model
-from titan3d.api.schemas.simulation import GridOut, JobStatus
+from titan3d.api.schemas.simulation import GridOut, JobStatus, ImportErrorItem
 
 
 Volume = Annotated[float, Field(gt=0, le=1e10, description="Lahar volume [m³]")]
@@ -80,6 +82,45 @@ class DepositIn(_Model):
     )
 
 
+Factor = Annotated[float, Field(ge=1, le=10)]
+
+
+class UncertaintyIn(_Model):
+    """Chance that a lahar covers a place, from the scatter of observed flows.
+
+    It covers the scatter of the two LaharZ equations only: not the volume, the terrain
+    or how likely a lahar is.
+    """
+
+    samples: int = Field(
+        200,
+        ge=50,
+        le=1000,
+        description="Lahars that run for each point and volume; more give a smoother map",
+    )
+    section_factor: Factor | None = Field(
+        None,
+        description="Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)",
+    )
+    area_factor: Factor | None = Field(
+        None,
+        description="Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.section_factor is None) != (self.area_factor is None):
+            raise ValueError("Set both section_factor and area_factor, or neither")
+        return self
+
+    @property
+    def factors(self) -> tuple[float, float] | None:
+        """The user's factors of error of c1 and c2."""
+        if self.section_factor is None or self.area_factor is None:
+            return None
+        return self.section_factor, self.area_factor
+
+
 class LaharPreviewRequest(_Model):
     """Settings of lahar zones. A preview shows the streams before any point is set."""
 
@@ -103,7 +144,7 @@ class LaharPreviewRequest(_Model):
     )
     points: list[PointIn] = Field(
         default_factory=list,
-        max_length=50,
+        max_length=MAX_POINTS,
         description="Starting points; they replace those of the energy cone",
     )
     snap_distance_m: float = Field(
@@ -159,6 +200,10 @@ class LaharPreviewRequest(_Model):
         le=100,
         description="Step in which the level rises while a cross-section fills [m]",
     )
+    uncertainty: UncertaintyIn | None = Field(
+        None,
+        description="Also map the chance that a lahar of each volume covers a place; a preview ignores it",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -188,6 +233,12 @@ class LaharPreviewRequest(_Model):
         custom = self.flow_type == "custom"
         if (self.c1 is not None, self.c2 is not None) != (custom, custom):
             raise ValueError("Set both c1 and c2 with flow_type custom, and only then")
+        u = self.uncertainty
+        if u is not None and u.factors is None and self.flow_type not in SCATTER:
+            raise ValueError(
+                f"No scatter is published for flow_type {self.flow_type}: set "
+                "section_factor and area_factor in uncertainty, or leave it out"
+            )
         d = self.domain
         if (d.center_lon is None) != (d.center_lat is None):
             raise ValueError(
@@ -227,6 +278,90 @@ class LaharRequest(LaharPreviewRequest):
                 "Set energy_cone or source, or add at least one starting point"
             )
         return self
+
+
+class PointLayerOut(BaseModel):
+    """A point layer of a GeoPackage."""
+
+    name: str
+    features: int
+
+
+class LaharPointsOut(BaseModel):
+    """Starting points of a file, or what is needed to read them."""
+
+    points: list[PointIn] = Field(
+        description="Points in longitude and latitude, each with its own name; empty when needs is set"
+    )
+    needs: Literal["layer", "epsg"] | None = Field(
+        description="Send the file again with this parameter; null when the points are complete"
+    )
+    layer: str | None = Field(description="Layer that was read; null without layers")
+    layers: list[PointLayerOut] = Field(description="Point layers of a GeoPackage")
+    skipped: int = Field(description="Features without a point, such as lines")
+
+
+class SectionLevelOut(BaseModel):
+    """How far one lahar fills a line across its channel."""
+
+    volume_m3: float
+    fraction: float | None = Field(description="Share of the deposit, or null")
+    status: Literal["filled", "edge", "area", "before"] = Field(
+        description="filled: up to its limit; edge: the terrain ended first; area: the lahar had covered all its area; before: it ended upstream, so the numbers are null"
+    )
+    level_m: float | None = Field(
+        description="Height of the level [m a.s.l.]; not a forecast of the flow depth"
+    )
+    from_m: float | None = Field(description="Left end of the filled ground [m]")
+    to_m: float | None = Field(description="Right end of the filled ground [m]")
+    width_m: float | None
+    area_m2: float | None = Field(description="Cross-section up to the level")
+    limit_m2: float = Field(description="c1 V^(2/3), at which the level stops rising")
+
+
+class SectionLineOut(BaseModel):
+    """Ground along one of the lines that LaharZ fills, and the levels on it."""
+
+    name: Literal[
+        "north-south", "west-east", "southwest-northeast", "northwest-southeast"
+    ] = Field(description="From the left to the right end")
+    across: bool = Field(description="Whether it lies across the channel")
+    spacing_m: float = Field(description="Distance between two values")
+    ends: list[list[float]] = Field(description="[x, y] of both ends [m]")
+    distance_m: list[float] = Field(
+        description="From the channel, negative to the left"
+    )
+    elevation_m: list[float | None] = Field(description="Ground; null in a gap")
+    levels: list[SectionLevelOut] = Field(description="Smallest volume first")
+
+
+class LaharSectionOut(BaseModel):
+    """Cross-sections of the valley at one cell of a lahar's channel."""
+
+    point: str = Field(description="Starting point of the lahars")
+    points: list[str] = Field(description="All starting points whose lahars pass here")
+    distance_km: float = Field(description="Distance along the channel from point")
+    length_km: float = Field(description="Channel length of the longest lahar")
+    lon: float
+    lat: float
+    x: float = Field(description="Place in the CRS of the grid [m]")
+    y: float
+    elevation_m: float = Field(description="Ground in the channel")
+    moved_m: float | None = Field(
+        description="Distance from the place that the request gave, or null"
+    )
+    lines: list[SectionLineOut] = Field(
+        description="The line across comes first, if LaharZ fills it"
+    )
+    note: str
+
+
+class LaharImportOut(BaseModel):
+    """Result of importing the settings of a lahar."""
+
+    ok: bool
+    lahar: LaharRequest | None = None
+    errors: list[ImportErrorItem] = Field(default_factory=list)
 
 
 class LaharProgressOut(BaseModel):

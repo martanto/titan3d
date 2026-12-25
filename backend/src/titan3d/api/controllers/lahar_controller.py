@@ -5,6 +5,7 @@ import json
 import uuid
 import shutil
 import threading
+from typing import Any
 from pathlib import Path
 from functools import partial
 
@@ -22,9 +23,16 @@ from titan3d.api.schemas.lahar import (
     LaharCreated,
     LaharRequest,
     LaharSummary,
+    PointLayerOut,
+    LaharImportOut,
+    LaharPointsOut,
+    LaharSectionOut,
     LaharProgressOut,
     LaharPreviewRequest,
 )
+from titan3d.core.lahar_points import NeedsCrs, PointFileError, read_points
+from titan3d.core.lahar_section import NO_CHANNELS, CHANNEL_FILE
+from titan3d.api.schemas.scenario import PointIn
 from titan3d.api.schemas.simulation import GridOut, JobStatus
 from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.workers.lahar_runner import (
@@ -32,7 +40,9 @@ from titan3d.api.workers.lahar_runner import (
     lahar_spacing,
     build_lahar_bundle,
 )
+from titan3d.api.schemas.scenario_yaml import lahar_to_yaml, lahar_from_yaml
 from titan3d.api.workers.lahar_preview import preview_lahar
+from titan3d.api.workers.lahar_section import lahar_section
 from titan3d.api.workers.lahar_combined import (
     COMBINED_FILES,
     build_combined,
@@ -40,6 +50,7 @@ from titan3d.api.workers.lahar_combined import (
 )
 from titan3d.api.controllers.dem_controller import DemController
 from titan3d.api.controllers.job_controller import JobController
+from titan3d.api.controllers.scenario_controller import import_errors
 
 
 PREVIEW_WAIT_S = 60.0
@@ -58,6 +69,8 @@ class LaharController(JobController):
         "points.geojson": "application/geo+json",
         "proximal_zone.geojson": "application/geo+json",
         "streams.tif": "image/tiff",
+        "probability.tif": "image/tiff",
+        "probability.geojson": "application/geo+json",
         "summary.json": "application/json",
         "lahar.yaml": "application/x-yaml",
         "run.log": "text/plain",
@@ -79,6 +92,13 @@ class LaharController(JobController):
                 f"Lahar '{rec.id}' was saved by an incompatible version of titan3d. "
                 "Its files are kept until you delete it."
             ) from exc
+
+    def stored_request(self, rec: JobRecord) -> dict[str, Any] | None:
+        """The same with today's fields: an older version may have saved fewer."""
+        try:
+            return self.request_of(rec).model_dump(mode="json")
+        except Unprocessable:
+            return None
 
     @staticmethod
     def _progress(rec: JobRecord) -> LaharProgressOut:
@@ -157,6 +177,42 @@ class LaharController(JobController):
     def get(self, job_id: str) -> LaharOut:
         """One lahar with progress."""
         return self.to_out(self.record(job_id))
+
+    # ------------------------------------------------------------ settings
+    @staticmethod
+    def points(data: bytes, epsg: int | None, layer: str | None) -> LaharPointsOut:
+        """Starting points of an uploaded file, which the server does not keep."""
+        try:
+            file = read_points(data, epsg, layer)
+        except NeedsCrs:
+            return LaharPointsOut(
+                points=[], needs="epsg", layer=layer, layers=[], skipped=0
+            )
+        except PointFileError as exc:
+            raise Unprocessable(str(exc)) from exc
+        return LaharPointsOut(
+            points=[PointIn(name=n, lon=x, lat=y) for n, x, y in file.points],
+            needs=None if file.points else "layer",
+            layer=file.layer,
+            layers=[PointLayerOut(name=n, features=k) for n, k in file.layers],
+            skipped=file.skipped,
+        )
+
+    @staticmethod
+    def export_yaml(req: LaharRequest) -> str:
+        """Commented YAML of the settings."""
+        return lahar_to_yaml(req)
+
+    @staticmethod
+    def import_yaml(text: str) -> LaharImportOut:
+        """Parse YAML, returning field-level errors instead of raising.
+
+        The DEM and the Titan3D run may be missing here; submitting checks them.
+        """
+        try:
+            return LaharImportOut(ok=True, lahar=lahar_from_yaml(text))
+        except ValueError as exc:
+            return LaharImportOut(ok=False, errors=import_errors(exc))
 
     # ------------------------------------------------------------ commands
     def _size(
@@ -298,6 +354,31 @@ class LaharController(JobController):
     def result_path(self, job_id: str, max_cells: int) -> Path:
         """Viewer bundle of a completed lahar (built on demand per detail level)."""
         return build_lahar_bundle(self.completed_dir(job_id), max_cells)
+
+    def section(
+        self,
+        job_id: str,
+        point: str | None,
+        place: tuple[float | None, float | None],
+        distance_km: float | None,
+    ) -> LaharSectionOut:
+        """Cross-sections at a place on, or a distance along, the channel of a lahar."""
+        lon, lat = place
+        at = (lon, lat) if lon is not None and lat is not None else None
+        if (lon is None) != (lat is None) or (at is None) == (distance_km is None):
+            raise Unprocessable("Give either lon and lat, or distance_km.")
+        if at is None and point is None:
+            raise Unprocessable("distance_km needs point, the starting point.")
+        folder = self.completed_dir(job_id)
+        if not (folder / CHANNEL_FILE).exists():
+            raise Conflict(NO_CHANNELS)
+        req = self.request_of(self.record(job_id))
+        try:
+            with self._combining:  # a large grid needs much memory: one at a time
+                data = lahar_section(folder, req, point, at, distance_km)
+        except LaharError as exc:
+            raise Unprocessable(str(exc)) from exc
+        return LaharSectionOut.model_validate(data)
 
     def _combined_dir(self, job_id: str, simulation_id: str) -> Path:
         """Files of the map with a Titan3D run; the caller holds ``_combining``."""

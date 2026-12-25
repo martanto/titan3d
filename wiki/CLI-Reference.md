@@ -129,7 +129,15 @@ energy_cone: {lon: 112.92308, lat: -8.10842, hl: 0.3}
 volumes_m3: [100000, 1000000, 10000000]
 ```
 
-The folder holds the zones as GeoTIFF, GeoJSON and KML, the starting points, the streams, a summary, the settings and the log. The API Reference lists [every file](API-Reference.md#download-a-lahar-file). The command has no limit on the grid size: 25 million cells need about 1.6 GB of memory.
+To map the [chance](Laharz.md#chance-maps) of each volume as well, add:
+
+```yaml
+uncertainty: {samples: 200}
+```
+
+**Save** in the Lahar tab writes such a file, and **Load** reads it.
+
+The folder holds the zones as GeoTIFF, GeoJSON and KML, the chance maps if you asked for them, the starting points, the streams, a summary, the settings and the log. The API Reference lists [every file](API-Reference.md#download-a-lahar-file). The command has no limit on the grid size: 25 million cells need about 1.6 GB of memory.
 
 ### `titan3d init-config`
 

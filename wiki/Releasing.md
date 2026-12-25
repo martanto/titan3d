@@ -32,9 +32,9 @@ uv publish --publish-url https://test.pypi.org/legacy/ dist/*
 uv publish dist/*
 
 # 3. check it, from another folder
-uvx --python 3.14 titan3d@1.2.1 --version
+uvx --python 3.14 titan3d@1.3.0 --version
 
 # 4. tag the released commit
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.3.0
+git push origin v1.3.0
 ```

@@ -25,6 +25,9 @@ export type LaharPreviewRequest = S["LaharPreviewRequest"];
 export type Lahar = S["LaharOut"];
 export type LaharSummary = S["LaharSummary"];
 export type DepositSource = S["DepositIn"];
+export type LaharPoints = S["LaharPointsOut"];
+export type LaharSection = S["LaharSectionOut"];
+export type SectionLine = S["SectionLineOut"];
 export type JobStatus = Simulation["status"];
 export type Artifact =
   | "max_depth.tif"
@@ -48,6 +51,8 @@ export type LaharArtifact =
   | "zones.tif"
   | "zones.geojson"
   | "zones.kml"
+  | "probability.tif"
+  | "probability.geojson"
   | "points.geojson"
   | "proximal_zone.geojson"
   | "streams.tif"
@@ -114,6 +119,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function blob(path: string, init: RequestInit): Promise<Blob> {
+  const res = await call(API_BASE + path, init);
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  return res.blob();
+}
+
+/** A file, with other form fields that are left out when empty. */
+const upload = (file: File, fields: Record<string, string> = {}): RequestInit => {
+  const body = new FormData();
+  body.append("file", file, file.name);
+  for (const [k, v] of Object.entries(fields)) if (v) body.append(k, v);
+  return { method: "POST", body };
+};
+
 const json = (body: unknown): RequestInit => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
@@ -174,16 +193,8 @@ export const api = {
   defaultScenario: () => request<Scenario>("/scenarios/default"),
   presets: () => request<Record<string, number>>("/scenarios/presets"),
   estimate: (s: Scenario) => request<Estimate>("/scenarios/estimate?preflight=true", json(s)),
-  async exportYaml(s: Scenario): Promise<Blob> {
-    const res = await call(`${API_BASE}/scenarios/export`, json(s));
-    if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
-    return res.blob();
-  },
-  importYaml(file: File): Promise<ImportResult> {
-    const form = new FormData();
-    form.append("file", file, file.name);
-    return request<ImportResult>("/scenarios/import", { method: "POST", body: form });
-  },
+  exportYaml: (s: Scenario) => blob("/scenarios/export", json(s)),
+  importYaml: (file: File) => request<ImportResult>("/scenarios/import", upload(file)),
 
   createSimulation: (s: Scenario) => request<SimulationCreated>("/simulations", json(s)),
   /** Newest first; at most 200 at a time. */
@@ -201,11 +212,18 @@ export const api = {
   /** Streams and starting points. The first preview of an area can take up to a minute. */
   previewLahar: (req: LaharPreviewRequest, maxCells = 1024) =>
     request<RawLaharArea>(`/lahars/preview?max_cells=${maxCells}`, json(req)),
+  /** Points of a GeoPackage, GeoJSON or CSV file, or what the server needs to read them. */
+  readLaharPoints: (file: File, epsg: string, layer: string) => request<LaharPoints>("/lahars/points", upload(file, { epsg, layer })),
+  exportLahar: (req: LaharRequest) => blob("/lahars/export", json(req)),
+  importLahar: (file: File) => request<S["LaharImportOut"]>("/lahars/import", upload(file)),
   createLahar: (req: LaharRequest) => request<S["LaharCreated"]>("/lahars", json(req)),
   getLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}`),
   cancelLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   /** Newest first; at most 200 at a time. */
   listLahars: (limit: number, offset = 0) => request<S["LaharPage"]>(`/lahars?limit=${limit}&offset=${offset}`),
+  /** The cross-section nearest to a place, or at a distance along the channel of `point`. */
+  laharSection: (id: string, at: { point?: string; lon?: number; lat?: number; distance_km?: number }, signal?: AbortSignal) =>
+    request<LaharSection>(`/lahars/${encodeURIComponent(id)}/section?${new URLSearchParams(Object.entries(at).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`, { signal }),
   duplicateLahar: (id: string) => request<S["LaharCreated"]>(`/lahars/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
   deleteLahar: (id: string) => request<void>(`/lahars/${encodeURIComponent(id)}`, { method: "DELETE" }),
   laharResultUrl: (id: string, maxCells = 1024) => `${API_BASE}/lahars/${encodeURIComponent(id)}/result?max_cells=${maxCells}`,

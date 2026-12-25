@@ -128,16 +128,30 @@ The **Lahar** tab maps the area that lahars of given volumes can cover, after [L
 2. **Area.** Set the centre, the distances west, east, south and north, and the cell size. Cells start at the DEM's own resolution, because larger cells lose channels. Make the area large enough for the longest lahar. If it has more cells than the server allows, choose one of the two offers: larger cells or a smaller area.
 3. **Starting points.** Choose where lahars start:
    - **Energy cone:** one lahar starts wherever a stream leaves the cone. Set the apex and **Slope H/L**, the drop height over the distance; a smaller value gives a wider cone.
-   - **My points:** press **Add points on the map** and click. Each point moves to the nearest stream within the snap distance, and the panel says how far. **Edit as my points** copies the points of a cone, at most the 50 with the largest upstream area.
+   - **My points:** press **Add points on the map** and click. Each point moves to the nearest stream within the snap distance, and the panel says how far. **Import points** reads them from a [file](#starting-points-from-a-file). **Edit as my points** copies the points of a cone, at most the 50 with the largest upstream area.
    - **Deposit:** one lahar starts wherever a stream leaves the flow of a completed Titan3D run for the last time. Choose the run and the smallest lahar to keep. **Lay the deposit on the terrain** lets it block or turn streams.
 4. **Find streams.** Shows the streams, the cone and the starting points before you run. The first search of an area can take up to a minute. After that, the map follows changes of the cone, the points and the stream threshold within seconds.
-5. **Volumes.** Choose the flow type and 1 to 6 volumes (`1e6`, `500 000`). The table shows the limits of each volume: the cross-section that it fills and the area that it covers. With a deposit, enter 1 to 6 shares of it and a bulking factor instead; the table shows the volumes at each point. **The default shares and factor are examples, not measured values.**
+5. **Volumes.** Choose the flow type and 1 to 6 volumes (`1e6`, `500 000`). The table shows the limits of each volume: the cross-section that it fills and the area that it covers. With a deposit, enter 1 to 6 shares of it and a bulking factor instead; the table shows the volumes at each point. **The default shares and factor are examples, not measured values.** **Show uncertainty** also maps the [chance](Laharz.md#chance-maps) that a lahar of each volume covers a place. More lahars per point and volume give a smoother map and take longer; the panel shows how many will run. Pyroclastic and custom flows need your own factors of error.
 6. **Method.** Choose how sections cross diagonal channels and where water runs, and set the sea level and the level step. The defaults suit most cases; **As in LaharZ 2.1.4** is for comparison with the original program.
 7. **Run lahar.** The page shows the progress, then the [results](#lahar-results). You can close it: **Last run** at the top of the Lahar tab opens it again, and **Runs** lists every lahar. **Cancel lahar** takes effect when the current step ends.
 
 Read the warnings under the starting points. The most common one says that the cone reaches the edge of the area, so starting points may be missing. Use a larger area or a higher H/L.
 
+**Load** and **Save** at the top of the panel read and write these settings as YAML, also the `lahar.yaml` of an earlier lahar. If this server does not have the terrain or Titan3D run that the file names, choose another one; the other settings stay.
+
 The browser keeps your draft between visits.
+
+#### Starting points from a file
+
+**Import points** reads a file of at most 10 MB and 50 points:
+
+| File | Coordinates |
+|---|---|
+| GeoPackage | Any coordinate system. If it has several point layers, choose one |
+| GeoJSON | Longitude and latitude, or the coordinate system that the file names |
+| CSV | Columns `lon` and `lat`, or `x` and `y` with an EPSG code that you enter (UTM zone 49S is 32749) |
+
+A column called `name` or `nama` names the points. If you already have points, add the new ones or replace yours. The panel names points that lie outside the terrain or the area, and offers a way to solve it. The [API Reference](API-Reference.md#read-starting-points-from-a-file) has all column names.
 
 ### Lahar results
 
@@ -145,6 +159,8 @@ The map shows the zones of all volumes at once. **The colour gives the smallest 
 
 - **Before you use these zones** lists the warnings of this lahar. A zone that is cut off by the edge of the terrain is too small: use a larger area or DEM.
 - **Zones** gives the area of each volume. Clear a volume to hide it. **Starting at** shows the lahars of one point and frames them on the map.
+- **Zones / Chance**, in a lahar with uncertainty, switches the map to the [chance](Laharz.md#chance-maps) that a lahar of the chosen volume covers a place. Lines mark 5, 50 and 95%, and a table gives the area within each. **It is the chance if such a lahar starts, not the chance that one happens.** The chance counts all starting points and does not show a Titan3D run.
+- **Cross-section** shows the [valley at one place](Laharz.md#cross-sections). Open it, then click a channel on the map or move the distance slider. Choose one of three lines; the one across the channel comes first. The plot and table give the level, width and section of each volume. **The level only sets how wide the zone is; it is not a forecast of the flow depth.** **Save as CSV** writes the profile, and **Export figure** puts the plot below the map. A lahar from before 1.3.0 offers **Run again** instead.
 - **Length and end** lists the lahars, longest first. Select a point to show only its lahars. **Ends at** says why a lahar stopped:
 
   | Ends at | Meaning |
@@ -155,7 +171,7 @@ The map shows the zones of all volumes at once. **The colour gives the smallest 
   | Side cut off | Part of its width lies outside the terrain |
 
 - **Titan3D run** puts any completed run whose flow reaches this area on the same map. Choose **Zones**, **Depth, zones** (the largest flow depth below the zones) or **Combined** (ground that only the flow, only the lahar or both cover). A table gives the areas, and four files hold the combined map. The two areas come from different methods, and [ground that only the flow covers is not safe from lahars](Laharz.md#one-map).
-- **Files** has the zones as GeoTIFF, GeoJSON and KML, the starting points, cone, streams, summary, settings and log.
+- **Files** has the zones as GeoTIFF, GeoJSON and KML, the chance maps as GeoTIFF and GeoJSON, the starting points, cone, streams, summary, settings and log.
 - **Display** adds the streams, hides the cone or the points, and sets the vertical exaggeration and the map detail. The map uses larger cells than the calculation, and colours a cell when any part of it is covered. The numbers and files use the full grid.
 - **Export figure** saves the map with its key and caption. Hidden volumes and the chosen point apply to the figure, and its caption says so.
 

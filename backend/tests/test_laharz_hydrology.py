@@ -11,9 +11,11 @@ import pytest
 
 import titan3d.laharz
 from titan3d.laharz.hydrology import (
+    _WAITING,
     COL_STEP,
     ROW_STEP,
     fill,
+    _fill,
     streams,
     drainage,
     accumulate,
@@ -89,6 +91,12 @@ def test_fill_raises_only_pits() -> None:
     bowl = np.full((9, 9), 10.0)
     bowl[1:-1, 1:-1], bowl[3:6, 3:6], bowl[4, 4] = 4.0, 6.0, 1.0
     np.testing.assert_allclose(fill(bowl), 10.0, atol=1e-9)
+
+
+def test_fill_does_not_depend_on_the_room_in_the_heap() -> None:
+    dem = rough()
+    small, large = (_fill(dem, np.empty(n, _WAITING)) for n in (8, dem.size + 8))
+    np.testing.assert_array_equal(small, large)
 
 
 def test_tilted_plane() -> None:

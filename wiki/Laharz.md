@@ -8,6 +8,8 @@ titan3d maps the ground that lahars of given volumes can cover. It uses the meth
 - [Method](#method)
 - [Coefficients](#coefficients)
 - [Settings](#settings)
+- [Chance maps](#chance-maps)
+- [Cross-sections](#cross-sections)
 - [Differences from LaharZ 2.1.4](#differences-from-laharz-214)
 - [Combine with Titan3D](#combine-with-titan3d)
 - [Limits](#limits)
@@ -59,7 +61,7 @@ They give these limits:
 
 **Stay within the volumes behind each regression.** The lahars had about 10<sup>5</sup> to 10<sup>10</sup> m³ and the debris flows 10<sup>1</sup> to 10<sup>7</sup> m³ [[4](#references)]. A lahar smaller than 100,000 m³ lies outside its range, and titan3d warns about it.
 
-**The scatter is large.** For a debris flow of 100,000 m³, the equation gives 43,000 m², but the 99% prediction interval runs from 6,000 to 300,000 m² [[4](#references)]. For block-and-ash flows, the uncertainty is a factor of two or more [[5](#references)]. Run several volumes and read the nested zones as a range, not as exact limits.
+**The scatter is large.** For a debris flow of 100,000 m³, the equation gives 43,000 m², but the 99% prediction interval runs from 6,000 to 300,000 m² [[4](#references)]. For block-and-ash flows, the uncertainty is a factor of two or more [[5](#references)]. Run several volumes and read the nested zones as a range, not as exact limits. For lahars and debris flows, a [chance map](#chance-maps) shows this scatter.
 
 ## Settings
 
@@ -77,6 +79,38 @@ They give these limits:
 
 The [API Reference](API-Reference.md#lahar-fields) has every field with its limits.
 
+## Chance maps
+
+A zone is one outline for each volume, but observed lahars of one volume differ widely. A chance map shows how that scatter spreads over the ground. The option is off by default; LaharZ 2.1.4 does not have it.
+
+**The map gives the chance that a lahar of this volume covers a place, if one starts at the point.** It does not say how likely a lahar is.
+
+titan3d runs each lahar 200 times (50 to 1,000), each time with other limits for the section and the covered area. The chance of a cell is the share of these lahars that cover it. Each volume has its own map. Where lahars from several points reach the same ground, the map shows the largest chance of any one point. The same settings always give the same map, and the zones stay as they are without the option.
+
+The scatter comes from the regressions of Griswold and Iverson [[4](#references)]. About two of three observed flows lie between the expected value divided by the factor of error and the expected value multiplied by it:
+
+| Flow type | Section | Covered area |
+|---|---:|---:|
+| Lahar | × 2.2 | × 1.9 |
+| Debris flow | × 2.8 | × 2.1 |
+| Pyroclastic flow, custom | your own | your own |
+
+We found no published factors for the pyroclastic coefficients, so titan3d asks for yours.
+
+- **Section and covered area scatter independently.** This is an assumption. The 24 debris flows in the report's appendix that have both areas show no clear link (r = −0.26, 95% range −0.60 to 0.16). We found no such data for lahars.
+- **Only the scatter of the two equations counts.** The volume, the DEM, the starting points and the path of the lahar stay fixed, so the real uncertainty is larger.
+- **The edge of the terrain lowers the chance near it.** Large samples run further than the zone, so they need a larger area. titan3d warns when the edge cuts samples off; beyond it, the chance is unknown.
+
+For 270 starting points and 3 volumes on Semeru, titan3d runs 162,000 lahars in 94 s on 18 threads.
+
+## Cross-sections
+
+A cross-section shows the valley at one place on a lahar's channel: the ground along the three lines that LaharZ fills there, and the level, width and section area of each volume. It uses the same calculation as the zones.
+
+**The level only sets the width of the zone. It is not a forecast of the flow depth.** titan3d raises it in steps until the section below it reaches the limit *A*.
+
+With `diagonal: laharz`, there is no line across a channel that runs diagonally, because the original fills the one along it. Lahars calculated before 1.3.0 did not keep their channels; run them again to see their cross-sections.
+
 ## Differences from LaharZ 2.1.4
 
 titan3d contains no part of the LaharZ window, and needs neither QGIS nor ParaView. With the settings *As in LaharZ 2.1.4* (`diagonal: laharz`, `flow_directions: laharz`), it marks [the same cells](#checks) as the original. The differences are:
@@ -85,6 +119,7 @@ titan3d contains no part of the LaharZ window, and needs neither QGIS nor ParaVi
 - **The steepest slope is an option.** LaharZ sends water to the lowest neighbour. `steepest` divides the drop to a diagonal neighbour by √2, as standard D8 does [[8](#references)]. On Semeru, lahars from the same points overlap by 72 to 96% between the two.
 - **titan3d finds the streams itself.** LaharZ uses RichDEM [[6](#references)]. titan3d has its own code for the same methods [[7](#references), [8](#references)] and gives the same streams.
 - **Incomplete lahars are marked.** Each lahar says why it stopped, and whether the edge of the DEM cut off part of its width. A gap in the DEM counts as an edge.
+- **Chance maps and cross-sections are new.** LaharZ gives neither.
 
 ## Combine with Titan3D
 
@@ -124,7 +159,7 @@ This example shows how the link works. It is not a scenario for Semeru: the coll
 ## Limits
 
 - **Areas only.** For depth, speed or arrival time, use a flow model.
-- **Not validated.** titan3d reproduces LaharZ, but no zone has been compared with an observed lahar. Before you use the zones of a volcano, compare them with a mapped lahar there.
+- **Not validated.** titan3d reproduces LaharZ, but no zone has been compared with an observed lahar. Before you use the zones of a volcano, compare them with a mapped lahar there. The same holds for the chance maps.
 - **The volume is your assumption.** The method does not say how large a lahar will be, or how likely.
 - **The ground inside the cone or the flow is not safe.** Lahars pass through it too, but the zones start at its edge.
 - **The DEM decides.** The lahar follows the channels of the DEM. A bridge, a new deposit or a deeper channel since the survey changes its path. A lahar does not split, and it does not erode.
@@ -144,6 +179,8 @@ The test suite compares titan3d with saved results of the original program, whic
 | Flow directions and streams against RichDEM, on Colima, Semeru and the DEMNAS tiles | The same cells |
 | Corrected sections in a V-shaped valley | Within 5% of the exact width in every direction |
 | Water on a filled DEM | Reaches the border from every cell, without loops |
+| Scatter of a debris flow of 100,000 m³ | The published 95% and 99% ranges |
+| Chance map without scatter | 100% inside the zone, 0 outside |
 | Deposit on another grid | Volume within 1%; 0.0002% for Semeru, from 20 m to 8.27 m cells |
 
 These checks compare one program with another. On Semeru, the author of titan3d judged by eye that the streams follow the rivers and that the widths and lengths are plausible. No outline or volume of a real Semeru lahar was available.

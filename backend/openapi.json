@@ -1066,6 +1066,129 @@
         }
       }
     },
+    "/api/v1/lahars/points": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Read starting points from a file",
+        "description": "Names and coordinates for `points` of a lahar. The server does not keep the file.\n\nWhen the file has several point layers or unknown coordinates, `needs` names the\nparameter to add.",
+        "operationId": "read_lahar_points_api_v1_lahars_points_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_read_lahar_points_api_v1_lahars_points_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharPointsOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 10 MB"
+          },
+          "422": {
+            "description": "The file has no usable points, or too many"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/export": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Lahar settings as YAML",
+        "description": "Commented YAML for the given settings (download).",
+        "operationId": "export_lahar_api_v1_lahars_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaharRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-yaml": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/import": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Validate an uploaded lahar YAML",
+        "description": "Parse a `lahar.yaml`; returns field-level errors instead of failing.\n\nThe DEM and the simulation that it names may not exist on this server.",
+        "operationId": "import_lahar_api_v1_lahars_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_lahar_api_v1_lahars_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lahars": {
       "post": {
         "tags": [
@@ -1489,13 +1612,130 @@
         }
       }
     },
+    "/api/v1/lahars/{job_id}/section": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Cross-section of the valley",
+        "description": "Ground and level of every volume on the lines that LaharZ fills at one place.\n\nThe level only sets the width of the zone: it is not a forecast of the depth.",
+        "operationId": "get_lahar_section_api_v1_lahars__job_id__section_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "point",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Starting point; with lon and lat, by default any",
+              "title": "Point"
+            },
+            "description": "Starting point; with lon and lat, by default any"
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 180,
+                  "minimum": -180
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The nearest channel cell is used",
+              "title": "Lon"
+            },
+            "description": "The nearest channel cell is used"
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 90,
+                  "minimum": -90
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "distance_km",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Along the channel from point, instead of a place",
+              "title": "Distance Km"
+            },
+            "description": "Along the channel from point, instead of a place"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharSectionOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lahar not found"
+          },
+          "409": {
+            "description": "Not completed, or calculated before version 1.3.0"
+          },
+          "422": {
+            "description": "No such starting point, or not one place"
+          }
+        }
+      }
+    },
     "/api/v1/lahars/{job_id}/files/{name}": {
       "get": {
         "tags": [
           "lahars"
         ],
         "summary": "Download an artifact",
-        "description": "Zones, starting points, energy cone, streams, settings, summary or log.",
+        "description": "Zones, starting points, energy cone, streams, settings, summary or log.\n\nThe probability files exist only for a lahar with uncertainty.",
         "operationId": "get_lahar_artifact_api_v1_lahars__job_id__files__name__get",
         "parameters": [
           {
@@ -1519,6 +1759,8 @@
                 "points.geojson",
                 "proximal_zone.geojson",
                 "streams.tif",
+                "probability.tif",
+                "probability.geojson",
                 "summary.json",
                 "lahar.yaml",
                 "run.log"
@@ -2018,6 +2260,21 @@
         "title": "BedClassIn",
         "description": "Bed friction of one surface class of the DEM's material map."
       },
+      "Body_import_lahar_api_v1_lahars_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Lahar YAML"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_lahar_api_v1_lahars_import_post"
+      },
       "Body_import_scenario_api_v1_scenarios_import_post": {
         "properties": {
           "file": {
@@ -2032,6 +2289,48 @@
           "file"
         ],
         "title": "Body_import_scenario_api_v1_scenarios_import_post"
+      },
+      "Body_read_lahar_points_api_v1_lahars_points_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "GeoPackage, GeoJSON or CSV, at most 10 MB"
+          },
+          "epsg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 999999.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epsg",
+            "description": "Coordinate system of a file that does not name its own"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer",
+            "description": "Layer of a GeoPackage with several"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_read_lahar_points_api_v1_lahars_points_post"
       },
       "Body_set_material_api_v1_dems__dem_id__material_put": {
         "properties": {
@@ -2867,6 +3166,37 @@
         "title": "LaharCreated",
         "description": "Response to a submitted lahar."
       },
+      "LaharImportOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "lahar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaharRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorItem"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "LaharImportOut",
+        "description": "Result of importing the settings of a lahar."
+      },
       "LaharOut": {
         "properties": {
           "id": {
@@ -3044,6 +3374,69 @@
         ],
         "title": "LaharPage",
         "description": "One page of the list of lahars, newest first."
+      },
+      "LaharPointsOut": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointIn"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "Points in longitude and latitude, each with its own name; empty when needs is set"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "layer",
+                  "epsg"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs",
+            "description": "Send the file again with this parameter; null when the points are complete"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer",
+            "description": "Layer that was read; null without layers"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/PointLayerOut"
+            },
+            "type": "array",
+            "title": "Layers",
+            "description": "Point layers of a GeoPackage"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "description": "Features without a point, such as lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "points",
+          "needs",
+          "layer",
+          "layers",
+          "skipped"
+        ],
+        "title": "LaharPointsOut",
+        "description": "Starting points of a file, or what is needed to read them."
       },
       "LaharPreviewRequest": {
         "properties": {
@@ -3224,6 +3617,17 @@
             "title": "Level Step M",
             "description": "Step in which the level rises while a cross-section fills [m]",
             "default": 1.0
+          },
+          "uncertainty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UncertaintyIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also map the chance that a lahar of each volume covers a place; a preview ignores it"
           }
         },
         "additionalProperties": false,
@@ -3447,6 +3851,17 @@
             "title": "Level Step M",
             "description": "Step in which the level rises while a cross-section fills [m]",
             "default": 1.0
+          },
+          "uncertainty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UncertaintyIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also map the chance that a lahar of each volume covers a place; a preview ignores it"
           }
         },
         "additionalProperties": false,
@@ -3456,6 +3871,96 @@
         ],
         "title": "LaharRequest",
         "description": "A complete configuration of lahar zones."
+      },
+      "LaharSectionOut": {
+        "properties": {
+          "point": {
+            "type": "string",
+            "title": "Point",
+            "description": "Starting point of the lahars"
+          },
+          "points": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "All starting points whose lahars pass here"
+          },
+          "distance_km": {
+            "type": "number",
+            "title": "Distance Km",
+            "description": "Distance along the channel from point"
+          },
+          "length_km": {
+            "type": "number",
+            "title": "Length Km",
+            "description": "Channel length of the longest lahar"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "x": {
+            "type": "number",
+            "title": "X",
+            "description": "Place in the CRS of the grid [m]"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "elevation_m": {
+            "type": "number",
+            "title": "Elevation M",
+            "description": "Ground in the channel"
+          },
+          "moved_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved M",
+            "description": "Distance from the place that the request gave, or null"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SectionLineOut"
+            },
+            "type": "array",
+            "title": "Lines",
+            "description": "The line across comes first, if LaharZ fills it"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "point",
+          "points",
+          "distance_km",
+          "length_km",
+          "lon",
+          "lat",
+          "x",
+          "y",
+          "elevation_m",
+          "moved_m",
+          "lines",
+          "note"
+        ],
+        "title": "LaharSectionOut",
+        "description": "Cross-sections of the valley at one cell of a lahar's channel."
       },
       "LaharSummary": {
         "properties": {
@@ -4328,6 +4833,25 @@
         "title": "PointIn",
         "description": "Point at which depth and speed are recorded."
       },
+      "PointLayerOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "features": {
+            "type": "integer",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "features"
+        ],
+        "title": "PointLayerOut",
+        "description": "A point layer of a GeoPackage."
+      },
       "PouliquenForterreIn": {
         "properties": {
           "phi1_deg": {
@@ -4941,6 +5465,194 @@
         "type": "object",
         "title": "ScenarioRequest",
         "description": "A complete simulation configuration."
+      },
+      "SectionLevelOut": {
+        "properties": {
+          "volume_m3": {
+            "type": "number",
+            "title": "Volume M3"
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction",
+            "description": "Share of the deposit, or null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "filled",
+              "edge",
+              "area",
+              "before"
+            ],
+            "title": "Status",
+            "description": "filled: up to its limit; edge: the terrain ended first; area: the lahar had covered all its area; before: it ended upstream, so the numbers are null"
+          },
+          "level_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level M",
+            "description": "Height of the level [m a.s.l.]; not a forecast of the flow depth"
+          },
+          "from_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From M",
+            "description": "Left end of the filled ground [m]"
+          },
+          "to_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To M",
+            "description": "Right end of the filled ground [m]"
+          },
+          "width_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width M"
+          },
+          "area_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area M2",
+            "description": "Cross-section up to the level"
+          },
+          "limit_m2": {
+            "type": "number",
+            "title": "Limit M2",
+            "description": "c1 V^(2/3), at which the level stops rising"
+          }
+        },
+        "type": "object",
+        "required": [
+          "volume_m3",
+          "fraction",
+          "status",
+          "level_m",
+          "from_m",
+          "to_m",
+          "width_m",
+          "area_m2",
+          "limit_m2"
+        ],
+        "title": "SectionLevelOut",
+        "description": "How far one lahar fills a line across its channel."
+      },
+      "SectionLineOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "north-south",
+              "west-east",
+              "southwest-northeast",
+              "northwest-southeast"
+            ],
+            "title": "Name",
+            "description": "From the left to the right end"
+          },
+          "across": {
+            "type": "boolean",
+            "title": "Across",
+            "description": "Whether it lies across the channel"
+          },
+          "spacing_m": {
+            "type": "number",
+            "title": "Spacing M",
+            "description": "Distance between two values"
+          },
+          "ends": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Ends",
+            "description": "[x, y] of both ends [m]"
+          },
+          "distance_m": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Distance M",
+            "description": "From the channel, negative to the left"
+          },
+          "elevation_m": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Elevation M",
+            "description": "Ground; null in a gap"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/SectionLevelOut"
+            },
+            "type": "array",
+            "title": "Levels",
+            "description": "Smallest volume first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "across",
+          "spacing_m",
+          "ends",
+          "distance_m",
+          "elevation_m",
+          "levels"
+        ],
+        "title": "SectionLineOut",
+        "description": "Ground along one of the lines that LaharZ fills, and the levels on it."
       },
       "ServiceItem": {
         "properties": {
@@ -5947,6 +6659,50 @@
         "type": "object",
         "title": "TwoPhaseIn",
         "description": "Original Pitman–Le closure settings in SI units."
+      },
+      "UncertaintyIn": {
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 50.0,
+            "title": "Samples",
+            "description": "Lahars that run for each point and volume; more give a smoother map",
+            "default": 200
+          },
+          "section_factor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Factor",
+            "description": "Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)"
+          },
+          "area_factor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Factor",
+            "description": "Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UncertaintyIn",
+        "description": "Chance that a lahar covers a place, from the scatter of observed flows.\n\nIt covers the scatter of the two LaharZ equations only: not the volume, the terrain\nor how likely a lahar is."
       },
       "ValidationError": {
         "properties": {

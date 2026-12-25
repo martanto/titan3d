@@ -107,6 +107,9 @@ scheme that titan3d uses, see [numerical method](Titan2D.md#numerical-method-tit
 | Upstream area | Ground whose water drains through a point. |
 | D8 | Rule that sends all water of a cell to one of its eight neighbours. |
 | c1, c2 | Section area and covered area of a lahar, each divided by V<sup>2/3</sup>. |
+| Factor of error | Spread of observed flows around an equation. About two of three lie between the expected value divided by it and multiplied by it. |
+| Chance | Share of many scattered lahars of one volume that cover a place. It holds if such a lahar starts; it does not say how likely one is. |
+| Level | Height to which LaharZ fills a cross-section to find the width of the zone. It is not a flow depth. |
 | Share (fraction) | Part of the deposit upstream of a point that a lahar takes along. |
 | Bulking factor | Lahar volume divided by the volume of deposit in it. Water and eroded ground make it larger than 1. |
 | Flow only, lahar only, both | The classes of a combined map: ground covered by the Titan3D flow, by a lahar, or by both. |
