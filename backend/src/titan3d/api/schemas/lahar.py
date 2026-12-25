@@ -39,6 +39,47 @@ class EnergyConeIn(_Model):
     )
 
 
+Fraction = Annotated[
+    float,
+    Field(gt=0, le=1, description="Share of the deposit that a lahar takes along"),
+]
+
+
+class DepositIn(_Model):
+    """Deposit of a Titan3D run that feeds the lahars.
+
+    Lahars start where streams leave the flow for the last time.
+    """
+
+    simulation_id: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Completed Titan3D run; its DEM can be another one",
+    )
+    fractions: list[Fraction] = Field(
+        default_factory=lambda: [0.1, 0.25, 0.5],
+        min_length=1,
+        max_length=6,
+        description="Shares of the deposit upstream that become a lahar. The defaults are examples, not measured values",
+    )
+    bulking_factor: float = Field(
+        1.0,
+        ge=1,
+        le=10,
+        description="Lahar volume divided by the volume of deposit in it: water and eroded ground make it larger",
+    )
+    min_volume_m3: float = Field(
+        10_000.0,
+        ge=0,
+        le=1e10,
+        description="Leave out lahars smaller than this [m³]",
+    )
+    add_deposit_to_terrain: bool = Field(
+        False,
+        description="Lay the deposit on the DEM before the search for streams, which it can then block or turn",
+    )
+
+
 class LaharPreviewRequest(_Model):
     """Settings of lahar zones. A preview shows the streams before any point is set."""
 
@@ -56,6 +97,10 @@ class LaharPreviewRequest(_Model):
         None,
         description="Finds the starting points, unless points gives them",
     )
+    source: DepositIn | None = Field(
+        None,
+        description="Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat",
+    )
     points: list[PointIn] = Field(
         default_factory=list,
         max_length=50,
@@ -68,10 +113,9 @@ class LaharPreviewRequest(_Model):
         description="Move each point of points to the nearest stream within this distance [m]",
     )
     volumes_m3: list[Volume] = Field(
-        default_factory=lambda: [1e5, 1e6, 1e7],
-        min_length=1,
+        default_factory=lambda data: [] if data.get("source") else [1e5, 1e6, 1e7],
         max_length=6,
-        description="Volumes that every starting point releases [m³]",
+        description="Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source",
     )
     flow_type: FlowType | Literal["custom"] = Field(
         "lahar",
@@ -118,7 +162,21 @@ class LaharPreviewRequest(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.energy_cone is None and not self.points and not self._centred:
+        if self.source is not None:
+            if self.energy_cone or self.points or self.volumes_m3:
+                raise ValueError(
+                    "source sets the starting points and volumes: leave out "
+                    "energy_cone, points and volumes_m3"
+                )
+            if not self._centred:
+                raise ValueError(
+                    "With source, set domain.center_lon and domain.center_lat"
+                )
+            if len(set(self.source.fractions)) != len(self.source.fractions):
+                raise ValueError("Each fraction may occur only once in fractions")
+        elif not self.volumes_m3:
+            raise ValueError("volumes_m3 needs at least 1 volume")
+        elif self.energy_cone is None and not self.points and not self._centred:
             raise ValueError(
                 "Set energy_cone, or add at least one starting point; a preview also "
                 "accepts domain.center_lon and domain.center_lat"
@@ -164,8 +222,10 @@ class LaharRequest(LaharPreviewRequest):
 
     @model_validator(mode="after")
     def _check_start(self) -> Self:
-        if self.energy_cone is None and not self.points:
-            raise ValueError("Set energy_cone, or add at least one starting point")
+        if self.source is None and self.energy_cone is None and not self.points:
+            raise ValueError(
+                "Set energy_cone or source, or add at least one starting point"
+            )
         return self
 
 
@@ -208,7 +268,15 @@ class LaharSummary(_LaharJob):
     """A lahar run in the list; get the run itself for its settings and files."""
 
     flow_type: str | None = Field(description="Flow type; null when unreadable")
-    volumes_m3: list[float] | None = Field(description="Volumes; null when unreadable")
+    volumes_m3: list[float] | None = Field(
+        description="Volumes; null when unreadable, empty when a deposit sets them"
+    )
+    fractions: list[float] | None = Field(
+        description="Shares of the deposit; null without a Titan3D run"
+    )
+    simulation_id: str | None = Field(
+        description="Titan3D run whose deposit feeds the lahars, or null"
+    )
     dx: float | None = Field(description="Grid spacing [m]; null until the run starts")
     grid_shape: tuple[int, int] | None = Field(
         description="Rows and columns; null until the run starts"

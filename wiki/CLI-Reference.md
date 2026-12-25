@@ -106,13 +106,14 @@ and, for a tile folder, the joined terrain (`mosaic.tif`).
 
 ### `titan3d lahar run`
 
-Finds the areas that lahars can cover, after LaharZ, and writes them to a folder. It needs a DEM and no simulation. The result has no depth, speed or arrival time.
+Finds the areas that lahars can cover, after LaharZ, and writes them to a folder. It needs a DEM; a simulation is optional. The result has no depth, speed or arrival time.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `-c`, `--config` | required | Settings (YAML): your own, or `lahar.yaml` from an earlier run |
 | `--dem` | required | Terrain: one GeoTIFF, or a folder of tiles, which are joined first |
 | `-o`, `--out` | `output/runs/cli-<time>` | Folder for the results |
+| `--flow` | none | Folder of a completed Titan3D run, such as `output/runs/<id>`. Its deposit feeds the lahars of a config with a [`source`](API-Reference.md#source) |
 
 ```bash
 uv run titan3d lahar run --config lahar.yaml --dem ../dem/semeru/ -o ../results/semeru-lahar

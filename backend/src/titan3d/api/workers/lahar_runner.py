@@ -9,6 +9,7 @@ import time
 import hashlib
 from typing import Any
 from pathlib import Path
+from dataclasses import field, dataclass
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -20,15 +21,27 @@ from titan3d.core.lahar import (
     Cone,
     Flow,
     Start,
+    Release,
     Channels,
+    LaharError,
     run_flows,
     cone_starts,
     place_start,
     find_channels,
-    smallest_volume,
+    smallest_size,
+    starts_problem,
 )
 from titan3d.core.export import write_geotiff, write_json_gz
 from titan3d.core.scenario import RunCancelled
+from titan3d.core.lahar_link import (
+    FlowResult,
+    LinkedDeposit,
+    link_flow,
+    link_warnings,
+    raise_terrain,
+    deposit_starts,
+    deposit_releases,
+)
 from titan3d.api.schemas.lahar import LaharRequest, LaharPreviewRequest
 from titan3d.core.lahar_export import (
     AREA_ONLY,
@@ -62,6 +75,30 @@ LaharProgress = Callable[[float, float, float | None], None]
 """Receives the finished fraction, the elapsed time [s] and the time left [s]."""
 
 
+@dataclass(frozen=True)
+class LaharPlan:
+    """What will run on the terrain, and where it comes from.
+
+    Attributes:
+        starts: Starting points.
+        releases: Every volume from every point.
+        cone: Energy cone, if the request has one.
+        flow: Titan3D run that feeds the lahars, if any.
+        linked: Its deposit on the grid of the lahars.
+    """
+
+    starts: list[Start]
+    releases: list[Release] = field(default_factory=list)
+    cone: Cone | None = None
+    flow: FlowResult | None = None
+    linked: LinkedDeposit | None = None
+
+    @property
+    def problem(self) -> str | None:
+        """Why this cannot run, and what to change."""
+        return starts_problem(self.starts, self.linked is not None)
+
+
 def lahar_provenance(
     req: LaharRequest, mosaic: Path, dem_info: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -93,6 +130,17 @@ def lahar_grid(req: LaharPreviewRequest, mosaic: Path) -> Grid:
     return load_domain(mosaic, req.anchor, req.domain.extents_km, dx)
 
 
+def lahar_terrain(
+    req: LaharPreviewRequest, mosaic: Path, flow: FlowResult | None = None
+) -> tuple[Grid, LinkedDeposit | None]:
+    """Terrain of the lahars, with the deposit on it if the request says so."""
+    grid = lahar_grid(req, mosaic)
+    linked = link_source(req, grid, flow)
+    if req.source is not None and linked and req.source.add_deposit_to_terrain:
+        grid = raise_terrain(grid, linked)
+    return grid, linked
+
+
 def lahar_places(
     req: LaharPreviewRequest, grid: Grid
 ) -> tuple[tuple[float, float] | None, list[tuple[float, float]]]:
@@ -113,14 +161,51 @@ def lahar_places(
     return apex, [place(p.lon, p.lat, f"Starting point {p.name!r}") for p in req.points]
 
 
-def lahar_starts(
-    req: LaharPreviewRequest, grid: Grid, channels: Channels
-) -> tuple[list[Start], Cone | None]:
-    """Starting points of a request, and its energy cone if it has one.
+def link_source(
+    req: LaharPreviewRequest, grid: Grid, flow: FlowResult | None
+) -> LinkedDeposit | None:
+    """Deposit that feeds the lahars, on their grid; None without a source.
+
+    Raises:
+        LaharError: If the deposit is missing, or this grid cannot hold it.
+    """
+    if req.source is None:
+        return None
+    if flow is None:
+        raise LaharError("The result of the Titan3D run is missing.")
+    return link_flow(flow, grid)
+
+
+def plan_lahar(
+    req: LaharPreviewRequest,
+    grid: Grid,
+    channels: Channels,
+    flow: FlowResult | None = None,
+    linked: LinkedDeposit | None = None,
+) -> LaharPlan:
+    """Starting points and volumes of a request, with their energy cone or deposit.
 
     Raises:
         DemError: If the apex or a point lies outside the area, or a point in the sea.
     """
+    if req.source is not None and linked is not None:
+        s = req.source
+        starts = deposit_starts(
+            grid,
+            channels,
+            linked,
+            min_deposit=s.min_volume_m3 / (max(s.fractions) * s.bulking_factor),
+            sea=req.sea_level_m,
+        )
+        releases = deposit_releases(
+            starts, s.fractions, s.bulking_factor, s.min_volume_m3
+        )
+        return LaharPlan(starts, releases, flow=flow, linked=linked)
+
+    def plan(starts: list[Start]) -> LaharPlan:
+        releases = [Release(s, v) for s in starts for v in req.volumes_m3]
+        return LaharPlan(starts, releases, cone)
+
     apex, places = lahar_places(req, grid)
     cone = None
     if (c := req.energy_cone) is not None and apex is not None:
@@ -134,7 +219,7 @@ def lahar_starts(
             sea=req.sea_level_m,
         )
     if cone is not None and not req.points:
-        return cone.starts, cone
+        return plan(cone.starts)
     starts = [
         place_start(
             grid,
@@ -146,18 +231,45 @@ def lahar_starts(
         )
         for p, xy in zip(req.points, places, strict=True)
     ]
-    return starts, cone
+    return plan(starts)
+
+
+def source_properties(
+    req: LaharPreviewRequest, plan: LaharPlan
+) -> dict[str, Any] | None:
+    """The Titan3D run that feeds the lahars, and how much of its deposit they use."""
+    if req.source is None or plan.flow is None or plan.linked is None:
+        return None
+    flow, used = plan.flow, sum(s.deposit_m3 or 0.0 for s in plan.starts)
+    return {
+        **req.source.model_dump(),
+        "title": flow.title,
+        "dem": flow.dem,
+        "time_s": flow.time_s,
+        "solids_only": flow.solids_only,
+        "moving": round(flow.moving, 4),
+        "deposit_m3": round(flow.volume, 1),
+        "deposit_in_area_m3": round(plan.linked.volume, 1),
+        "deposit_upstream_m3": round(used, 1),
+    }
 
 
 def lahar_warnings(
     req: LaharPreviewRequest,
     grid: Grid,
-    starts: Sequence[Start],
-    cone: Cone | None,
+    plan: LaharPlan,
     flows: Sequence[Flow],
 ) -> list[str]:
     """What a reader must know before using the zones."""
     out = []
+    starts, cone = plan.starts, plan.cone
+    if req.source is not None and plan.flow is not None and plan.linked is not None:
+        out += link_warnings(plan.flow, plan.linked, starts)
+        if few := len(starts) * len(req.source.fractions) - len(plan.releases):
+            out.append(
+                f"{few} lahars of less than {volume_label(req.source.min_volume_m3)} "
+                "are left out."
+            )
     if cone is not None and cone.cut_off and not req.points:
         out.append(
             "The energy cone reaches the edge of the area, so starting points may be "
@@ -176,11 +288,17 @@ def lahar_warnings(
         )
     one_cell = grid.dx * req.level_step_m
     c1, _ = req.coefficients
+    volumes = [r.volume for r in plan.releases] if req.source else req.volumes_m3
     if small := [
-        v for v in sorted(req.volumes_m3) if c1 * v ** (2 / 3) < FEW_CELLS * one_cell
+        v for v in sorted(volumes) if c1 * v ** (2 / 3) < FEW_CELLS * one_cell
     ]:
+        which = (
+            f"{len(small)} of {len(volumes)} lahars"
+            if req.source
+            else ", ".join(map(volume_label, small))
+        )
         out.append(
-            f"Cross-sections of {', '.join(map(volume_label, small))} fill fewer than "
+            f"Cross-sections of {which} fill fewer than "
             f"{FEW_CELLS} cells of {grid.dx:g} m, so the grid sets the width of these "
             "zones. Use smaller cells or larger volumes."
         )
@@ -192,8 +310,7 @@ def write_lahar(
     req: LaharRequest,
     grid: Grid,
     channels: Channels,
-    starts: Sequence[Start],
-    cone: Cone | None,
+    plan: LaharPlan,
     flows: Sequence[Flow],
     prov: dict[str, Any],
     dem_name: str,
@@ -204,11 +321,14 @@ def write_lahar(
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         (run_dir / name).write_text(text, encoding="utf-8")
 
-    shape = (grid.ny, grid.nx)
-    volumes = sorted(req.volumes_m3)
+    starts, cone, from_deposit = plan.starts, plan.cone, req.source is not None
     stream = channels.stream[::-1]
-    band = smallest_volume(flows, volumes, shape)
-    tags = {"meaning": "Smallest volume that covers the cell [m3]", "note": AREA_ONLY}
+    band = smallest_size(flows, (grid.ny, grid.nx))
+    meaning = "Smallest volume that covers the cell [m3]"
+    if from_deposit:
+        band *= 100
+        meaning = "Smallest share of the deposit that covers the cell [%]"
+    tags = {"meaning": meaning, "note": AREA_ONLY}
     write_geotiff(run_dir / "zones.tif", band, grid, nodata=0, tags=tags)
     tags = {"meaning": f"1: more than {req.stream_threshold} cells upstream"}
     write_geotiff(run_dir / "streams.tif", stream, grid, nodata=0, tags=tags)
@@ -236,13 +356,18 @@ def write_lahar(
     )
     c1, c2 = req.coefficients
 
-    def covered_km2(volume: float) -> float:
-        """Area of one volume; a cell that several flows cover counts once."""
+    def size_properties(size: float) -> dict[str, Any]:
+        """Area of one size; a cell that several flows cover counts once."""
         covered = np.zeros(grid.ny * grid.nx, bool)
+        volume = 0.0
         for f in flows:
-            if f.volume == volume:
+            if f.size == size:
                 covered[f.zone.cells] = True
-        return float(covered.sum()) * grid.dx**2 / 1e6
+                volume += f.volume
+        area = round(float(covered.sum()) * grid.dx**2 / 1e6, 4)
+        if from_deposit:
+            return {"fraction": size, "volume_m3": round(volume, 1), "area_km2": area}
+        return {"volume_m3": size, "area_km2": area}
 
     summary = {
         "title": req.name,
@@ -253,16 +378,15 @@ def write_lahar(
         "c2": c2,
         "diagonal": req.diagonal,
         "flow_directions": req.flow_directions,
-        "volumes": [
-            {"volume_m3": v, "area_km2": round(covered_km2(v), 4)} for v in volumes
-        ],
+        "source": source_properties(req, plan),
+        "volumes": [size_properties(s) for s in sorted({f.size for f in flows})],
         "energy_cone": None
         if proximal is None
         else proximal["features"][0]["properties"],
         "points": start_properties(grid, starts),
         "flows": [flow_properties(f) for f in flows],
         "complete": sum(f.zone.complete for f in flows),
-        "warnings": lahar_warnings(req, grid, starts, cone, flows),
+        "warnings": lahar_warnings(req, grid, plan, flows),
         "note": AREA_ONLY,
         "provenance": prov,
     }
@@ -299,6 +423,7 @@ def execute_lahar(
     on_started: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
     on_progress: LaharProgress | None = None,
     should_cancel: Callable[[], bool] | None = None,
+    source: FlowResult | None = None,
 ) -> dict[str, Any]:
     """Find the channels, run every volume from every point and export the zones.
 
@@ -311,9 +436,13 @@ def execute_lahar(
         on_started: Called with ``(provenance, grid_summary)`` once the grid exists.
         on_progress: Progress callback.
         should_cancel: Cancellation poll.
+        source: Result of the Titan3D run that a request with a source names.
 
     Returns:
         Run summary.
+
+    Raises:
+        LaharError: If the settings give no lahar.
     """
     started = time.monotonic()
 
@@ -325,7 +454,7 @@ def execute_lahar(
 
     run_dir.mkdir(parents=True, exist_ok=True)
     prov = lahar_provenance(req, mosaic, dem_info)
-    grid = lahar_grid(req, mosaic)
+    grid, linked = lahar_terrain(req, mosaic, source)
     save_grid(run_dir, grid)
     g = grid_summary(grid)
     logger.info("grid {}×{} @ {} m ({})", g["ny"], g["nx"], g["dx"], g["crs"])
@@ -333,8 +462,10 @@ def execute_lahar(
         on_started(prov, g)
     report(0.0)
     channels = find_channels(grid, req.stream_threshold, req.flow_directions)
-    starts, cone = lahar_starts(req, grid, channels)
-    logger.info("{} starting points, {} volumes", len(starts), len(req.volumes_m3))
+    plan = plan_lahar(req, grid, channels, source, linked)
+    if plan.problem:
+        raise LaharError(plan.problem)
+    logger.info("{} starting points, {} lahars", len(plan.starts), len(plan.releases))
     report(CHANNELS_DONE)
     flows_started = time.monotonic()
 
@@ -345,8 +476,7 @@ def execute_lahar(
     flows = run_flows(
         grid,
         channels,
-        starts,
-        req.volumes_m3,
+        plan.releases,
         req.coefficients,
         sea=req.sea_level_m,
         diagonal=req.diagonal,
@@ -355,9 +485,7 @@ def execute_lahar(
         should_cancel=should_cancel,
     )
     logger.info("{} lahars finished; writing artifacts", len(flows))
-    summary = write_lahar(
-        run_dir, req, grid, channels, starts, cone, flows, prov, dem_name
-    )
+    summary = write_lahar(run_dir, req, grid, channels, plan, flows, prov, dem_name)
     for text in summary["warnings"]:
         logger.warning(text)
     return summary

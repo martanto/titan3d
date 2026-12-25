@@ -1052,10 +1052,10 @@
             }
           },
           "404": {
-            "description": "DEM not found"
+            "description": "DEM or simulation not found"
           },
           "409": {
-            "description": "DEM not ready"
+            "description": "DEM not ready, or simulation not completed"
           },
           "422": {
             "description": "Invalid"
@@ -1072,7 +1072,7 @@
           "lahars"
         ],
         "summary": "Queue a lahar",
-        "description": "Check the settings against the DEM and queue the lahar. It needs no simulation.",
+        "description": "Check the settings against the DEM and queue the lahar. It needs no simulation;\nwith source, the deposit of one feeds it.",
         "operationId": "create_lahar_api_v1_lahars_post",
         "requestBody": {
           "required": true,
@@ -1096,10 +1096,10 @@
             }
           },
           "404": {
-            "description": "DEM not found"
+            "description": "DEM or simulation not found"
           },
           "409": {
-            "description": "DEM not ready"
+            "description": "DEM not ready, or simulation not completed"
           },
           "422": {
             "description": "Invalid"
@@ -1343,10 +1343,10 @@
             }
           },
           "404": {
-            "description": "DEM not found"
+            "description": "DEM or simulation not found"
           },
           "409": {
-            "description": "DEM not ready"
+            "description": "DEM not ready, or simulation not completed"
           },
           "422": {
             "description": "Invalid"
@@ -2034,6 +2034,59 @@
         ],
         "title": "DemOut",
         "description": "A registered DEM."
+      },
+      "DepositIn": {
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Simulation Id",
+            "description": "Completed Titan3D run; its DEM can be another one"
+          },
+          "fractions": {
+            "items": {
+              "type": "number",
+              "maximum": 1.0,
+              "exclusiveMinimum": 0.0,
+              "description": "Share of the deposit that a lahar takes along"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Fractions",
+            "description": "Shares of the deposit upstream that become a lahar. The defaults are examples, not measured values"
+          },
+          "bulking_factor": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Bulking Factor",
+            "description": "Lahar volume divided by the volume of deposit in it: water and eroded ground make it larger",
+            "default": 1.0
+          },
+          "min_volume_m3": {
+            "type": "number",
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Min Volume M3",
+            "description": "Leave out lahars smaller than this [m³]",
+            "default": 10000.0
+          },
+          "add_deposit_to_terrain": {
+            "type": "boolean",
+            "title": "Add Deposit To Terrain",
+            "description": "Lay the deposit on the DEM before the search for streams, which it can then block or turn",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "simulation_id"
+        ],
+        "title": "DepositIn",
+        "description": "Deposit of a Titan3D run that feeds the lahars.\n\nLahars start where streams leave the flow for the last time."
       },
       "DepthGradient": {
         "type": "string",
@@ -2827,6 +2880,17 @@
             ],
             "description": "Finds the starting points, unless points gives them"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepositIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/PointIn"
@@ -2853,9 +2917,8 @@
             },
             "type": "array",
             "maxItems": 6,
-            "minItems": 1,
             "title": "Volumes M3",
-            "description": "Volumes that every starting point releases [m³]"
+            "description": "Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source"
           },
           "flow_type": {
             "anyOf": [
@@ -3040,6 +3103,17 @@
             ],
             "description": "Finds the starting points, unless points gives them"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepositIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/PointIn"
@@ -3066,9 +3140,8 @@
             },
             "type": "array",
             "maxItems": 6,
-            "minItems": 1,
             "title": "Volumes M3",
-            "description": "Volumes that every starting point releases [m³]"
+            "description": "Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source"
           },
           "flow_type": {
             "anyOf": [
@@ -3278,7 +3351,34 @@
               }
             ],
             "title": "Volumes M3",
-            "description": "Volumes; null when unreadable"
+            "description": "Volumes; null when unreadable, empty when a deposit sets them"
+          },
+          "fractions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fractions",
+            "description": "Shares of the deposit; null without a Titan3D run"
+          },
+          "simulation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Id",
+            "description": "Titan3D run whose deposit feeds the lahars, or null"
           },
           "dx": {
             "anyOf": [
@@ -3325,6 +3425,8 @@
           "created_at",
           "flow_type",
           "volumes_m3",
+          "fractions",
+          "simulation_id",
           "dx",
           "grid_shape"
         ],

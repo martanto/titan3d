@@ -32,6 +32,11 @@ def volume_label(volume: float) -> str:
     return f"{volume:,g} m³"
 
 
+def size_label(size: float, from_deposit: bool) -> str:
+    """Name of the lahars of one colour: a volume, or a share of the deposit."""
+    return f"{100 * size:g}% of the deposit" if from_deposit else volume_label(size)
+
+
 def _lonlat(grid: Grid, cells: Sequence[tuple[int, int]]) -> list[tuple[float, float]]:
     from rasterio.warp import transform
 
@@ -67,10 +72,11 @@ def _outline(grid: Grid, cells: np.ndarray) -> dict[str, Any]:
 
 def flow_properties(flow: Flow) -> dict[str, Any]:
     """The numbers of one flow, as in the exports and the results table."""
-    zone = flow.zone
+    zone, fraction = flow.zone, flow.release.fraction
     return {
         "point": flow.start.name,
-        "volume_m3": flow.volume,
+        **({} if fraction is None else {"fraction": fraction}),
+        "volume_m3": flow.volume if fraction is None else round(flow.volume, 1),
         "area_km2": round(zone.area / 1e6, 4),
         "area_limit_km2": round(zone.area_limit / 1e6, 4),
         "section_limit_m2": round(zone.section_limit, 1),
@@ -95,6 +101,7 @@ def start_properties(grid: Grid, starts: Sequence[Start]) -> list[dict[str, Any]
             "upstream_km2": round(s.upstream_km2, 4),
             "on_stream": s.on_stream,
             "moved_m": round(s.moved_m, 1),
+            **({} if s.deposit_m3 is None else {"deposit_m3": round(s.deposit_m3, 1)}),
         }
         for s, (lon, lat) in zip(starts, places, strict=True)
     ]
@@ -110,14 +117,14 @@ def _collection(name: str, features: list[dict[str, Any]], **properties: Any) ->
 
 
 def zones_geojson(grid: Grid, flows: Sequence[Flow], title: str) -> dict[str, Any]:
-    """One feature per flow; the largest volumes first, so that small ones lie on top."""
+    """One feature per flow; the largest first, so that small ones lie on top."""
     features = [
         {
             "type": "Feature",
             "properties": flow_properties(f),
             "geometry": _outline(grid, f.zone.cells),
         }
-        for f in sorted(flows, key=lambda f: -f.volume)
+        for f in sorted(flows, key=lambda f: -f.size)
     ]
     return _collection("lahar_zones", features, title=title, note=AREA_ONLY)
 
@@ -183,9 +190,11 @@ def lahar_kml(
     points: dict[str, Any],
     proximal: dict[str, Any] | None,
 ) -> str:
-    """Zones in one folder per volume, with the starting points and the energy cone."""
-    volumes = sorted({f["properties"]["volume_m3"] for f in zones["features"]})
-    picks = np.linspace(0, len(COLOURS) - 1, len(volumes)).round().astype(int)
+    """Zones in one folder per size, with the starting points and the energy cone."""
+    from_deposit = any("fraction" in f["properties"] for f in zones["features"])
+    key = "fraction" if from_deposit else "volume_m3"
+    sizes = sorted({f["properties"][key] for f in zones["features"]})
+    picks = np.linspace(0, len(COLOURS) - 1, len(sizes)).round().astype(int)
     styles = [_style("cone", "#222222", 2, "22")]
     folders = []
     if proximal is not None:
@@ -194,22 +203,22 @@ def lahar_kml(
         text = f"{p['area_km2']:.2f} km²"
         name = f"Energy cone, H/L {p['hl']:g}"
         folders.append(_placemark(name, text, "cone", _multi(feature["geometry"])))
-    for k in reversed(range(len(volumes))):
+    for k in reversed(range(len(sizes))):
         styles.append(_style(f"v{k + 1}", COLOURS[picks[k]], 1, "99"))
-        marks = []
+        marks, label = [], size_label(sizes[k], from_deposit)
         for feature in zones["features"]:
             p = feature["properties"]
-            if p["volume_m3"] != volumes[k]:
+            if p[key] != sizes[k]:
                 continue
             end = "" if p["complete"] else "; cut off by the edge of the terrain"
             text = f"{p['area_km2']:.2f} km², {p['length_km']:.1f} km long{end}"
-            name = f"{p['point']}, {volume_label(volumes[k])}"
+            if from_deposit:
+                text = f"{p['volume_m3']:,.0f} m³, {text}"
+            name = f"{p['point']}, {label}"
             marks.append(
                 _placemark(name, text, f"v{k + 1}", _multi(feature["geometry"]))
             )
-        folders.append(
-            f"<Folder><name>{volume_label(volumes[k])}</name>{''.join(marks)}</Folder>"
-        )
+        folders.append(f"<Folder><name>{label}</name>{''.join(marks)}</Folder>")
     marks = []
     for feature in points["features"]:
         p = feature["properties"]

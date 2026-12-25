@@ -28,6 +28,8 @@ def flow(deposit: np.ndarray, dx: float = 20.0, **changes) -> FlowResult:
         "time_s": 600.0,
         "moving": 0.0,
         "solids_only": False,
+        "title": "Run",
+        "dem": "DEM",
     }
     return FlowResult(**values | changes)
 
@@ -131,6 +133,7 @@ def write_run(folder: Path, state: dict[str, np.ndarray]) -> Path:
     np.savez(folder / "frames" / "0000.npz", h=h * 9, speed=h)
     np.savez(folder / "frames" / "0001.npz", **state)
     (folder / "stats.json").write_text(json.dumps([{"t": 0.0}, {"t": 30.0}]))
+    (folder / "meta.json").write_text(json.dumps({"title": "Run", "dem": "DEM"}))
     return folder
 
 
@@ -146,7 +149,7 @@ def test_reads_the_last_state(folder):
     speed[5, 5] = 0.2
     f = read_flow(write_run(folder, {"h": h, "speed": speed}))
     assert (f.volume, f.time_s, f.moving) == (1600.0, 30.0, 0.25)
-    assert not f.solids_only
+    assert (f.title, f.dem, f.solids_only) == ("Run", "DEM", False)
     np.testing.assert_array_equal(f.h_max, h * 2)
     f.save(folder / "copy.npz")
     again = FlowResult.load(folder / "copy.npz")

@@ -58,6 +58,7 @@ class Start:
         upstream_km2: Area that drains through the point.
         on_stream: Whether the point lies on a stream.
         moved_m: Distance from the place that the user gave [m].
+        deposit_m3: Deposit of a Titan3D run that drains through the point, if used.
     """
 
     name: str
@@ -66,6 +67,20 @@ class Start:
     upstream_km2: float
     on_stream: bool
     moved_m: float = 0.0
+    deposit_m3: float | None = None
+
+
+@dataclass(frozen=True)
+class Release:
+    """A volume [m³] that leaves a starting point.
+
+    ``fraction`` is the share of the deposit upstream that it takes along, if the volume
+    comes from a deposit.
+    """
+
+    start: Start
+    volume: float
+    fraction: float | None = None
 
 
 @dataclass(frozen=True)
@@ -85,11 +100,24 @@ class Cone:
 
 @dataclass(frozen=True)
 class Flow:
-    """One volume released from one starting point; its cells are grid indices."""
+    """Zone of one release; its cells are grid indices."""
 
-    start: Start
-    volume: float
+    release: Release
     zone: Inundation
+
+    @property
+    def start(self) -> Start:
+        return self.release.start
+
+    @property
+    def volume(self) -> float:
+        return self.release.volume
+
+    @property
+    def size(self) -> float:
+        """What the lahars of one map colour share: their fraction, else their volume."""
+        fraction = self.release.fraction
+        return self.volume if fraction is None else fraction
 
 
 def find_channels(
@@ -101,14 +129,16 @@ def find_channels(
     return Channels(dem, water, streams(water.upstream, threshold))
 
 
-def _start(
+def start_at(
     grid: Grid,
     channels: Channels,
     name: str,
     row: int,
     col: int,
     moved_m: float = 0.0,
+    deposit_m3: float | None = None,
 ) -> Start:
+    """Starting point at a cell of ``channels``."""
     return Start(
         name=name,
         cell=(grid.ny - 1 - row, col),
@@ -116,6 +146,7 @@ def _start(
         upstream_km2=float(channels.drainage.upstream[row, col]) * grid.dx**2 / 1e6,
         on_stream=bool(channels.stream[row, col]),
         moved_m=moved_m,
+        deposit_m3=deposit_m3,
     )
 
 
@@ -147,7 +178,7 @@ def cone_starts(
     return Cone(
         cone.zone[::-1],
         (grid.ny - 1 - row, col),
-        [_start(grid, channels, str(k), *cell) for k, cell in enumerate(cells, 1)],
+        [start_at(grid, channels, str(k), *cell) for k, cell in enumerate(cells, 1)],
     )
 
 
@@ -174,11 +205,16 @@ def place_start(
     if not channels.drainage.flow[r, c]:
         raise DemError(f"Starting point {name!r} lies on the edge of the area.")
     moved = float(np.hypot(r - row, c - col)) * grid.dx
-    return _start(grid, channels, name, r, c, moved)
+    return start_at(grid, channels, name, r, c, moved)
 
 
-def starts_problem(starts: Sequence[Start]) -> str | None:
+def starts_problem(starts: Sequence[Start], from_deposit: bool = False) -> str | None:
     """Why lahars cannot run from these points, and what to change."""
+    if not starts and from_deposit:
+        return (
+            "No stream carries enough of the deposit away from the Titan3D flow. Use a "
+            "lower minimum volume, a larger fraction or a lower stream threshold."
+        )
     if not starts:
         return (
             "No stream leaves the energy cone inside this area. Use a larger area, "
@@ -186,9 +222,17 @@ def starts_problem(starts: Sequence[Start]) -> str | None:
             "starting points yourself."
         )
     if len(starts) > MAX_STARTS:
+        place, remedy = (
+            ("Titan3D flow", "minimum volume")
+            if from_deposit
+            else (
+                "energy cone",
+                "stream threshold, or set the starting points yourself",
+            )
+        )
         return (
-            f"{len(starts)} streams leave the energy cone; the limit is {MAX_STARTS}. "
-            "Use a higher stream threshold, or set the starting points yourself."
+            f"{len(starts)} streams leave the {place}; the limit is {MAX_STARTS}. "
+            f"Use a higher {remedy}."
         )
     return None
 
@@ -196,8 +240,7 @@ def starts_problem(starts: Sequence[Start]) -> str | None:
 def run_flows(
     grid: Grid,
     channels: Channels,
-    starts: Sequence[Start],
-    volumes: Sequence[float],
+    releases: Sequence[Release],
     coefficients: tuple[float, float],
     *,
     sea: float = 0.0,
@@ -206,50 +249,43 @@ def run_flows(
     on_flow: Callable[[int, int], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> list[Flow]:
-    """Inundation zone of every volume from every starting point.
+    """Inundation zone of every release.
 
     ``on_flow`` receives the numbers of finished and of all flows.
 
     Raises:
-        LaharError: Without starting points, or with more than :data:`MAX_STARTS`.
         RunCancelled: When ``should_cancel`` says so.
     """
-    if problem := starts_problem(starts):
-        raise LaharError(problem)
     ny, nx = grid.ny, grid.nx
     scratch = np.zeros((ny, nx), bool)
     flows: list[Flow] = []
-    for start in starts:
-        for volume in volumes:
-            if should_cancel is not None and should_cancel():
-                raise RunCancelled("cancelled")
-            zone = inundate(
-                channels.dem,
-                channels.drainage.flow,
-                (ny - 1 - start.cell[0], start.cell[1]),
-                volume,
-                coefficients,
-                grid.dx,
-                sea=sea,
-                diagonal=diagonal,
-                level_step=level_step,
-                scratch=scratch,
-            )
-            row, col = np.divmod(zone.cells, nx)
-            cells = ((ny - 1 - row) * nx + col).astype(np.int32)
-            flows.append(Flow(start, volume, zone._replace(cells=cells)))
-            if on_flow is not None:
-                on_flow(len(flows), len(starts) * len(volumes))
+    for release in releases:
+        if should_cancel is not None and should_cancel():
+            raise RunCancelled("cancelled")
+        j, i = release.start.cell
+        zone = inundate(
+            channels.dem,
+            channels.drainage.flow,
+            (ny - 1 - j, i),
+            release.volume,
+            coefficients,
+            grid.dx,
+            sea=sea,
+            diagonal=diagonal,
+            level_step=level_step,
+            scratch=scratch,
+        )
+        row, col = np.divmod(zone.cells, nx)
+        cells = ((ny - 1 - row) * nx + col).astype(np.int32)
+        flows.append(Flow(release, zone._replace(cells=cells)))
+        if on_flow is not None:
+            on_flow(len(flows), len(releases))
     return flows
 
 
-def smallest_volume(
-    flows: Sequence[Flow], volumes: Sequence[float], shape: tuple[int, int]
-) -> np.ndarray:
-    """Smallest volume [m³] that covers each cell; 0 where none does."""
+def smallest_size(flows: Sequence[Flow], shape: tuple[int, int]) -> np.ndarray:
+    """Smallest :attr:`Flow.size` that covers each cell; 0 where none does."""
     out = np.zeros(shape)
-    for volume in sorted(volumes, reverse=True):
-        for flow in flows:
-            if flow.volume == volume:
-                out.ravel()[flow.zone.cells] = volume
+    for flow in sorted(flows, key=lambda f: -f.size):
+        out.ravel()[flow.zone.cells] = flow.size
     return out

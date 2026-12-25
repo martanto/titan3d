@@ -93,7 +93,7 @@ The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts sh
 | Topic | Sections |
 |---|---|
 | [Scenario fields](#scenario-fields) | [scenario](#scenario), [piles](#piles), [flux_sources](#flux_sources), [domain](#domain), [material](#material), [measurements](#measurements), [numerics](#numerics), [request examples](#request-examples) |
-| [Lahar fields](#lahar-fields) | [lahar](#lahar), [energy_cone](#energy_cone) |
+| [Lahar fields](#lahar-fields) | [lahar](#lahar), [energy_cone](#energy_cone), [source](#source) |
 | [Response objects](#response-objects) | [DEM](#dem-object), [simulation](#simulation-object), [lahar](#lahar-object), [progress](#progress), [grid](#grid), [decode grids](#decode-grids) |
 
 ## Connect
@@ -1702,7 +1702,7 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/si
 
 ## Lahars
 
-Areas that lahars can cover, after LaharZ. A lahar needs a DEM and no simulation. The result is an area for each volume: **it has no depth, speed or arrival time, and it is not an official hazard map.**
+Areas that lahars can cover, after LaharZ. A lahar needs a DEM and no simulation, but the deposit of one can [feed it](#source). The result is an area for each volume: **it has no depth, speed or arrival time, and it is not an official hazard map.**
 
 Lahars wait in the same [queue](#queue) as simulations, but they are separate: the `id` of a lahar gives 404 under `/simulations`, and the reverse.
 
@@ -1768,7 +1768,11 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --com
 | `meta.grid` | [Grid](#grid) of the calculation. `meta.nx`, `ny` and `dx` describe the display grids, which can be coarser |
 | `meta.stream_threshold_km2` | `stream_threshold` as an area. It depends on the cell size |
 | `meta.energy_cone` | H/L, area and apex of the cone, or null |
-| `meta.points[]` | Starting points. `moved_m` is the distance to the place you gave |
+| `meta.source` | With a [source](#source): its settings and the figures below, else null |
+| `meta.source.title`, `dem`, `time_s` | Name of the simulation, name of its DEM, and the time of the state that is used [s] |
+| `meta.source.solids_only`, `moving` | Whether a two-phase flow leaves its fluid out, and the share of the volume that was still faster than 0.1 m/s |
+| `meta.source.deposit_m3`, `deposit_in_area_m3`, `deposit_upstream_m3` | Volume of the deposit, the part inside the area, and the part that drains through the starting points [m³] |
+| `meta.points[]` | Starting points. `moved_m` is the distance to the place you gave. With a source, `deposit_m3` is the deposit that drains through the point |
 | `meta.problem` | Why these settings cannot run and what to change, or null. `points` is then empty |
 | `meta.warnings` | What to know before you use the zones |
 | `terrain` | Elevation, 16-bit; see [Decode grids](#decode-grids) |
@@ -1779,9 +1783,9 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --com
 
 | Status | When |
 |---|---|
-| 404 | The DEM does not exist |
-| 409 | The DEM is not ready |
-| 422 | As for [Submit a lahar](#submit-a-lahar), or a point lies in the sea or on the edge of the area |
+| 404 | The DEM or the simulation of `source` does not exist |
+| 409 | The DEM is not ready, or the simulation is not completed |
+| 422 | As for [Submit a lahar](#submit-a-lahar), a point lies in the sea or on the edge of the area, or the deposit lies outside the area |
 | 503 | Another preview took longer than a minute. Try again |
 
 ### Submit a lahar
@@ -1824,9 +1828,9 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @l
 
 | Status | When |
 |---|---|
-| 404 | The DEM does not exist |
-| 409 | The DEM is not ready |
-| 422 | A field is invalid, the DEM does not cover the area, the apex or a point lies outside it, or the grid has more cells than `limits.max_lahar_cells` in the [capabilities](#get-the-capabilities) |
+| 404 | The DEM or the simulation of `source` does not exist |
+| 409 | The DEM is not ready, or the simulation is not completed |
+| 422 | A field is invalid, the files of the simulation cannot be used, the DEM does not cover the area, the apex or a point lies outside it, or the grid has more cells than `limits.max_lahar_cells` in the [capabilities](#get-the-capabilities) |
 
 ### List lahars
 
@@ -1871,7 +1875,7 @@ curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v
 }
 ```
 
-`flow_type` and `volumes_m3` are null when an incompatible version saved the lahar; `dx` and `grid_shape` are null until it starts.
+`flow_type` and `volumes_m3` are null when an incompatible version saved the lahar. With a [source](#source), `volumes_m3` is empty, and `fractions` and `simulation_id` are set; without one, both are null. `dx` and `grid_shape` are null until it starts.
 
 **Errors**
 
@@ -1930,7 +1934,8 @@ curl -H "Authorization: Bearer $TOKEN" --compressed -o zones.json "http://127.0.
 | Field | Description |
 |---|---|
 | `meta` | All of `summary.json`, and the size of the display grids |
-| `meta.flows[]` | One entry for each point and volume |
+| `meta.flows[]` | One entry for each point and volume. With a [source](#source), `fraction` is the share of the deposit |
+| `meta.volumes[]` | Area that all lahars of one volume cover together. With a source, there is one entry for each `fraction`, and `volume_m3` is the sum of its lahars |
 | `flows[]` | The cells of each entry of `meta.flows`, in the same order: 32-bit whole numbers, compressed as in [Decode grids](#decode-grids). Cell `k` is in row `k // nx`, from the south, and column `k % nx` |
 
 **Errors**
@@ -1961,7 +1966,7 @@ curl -H "Authorization: Bearer $TOKEN" -o zones.tif http://127.0.0.1:8000/api/v1
 
 | Name | Content |
 |---|---|
-| `zones.tif` | Smallest volume [m³] that covers each cell; 0 for none |
+| `zones.tif` | Smallest volume [m³] that covers each cell, or with a [source](#source) the smallest share of the deposit [%]; 0 for none |
 | `zones.geojson` | One outline for each point and volume, with its area, length and reason to stop |
 | `zones.kml` | The same zones, the starting points and the energy cone for Google Earth |
 | `points.geojson` | Starting points with elevation and upstream area |
@@ -2520,7 +2525,7 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 
 ## Lahar fields
 
-The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `energy_cone`, `points` or both.
+The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `energy_cone`, `points` or both, or set `source` alone.
 
 ### Lahar
 
@@ -2532,9 +2537,10 @@ The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `
 | `domain` | [domain](#domain) | see [domain](#domain) | — | Area. Its anchor defaults to the apex, or to the first point without a cone |
 | `dx` | number or null | `null` | ≥ 2.5, ≤ 500 | Grid spacing [m]; null: the resolution of the DEM, but at least 2.5 m. Coarser cells lose channels |
 | `energy_cone` | [energy_cone](#energy_cone) or null | `null` | — | Finds the starting points, unless `points` gives them |
+| `source` | [source](#source) or null | `null` | — | Start from the deposit of a simulation, instead of `energy_cone`, `points` and `volumes_m3` |
 | `points` | array of [points](#measurementspoints) | `[]` | up to 50 | Starting points, each with its own name. They replace those of the cone |
 | `snap_distance_m` | number | `100.0` | ≥ 0, ≤ 5000 | Move each of `points` to the nearest stream within this distance [m] |
-| `volumes_m3` | array of numbers | `[100000.0, 1000000.0, 10000000.0]` | 1–6 different values, > 0, ≤ 10¹⁰ | Volumes that every starting point releases [m³] |
+| `volumes_m3` | array of numbers | `[100000.0, 1000000.0, 10000000.0]` | 1–6 different values, > 0, ≤ 10¹⁰ | Volumes that every starting point releases [m³]. Empty with `source` |
 | `flow_type` | `lahar` / `debris` / `pyroclastic` / `custom` | `"lahar"` | — | Sets `c1` and `c2`: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35 |
 | `c1` | number or null | `null` | > 0, ≤ 10 | Cross-section area divided by V^(2/3). Only for `custom`, which needs it |
 | `c2` | number or null | `null` | > 0, ≤ 10000 | Planimetric area divided by V^(2/3). Only for `custom`, which needs it |
@@ -2557,6 +2563,28 @@ A cone from the summit. Lahars start where streams leave it.
 | `search_radius_m` | number | `0.0` | ≥ 0, ≤ 5000 | Move the apex to the highest ground within this distance north, south, east and west [m]; 0 keeps it in place |
 | `extra_height_m` | number | `0.0` | ≥ 0, ≤ 5000 | Height of the cone above the apex [m] |
 | `hl` | number | `0.2` | > 0, ≤ 2 | Slope of the cone, H/L. A smaller value gives a wider cone |
+
+### source
+
+The deposit of a completed simulation. Lahars start where streams leave the area that the flow covered (deeper than 0.1 m). A stream that meets the flow again further down starts a lahar only at its last exit, so no deposit counts twice. The volume of a lahar is the deposit that drains through its starting point × fraction × `bulking_factor`.
+
+| Field | Type | Default | Limits | Description |
+|---|---|---|---|---|
+| `simulation_id` | string | **required** | 1–64 characters | Completed simulation. It may use another DEM of the same area |
+| `fractions` | array of numbers | `[0.1, 0.25, 0.5]` | 1–6 different values, > 0, ≤ 1 | Shares of the deposit that become a lahar. **The defaults are examples, not measured values** |
+| `bulking_factor` | number | `1.0` | ≥ 1, ≤ 10 | Lahar volume divided by the volume of deposit in it. Water and eroded ground make it larger |
+| `min_volume_m3` | number | `10000.0` | ≥ 0, ≤ 10¹⁰ | Leave out lahars smaller than this [m³] |
+| `add_deposit_to_terrain` | boolean | `false` | — | Lay the deposit on the DEM before the search for streams, which it can then block or turn |
+
+`source` needs `domain.center_lon` and `domain.center_lat`. The lahar keeps a copy of the deposit when you submit it, so you can delete the simulation and still run the lahar again.
+
+```json
+{
+  "dem_id": "dem-f77af7d37d",
+  "domain": {"center_lon": 112.9225, "center_lat": -8.16, "west_km": 15, "east_km": 15, "south_km": 15, "north_km": 15},
+  "source": {"simulation_id": "7f5416a51f5b", "fractions": [0.1, 0.5], "bulking_factor": 1.5}
+}
+```
 
 ## Response objects
 

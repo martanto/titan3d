@@ -93,6 +93,8 @@ def lahar_to_yaml(req: LaharRequest) -> str:
         "# Run them again:",
         f"#   {COMMAND} lahar run --config this-file.yaml --dem PATH",
     ]
+    if req.source is not None:
+        usage[-1] += " --flow RUN_FOLDER"
     return _to_yaml(req, "lahar", usage)
 
 

@@ -3,6 +3,7 @@
 import gzip
 import json
 import uuid
+import shutil
 import threading
 from pathlib import Path
 
@@ -10,7 +11,9 @@ from pydantic import ValidationError
 
 from titan3d.config import Settings
 from titan3d.core.dem import DemError
-from titan3d.api.errors import Unprocessable, ServiceUnavailable
+from titan3d.api.errors import Conflict, NotFound, Unprocessable, ServiceUnavailable
+from titan3d.core.lahar import LaharError
+from titan3d.core.lahar_link import FLOW_FILE, FlowResult, read_flow
 from titan3d.db.repositories import DemRecord, JobRecord
 from titan3d.api.schemas.lahar import (
     LaharOut,
@@ -117,6 +120,8 @@ class LaharController(JobController):
             cancel_requested=rec.cancel_requested,
             flow_type=req.flow_type if req else None,
             volumes_m3=req.volumes_m3 if req else None,
+            fractions=req.source.fractions if req and req.source else None,
+            simulation_id=req.source.simulation_id if req and req.source else None,
             dx=grid["dx"] if grid else None,
             grid_shape=(grid["ny"], grid["nx"]) if grid else None,
         )
@@ -156,21 +161,38 @@ class LaharController(JobController):
             raise Unprocessable(str(exc)) from exc
         return dem, dx, (ny, nx)
 
+    def _flow(self, req: LaharPreviewRequest) -> FlowResult | None:
+        """Result of the Titan3D run that feeds a lahar."""
+        if req.source is None:
+            return None
+        rec = self.repo.get(req.source.simulation_id)
+        if rec is None or rec.kind != "flow":
+            raise NotFound(f"Simulation '{req.source.simulation_id}' not found.")
+        if rec.status != "completed":
+            raise Conflict(
+                f"Simulation is {rec.status}; only a completed one can feed a lahar."
+            )
+        try:
+            return read_flow(self.run_dir(rec.id))
+        except LaharError as exc:
+            raise Unprocessable(str(exc)) from exc
+
     def preview(self, req: LaharPreviewRequest, max_cells: int) -> bytes:
         """Gzipped bundle with the streams and starting points of a request.
 
         One preview at a time: a large one needs more than 1 GB of memory.
         """
         dem, _, _ = self._check(req)
+        flow = self._flow(req)
         if not self._previewing.acquire(timeout=PREVIEW_WAIT_S):
             raise ServiceUnavailable(
                 "Another preview is still being calculated. Try again in a moment."
             )
         try:
             data = preview_lahar(
-                req, self.mosaic(dem), self.dems.dem_dir(dem.id), max_cells
+                req, self.mosaic(dem), self.dems.dem_dir(dem.id), max_cells, flow
             )
-        except DemError as exc:
+        except (DemError, LaharError) as exc:
             raise Unprocessable(str(exc)) from exc
         finally:
             self._previewing.release()
@@ -179,17 +201,34 @@ class LaharController(JobController):
     def create(
         self, req: LaharRequest, parent_job_id: str | None = None
     ) -> LaharCreated:
-        """Validate and queue a lahar."""
+        """Validate and queue a lahar.
+
+        A lahar keeps its own copy of the Titan3D result, so it can wait, run and run
+        again after that run is deleted.
+        """
         _, dx, shape = self._check(req)
-        rec = self.repo.create(
-            uuid.uuid4().hex[:12],
-            req.name,
-            req.dem_id,
-            req.model_dump(mode="json"),
-            t_end=1.0,  # a lahar has no simulated time: sim_t is the finished share
-            parent_job_id=parent_job_id,
-            kind=self.kind,
-        )
+        job_id = uuid.uuid4().hex[:12]
+        folder = self.run_dir(job_id)
+        kept = self.run_dir(parent_job_id) / FLOW_FILE if parent_job_id else None
+        try:
+            if req.source is not None and kept is not None and kept.exists():
+                folder.mkdir(parents=True)
+                shutil.copyfile(kept, folder / FLOW_FILE)
+            elif (flow := self._flow(req)) is not None:
+                folder.mkdir(parents=True)
+                flow.save(folder / FLOW_FILE)
+            rec = self.repo.create(
+                job_id,
+                req.name,
+                req.dem_id,
+                req.model_dump(mode="json"),
+                t_end=1.0,  # a lahar has no simulated time: sim_t is the finished share
+                parent_job_id=parent_job_id,
+                kind=self.kind,
+            )
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         assert rec is not None  # only an external_ref can be taken
         self.dispatcher.wake()
         return LaharCreated(

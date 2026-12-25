@@ -154,7 +154,7 @@ Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests)
 | `test_dem.py` | CRS assumption and rejection, stitching, mosaic size limit, sentinel nodata, UTM zones, domains, coverage, preview; real Semeru opt-in (`TITAN3D_REAL_DEM=1`) |
 | `test_db.py`, `test_database_infrastructure.py`, `test_scenario_yaml.py` | SQLite/MySQL lifecycle, cancel, recovery, concurrency, migration, backup/restore and transfer; YAML round trip and validation |
 | `test_api.py`, `test_api_service.py`, `test_openapi.py` | End to end with real worker processes, both serving modes, version routing, readiness and queue recovery, host/CORS/auth rules, schema freshness |
-| `test_lahar_api.py`, `test_lahar_run.py`, `test_laharz_*.py` | Lahars: endpoints, preview and its cache, command; files and worker; streams and zones against LaharZ 2.1.4 |
+| `test_lahar_api.py`, `test_lahar_run.py`, `test_lahar_link.py`, `test_lahar_deposit.py`, `test_laharz_*.py` | Lahars: endpoints, preview and its cache, command; files and worker; deposit of a Titan3D run on the lahar grid, its starting points and volumes; streams and zones against LaharZ 2.1.4 |
 | `test_tokens.py` | Tokens: hashing, expiry, renewal after a lost answer, revoking, access rule, commands |
 | `test_system.py` | System snapshot shape, 5-minute reuse, cache clearing preserves run outputs and DEMs |
 | `test_amr_mesh.py`, `test_pitman_le.py`, `test_titan2d_method.py`, `test_native_titan2d.py` and related tests | Two-phase solver and its mesh, Titan2D method, original engine |

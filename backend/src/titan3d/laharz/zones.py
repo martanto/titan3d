@@ -65,7 +65,7 @@ class Inundation(NamedTuple):
 
 
 @njit(cache=True, nogil=True)
-def _fill_holes(mask: np.ndarray) -> np.ndarray:
+def fill_holes(mask: np.ndarray) -> np.ndarray:
     """Cells that cannot reach the border through False cells, side by side."""
     ny, nx = mask.shape
     outside = np.zeros(mask.shape, np.bool_)
@@ -229,7 +229,7 @@ def energy_cone(
     with np.errstate(divide="ignore", invalid="ignore"):
         raw = (height - terrain) / (y[:, None] + x) ** 0.5 > hl  # False in gaps
     raw[apex] = True
-    zone = _fill_holes(raw)
+    zone = fill_holes(raw)
     return EnergyCone(zone, _outline(raw, zone, np.isnan(terrain)))
 
 

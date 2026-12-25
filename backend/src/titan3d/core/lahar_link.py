@@ -7,7 +7,8 @@ larger, and it often has other cells. The rows of all arrays run from south to n
 import json
 from typing import Self
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import replace, dataclass
+from collections.abc import Sequence
 
 import numpy as np
 from rasterio.warp import reproject, transform_bounds
@@ -15,8 +16,10 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 
 from titan3d.core.grid import Grid
-from titan3d.core.lahar import LaharError
+from titan3d.core.lahar import Start, Release, Channels, LaharError, start_at
 from titan3d.core.params import FloatArray
+from titan3d.laharz.zones import SEA_TOLERANCE, fill_holes
+from titan3d.laharz.hydrology import accumulate, last_exits
 
 
 MOVING_SPEED = 0.1
@@ -25,6 +28,12 @@ MOVING_SHARE = 0.01
 """Share of the volume that may still move before the user gets a warning."""
 MAX_VOLUME_ERROR = 0.01
 """Largest relative change of the volume when the deposit moves to another grid."""
+FOOTPRINT_DEPTH = 0.1
+"""The Titan3D flow covered the cells where it was deeper than this [m]."""
+UNUSED_SHARE = 0.1
+"""Share of the deposit that may drain to no starting point without a warning."""
+FLOW_FILE = "titan3d.npz"
+"""Copy of the :class:`FlowResult` in the folder of a lahar."""
 
 
 @dataclass(frozen=True)
@@ -41,6 +50,8 @@ class FlowResult:
         time_s: Simulated time of the last saved state [s].
         moving: Share of the deposit that is faster than :data:`MOVING_SPEED`.
         solids_only: Whether ``deposit`` leaves out the fluid of a two-phase flow.
+        title: Name of the run.
+        dem: Name of its DEM.
     """
 
     deposit: FloatArray
@@ -52,6 +63,8 @@ class FlowResult:
     time_s: float
     moving: float
     solids_only: bool
+    title: str
+    dem: str
 
     @property
     def volume(self) -> float:
@@ -107,6 +120,7 @@ def read_flow(run_dir: Path) -> FlowResult:
             phases = "solid_depth" in z
             deposit = z["solid_depth" if phases else "h"]
             speed = z["solid_speed" if phases else "speed"]
+        meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
         with np.load(run_dir / "grid.npz") as z:
             crs = str(z["crs"])
             dx, x0, y0 = float(z["dx"]), float(z["x0"]), float(z["y0"])
@@ -129,6 +143,8 @@ def read_flow(run_dir: Path) -> FlowResult:
         time_s=float(last[-1]["t"]),
         moving=moving / total if total > 0 else 0.0,
         solids_only=phases,
+        title=meta["title"],
+        dem=meta["dem"],
     )
 
 
@@ -218,8 +234,58 @@ def link_flow(flow: FlowResult, grid: Grid) -> LinkedDeposit:
     return linked
 
 
-def link_warnings(flow: FlowResult, linked: LinkedDeposit) -> list[str]:
-    """What a reader must know before using the deposit."""
+def raise_terrain(grid: Grid, linked: LinkedDeposit) -> Grid:
+    """The terrain with the deposit on it, in the 32 bits of the DEM."""
+    raised = (grid.b + linked.depth).astype(np.float32).astype(np.float64)
+    return replace(grid, b=raised)
+
+
+def deposit_starts(
+    grid: Grid,
+    channels: Channels,
+    linked: LinkedDeposit,
+    *,
+    min_deposit: float = 0.0,
+    sea: float = 0.0,
+) -> list[Start]:
+    """Points where streams leave the Titan3D flow for the last time.
+
+    Each point has the deposit that drains through it. A stream that meets the flow
+    again further down counts there only, so no deposit counts twice. Points with less
+    than ``min_deposit`` [m³] are left out; the others are numbered from north to south.
+    """
+    flow = channels.drainage.flow
+    footprint = fill_holes(np.ascontiguousarray(linked.h_max[::-1] > FOOTPRINT_DEPTH))
+    upstream = accumulate(flow, linked.depth[::-1]) * grid.dx**2
+    exits = last_exits(flow, channels.stream, footprint)
+    exits &= (upstream > 0) & (upstream >= min_deposit)
+    exits &= channels.dem > sea + SEA_TOLERANCE
+    return [
+        start_at(grid, channels, str(k), r, c, deposit_m3=float(upstream[r, c]))
+        for k, (r, c) in enumerate(np.argwhere(exits).tolist(), 1)
+    ]
+
+
+def deposit_releases(
+    starts: Sequence[Start],
+    fractions: Sequence[float],
+    bulking: float,
+    min_volume: float,
+) -> list[Release]:
+    """Lahars that take each fraction of the deposit along; the smallest are left out."""
+    return [
+        Release(start, volume, fraction)
+        for start in starts
+        for fraction in fractions
+        if (volume := (start.deposit_m3 or 0.0) * fraction * bulking) > 0
+        and volume >= min_volume * (1 - 1e-9)
+    ]
+
+
+def link_warnings(
+    flow: FlowResult, linked: LinkedDeposit, starts: Sequence[Start] | None = None
+) -> list[str]:
+    """What a reader must know before using the deposit, and the points if there are any."""
     out = []
     if flow.moving > MOVING_SHARE:
         out.append(
@@ -232,5 +298,11 @@ def link_warnings(flow: FlowResult, linked: LinkedDeposit) -> list[str]:
         out.append(
             f"{linked.outside:.0%} of the deposit lies outside the area of the lahar "
             "and does not count. Use a larger area."
+        )
+    used = sum(s.deposit_m3 or 0.0 for s in starts or [])
+    if starts and (unused := 1 - used / linked.volume) > UNUSED_SHARE:
+        out.append(
+            f"{unused:.0%} of the deposit drains to no starting point: it lies on slopes "
+            "or small streams that join a larger one further down, or it leaves the area."
         )
     return out

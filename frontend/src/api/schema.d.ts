@@ -407,7 +407,8 @@ export interface paths {
         put?: never;
         /**
          * Queue a lahar
-         * @description Check the settings against the DEM and queue the lahar. It needs no simulation.
+         * @description Check the settings against the DEM and queue the lahar. It needs no simulation;
+         *     with source, the deposit of one feeds it.
          */
         post: operations["create_lahar_api_v1_lahars_post"];
         delete?: never;
@@ -847,6 +848,42 @@ export interface components {
             material_jobs: number;
         };
         /**
+         * DepositIn
+         * @description Deposit of a Titan3D run that feeds the lahars.
+         *
+         *     Lahars start where streams leave the flow for the last time.
+         */
+        DepositIn: {
+            /**
+             * Simulation Id
+             * @description Completed Titan3D run; its DEM can be another one
+             */
+            simulation_id: string;
+            /**
+             * Fractions
+             * @description Shares of the deposit upstream that become a lahar. The defaults are examples, not measured values
+             */
+            fractions?: number[];
+            /**
+             * Bulking Factor
+             * @description Lahar volume divided by the volume of deposit in it: water and eroded ground make it larger
+             * @default 1
+             */
+            bulking_factor: number;
+            /**
+             * Min Volume M3
+             * @description Leave out lahars smaller than this [m³]
+             * @default 10000
+             */
+            min_volume_m3: number;
+            /**
+             * Add Deposit To Terrain
+             * @description Lay the deposit on the DEM before the search for streams, which it can then block or turn
+             * @default false
+             */
+            add_deposit_to_terrain: boolean;
+        };
+        /**
          * DepthGradient
          * @description How Pouliquen–Forterre flow counts the push of the depth gradient.
          * @enum {string}
@@ -1244,6 +1281,8 @@ export interface components {
             dx?: number | null;
             /** @description Finds the starting points, unless points gives them */
             energy_cone?: components["schemas"]["EnergyConeIn"] | null;
+            /** @description Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat */
+            source?: components["schemas"]["DepositIn"] | null;
             /**
              * Points
              * @description Starting points; they replace those of the energy cone
@@ -1257,7 +1296,7 @@ export interface components {
             snap_distance_m: number;
             /**
              * Volumes M3
-             * @description Volumes that every starting point releases [m³]
+             * @description Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source
              */
             volumes_m3?: number[];
             /**
@@ -1356,6 +1395,8 @@ export interface components {
             dx?: number | null;
             /** @description Finds the starting points, unless points gives them */
             energy_cone?: components["schemas"]["EnergyConeIn"] | null;
+            /** @description Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat */
+            source?: components["schemas"]["DepositIn"] | null;
             /**
              * Points
              * @description Starting points; they replace those of the energy cone
@@ -1369,7 +1410,7 @@ export interface components {
             snap_distance_m: number;
             /**
              * Volumes M3
-             * @description Volumes that every starting point releases [m³]
+             * @description Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source
              */
             volumes_m3?: number[];
             /**
@@ -1463,9 +1504,19 @@ export interface components {
             flow_type: string | null;
             /**
              * Volumes M3
-             * @description Volumes; null when unreadable
+             * @description Volumes; null when unreadable, empty when a deposit sets them
              */
             volumes_m3: number[] | null;
+            /**
+             * Fractions
+             * @description Shares of the deposit; null without a Titan3D run
+             */
+            fractions: number[] | null;
+            /**
+             * Simulation Id
+             * @description Titan3D run whose deposit feeds the lahars, or null
+             */
+            simulation_id: string | null;
             /**
              * Dx
              * @description Grid spacing [m]; null until the run starts
@@ -3415,14 +3466,14 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description DEM not found */
+            /** @description DEM or simulation not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description DEM not ready */
+            /** @description DEM not ready, or simulation not completed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3501,14 +3552,14 @@ export interface operations {
                     "application/json": components["schemas"]["LaharCreated"];
                 };
             };
-            /** @description DEM not found */
+            /** @description DEM or simulation not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description DEM not ready */
+            /** @description DEM not ready, or simulation not completed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3635,14 +3686,14 @@ export interface operations {
                     "application/json": components["schemas"]["LaharCreated"];
                 };
             };
-            /** @description DEM not found */
+            /** @description DEM or simulation not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description DEM not ready */
+            /** @description DEM not ready, or simulation not completed */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -23,8 +23,8 @@ MaxCells = Annotated[
 ]
 BUNDLE: dict[int | str, dict[str, Any]] = {200: {"content": {"application/json": {}}}}
 SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
-    404: {"description": "DEM not found"},
-    409: {"description": "DEM not ready"},
+    404: {"description": "DEM or simulation not found"},
+    409: {"description": "DEM not ready, or simulation not completed"},
     422: {"description": "Invalid"},
 }
 
@@ -58,7 +58,8 @@ def preview_lahar(
     responses=SUBMIT_RESPONSES,
 )
 def create_lahar(req: LaharRequest, lahars: LaharsDep) -> LaharCreated:
-    """Check the settings against the DEM and queue the lahar. It needs no simulation."""
+    """Check the settings against the DEM and queue the lahar. It needs no simulation;
+    with source, the deposit of one feeds it."""
     return lahars.create(req)
 
 

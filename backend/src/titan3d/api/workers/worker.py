@@ -16,6 +16,7 @@ from titan3d.logging import setup_logging
 from titan3d.core.dem import DemError
 from titan3d.db.database import Database
 from titan3d.core.scenario import Progress, RunCancelled
+from titan3d.core.lahar_link import FLOW_FILE, FlowResult
 from titan3d.db.repositories import (
     DemRecord,
     JobRecord,
@@ -126,6 +127,7 @@ def _run_lahar(run: _Job) -> None:
         on_started=run.started,
         on_progress=on_progress,
         should_cancel=run.should_cancel,
+        source=FlowResult.load(run.run_dir / FLOW_FILE) if req.source else None,
     )
     run.update(sim_t=1.0, elapsed_s=time.monotonic() - started, eta_s=0.0)
 

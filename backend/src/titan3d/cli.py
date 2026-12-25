@@ -303,14 +303,30 @@ def lahar() -> None:
     default=None,
     help="Directory for run artifacts (default: output/runs/cli-<timestamp>).",
 )
-def lahar_run(config_path: Path, dem: Path, out_dir: Path | None) -> None:
+@click.option(
+    "--flow",
+    "flow_dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Folder of a completed Titan3D run; its deposit feeds the lahars of a "
+    "config with a source.",
+)
+def lahar_run(
+    config_path: Path, dem: Path, out_dir: Path | None, flow_dir: Path | None
+) -> None:
     """Find lahar zones headless and write them to OUT. Needs only a DEM."""
     from titan3d.logging import setup_logging
+    from titan3d.core.lahar_link import read_flow
     from titan3d.api.workers.lahar_runner import execute_lahar
     from titan3d.api.schemas.scenario_yaml import lahar_from_yaml
 
     try:
         req = lahar_from_yaml(config_path.read_text(encoding="utf-8"))
+        if (req.source is None) != (flow_dir is None):
+            raise ValueError(
+                "Use --flow together with a source in the config, or neither of them."
+            )
+        source = None if flow_dir is None else read_flow(flow_dir)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
     out_dir = _run_dir(out_dir)
@@ -327,7 +343,12 @@ def lahar_run(config_path: Path, dem: Path, out_dir: Path | None) -> None:
     try:
         mosaic = _resolve_mosaic(dem, out_dir)
         summary = execute_lahar(
-            req, mosaic, out_dir, dem_name=str(mosaic), on_progress=progress
+            req,
+            mosaic,
+            out_dir,
+            dem_name=str(mosaic),
+            on_progress=progress,
+            source=source,
         )
     except ValueError as exc:  # the DEM or the settings give no lahar
         raise click.ClickException(str(exc)) from exc

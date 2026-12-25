@@ -15,16 +15,19 @@ import numpy as np
 from loguru import logger
 
 from titan3d.core.grid import Grid
-from titan3d.core.lahar import Channels, find_channels, starts_problem
+from titan3d.core.lahar import Channels, find_channels
+from titan3d.core.lahar_link import FlowResult
 from titan3d.laharz.hydrology import Drainage, streams
 from titan3d.api.schemas.lahar import LaharPreviewRequest
 from titan3d.core.lahar_export import lahar_bundle, cone_properties, start_properties
 from titan3d.api.workers.runner import DEFAULT_VIEW_CELLS, grid_summary
 from titan3d.api.workers.lahar_runner import (
-    lahar_grid,
-    lahar_starts,
+    plan_lahar,
+    link_source,
     lahar_spacing,
+    lahar_terrain,
     lahar_warnings,
+    source_properties,
 )
 
 
@@ -37,6 +40,8 @@ _FORMAT = 1  # raise it when the search for streams gives another result
 def _cache_path(req: LaharPreviewRequest, mosaic: Path, folder: Path) -> Path:
     dx = lahar_spacing(req, mosaic)
     area = [*req.anchor, *req.domain.extents_km, dx, req.flow_directions]
+    if req.source is not None and req.source.add_deposit_to_terrain:
+        area.append(req.source.simulation_id)  # a completed run never changes
     key = hashlib.sha256(json.dumps([_FORMAT, *area]).encode()).hexdigest()[:16]
     return folder / CHANNEL_CACHE.replace("*", key)
 
@@ -88,13 +93,16 @@ def _write(path: Path, grid: Grid, water: Drainage) -> None:
 
 
 def area_channels(
-    req: LaharPreviewRequest, mosaic: Path, folder: Path
+    req: LaharPreviewRequest,
+    mosaic: Path,
+    folder: Path,
+    flow: FlowResult | None = None,
 ) -> tuple[Grid, Channels]:
     """Terrain and streams of an area, from ``folder`` if they were found before."""
     path = _cache_path(req, mosaic, folder)
     if known := _read(path, req.stream_threshold):
         return known
-    grid = lahar_grid(req, mosaic)
+    grid, _ = lahar_terrain(req, mosaic, flow)
     channels = find_channels(grid, req.stream_threshold, req.flow_directions)
     _write(path, grid, channels.drainage)
     return grid, channels
@@ -105,6 +113,7 @@ def preview_lahar(
     mosaic: Path,
     folder: Path,
     max_cells: int = DEFAULT_VIEW_CELLS,
+    flow: FlowResult | None = None,
 ) -> dict[str, Any]:
     """Terrain, streams, proximal zone and starting points for the browser.
 
@@ -116,14 +125,18 @@ def preview_lahar(
         mosaic: Stitched DEM GeoTIFF.
         folder: Folder of the DEM, where the streams are kept.
         max_cells: Most display cells per side.
+        flow: Result of the Titan3D run that a request with a source names.
 
     Raises:
         DemError: If the DEM does not cover the area, or a point cannot be used.
+        LaharError: If the deposit of the Titan3D run cannot be used in this area.
     """
-    grid, channels = area_channels(req, mosaic, folder)
-    starts, cone = lahar_starts(req, grid, channels)
-    problem = starts_problem(starts) if cone is not None or req.points else None
-    points = [] if problem else start_properties(grid, starts)
+    grid, channels = area_channels(req, mosaic, folder, flow)
+    linked = link_source(req, grid, flow)
+    plan = plan_lahar(req, grid, channels, flow, linked)
+    cone = plan.cone
+    problem = plan.problem if cone or req.points or req.source else None
+    points = [] if problem else start_properties(grid, plan.starts)
     meta = {
         "dem_id": req.dem_id,
         "name": req.name,
@@ -132,9 +145,10 @@ def preview_lahar(
         "energy_cone": None
         if cone is None or req.energy_cone is None
         else cone_properties(grid, cone, req.energy_cone.hl),
+        "source": source_properties(req, plan),
         "points": points,
         "problem": problem,
-        "warnings": lahar_warnings(req, grid, starts, cone, []),
+        "warnings": lahar_warnings(req, grid, plan, []),
     }
     zone = None if cone is None else cone.zone
     return lahar_bundle(grid, [], channels.stream[::-1], zone, meta, max_cells)

@@ -33,6 +33,7 @@ TABLES = {
     "Simulation object": "SimulationOut",
     "Lahar": "LaharRequest",
     "energy_cone": "EnergyConeIn",
+    "source": "DepositIn",
     "Lahar object": "LaharOut",
     "progress": "ProgressOut",
     "grid": "GridOut",
@@ -87,13 +88,14 @@ def test_field_tables_match_the_schema(heading: str, schema: str) -> None:
 def test_request_examples_are_valid() -> None:
     blocks = [json.loads(b) for b in re.findall(r"```json\n(.*?)\n```", TEXT, re.S)]
     examples = [b for b in blocks if isinstance(b, dict) and "domain" in b]
-    lahars = [b for b in examples if "volumes_m3" in b]
-    scenarios = [b for b in examples if "volumes_m3" not in b]
+    lahars = [b for b in examples if "volumes_m3" in b or "source" in b]
+    scenarios = [b for b in examples if b not in lahars]
     assert len(scenarios) == 6  # the default, the main example and four more
     for example in scenarios:
         ScenarioRequest.model_validate(example)
-    assert len(lahars) == 1
-    LaharRequest.model_validate(lahars[0])
+    assert len(lahars) == 2  # an energy cone and a deposit
+    for example in lahars:
+        LaharRequest.model_validate(example)
 
 
 @pytest.mark.parametrize(

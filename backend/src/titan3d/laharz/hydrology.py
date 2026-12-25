@@ -168,6 +168,27 @@ def _accumulate(flow: np.ndarray, weights: np.ndarray) -> np.ndarray:
     return total.reshape(ny, nx)
 
 
+@njit(cache=True, nogil=True)
+def last_exits(flow: np.ndarray, stream: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    """Stream cells of ``inside`` below which the water never meets it again.
+
+    The catchments of these cells do not overlap.
+    """
+    codes, within = flow.ravel(), inside.ravel()
+    step = ROW_STEP * flow.shape[1] + COL_STEP
+    out = np.zeros(flow.shape, np.bool_)
+    for r in range(flow.shape[0]):
+        for c in range(flow.shape[1]):
+            k = r * flow.shape[1] + c
+            if not (within[k] and stream[r, c]) or codes[k] == 0:
+                continue
+            k += step[codes[k]]
+            while not within[k] and codes[k]:
+                k += step[codes[k]]
+            out[r, c] = not within[k]
+    return out
+
+
 def fill(dem: np.ndarray) -> np.ndarray:
     """Raise pits until every cell drains, with the smallest possible gradient."""
     return _fill(np.ascontiguousarray(dem, np.float64))
