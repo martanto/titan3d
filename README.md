@@ -39,6 +39,7 @@ Upload a digital elevation model (DEM), place a collapse pile or a vent, and run
 - [How well it reproduces Titan2D](#how-well-it-reproduces-titan2d)
 - [Documentation](#documentation)
 - [Development](#development)
+- [Citation](#citation)
 - [Credits and licence](#credits-and-licence)
 
 ## Features
@@ -138,6 +139,23 @@ npm run build
 ```
 
 CI runs these checks on every pull request to `main`, with SQLite and MySQL. To publish a version, see [Releasing](wiki/Releasing.md).
+
+## Citation
+
+If you publish results from titan3d, name the titan3d version and cite the work behind the part you used.
+
+**Simulations: Titan2D.** Its authors [ask for these papers](https://github.com/TITAN2D/titan2d#cite-titan2d):
+
+- Patra, A. K., Bauer, A. C., Nichita, C. C., Pitman, E. B., Sheridan, M. F., Bursik, M., Rupp, B., Webber, A., Stinton, A. J., Namikawa, L. M., & Renschler, C. S. (2005). Parallel adaptive numerical simulation of dry avalanches over natural terrain. *Journal of Volcanology and Geothermal Research*, 139(1–2), 1–21. https://doi.org/10.1016/j.jvolgeores.2004.06.014
+- Simakov, N. A., Jones-Ivey, R. L., Akhavan-Safaei, A., Aghakhani, H., Jones, M. D., & Patra, A. K. (2019). Modernizing Titan2D, a parallel AMR geophysical flow code to support multiple rheologies and extendability. In *High Performance Computing* (pp. 101–112). Springer. https://doi.org/10.1007/978-3-030-34356-9_10
+- Patra, A., Bevilacqua, A., Akhavan-Safaei, A., Pitman, E. B., Bursik, M., & Hyman, D. (2020). Comparative analysis of the structures and outcomes of geophysical flow models and modeling assumptions using uncertainty quantification. *Frontiers in Earth Science*, 8, 275. https://doi.org/10.3389/feart.2020.00275
+
+**Lahar zones: LaharZ.** Cite the program and the method it follows:
+
+- Blair, K. (2024). *LaharZ* (version 2.1.4) [Computer software]. https://github.com/Keith1815/laharz
+- Schilling, S. P. (1998). *LAHARZ: GIS programs for automated mapping of lahar-inundation hazard zones* (Open-File Report 98-638). U.S. Geological Survey. https://doi.org/10.3133/ofr98638
+
+Cite the source of the [coefficients](wiki/Laharz.md#coefficients) for your flow type as well. For lahars, that is Iverson et al. (1998).
 
 ## Credits and licence
 
