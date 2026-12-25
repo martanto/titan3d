@@ -35,3 +35,8 @@ tokens = sa.Table(
     sqlite_autoincrement=True,
     **schema_v1.table_options,
 )
+
+# 0004: what a job calculates, "flow" (Titan3D) or "lahar"
+jobs.append_column(
+    sa.Column("kind", sa.String(16), nullable=False, server_default="flow")
+)
