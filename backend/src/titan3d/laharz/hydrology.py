@@ -5,7 +5,7 @@ published methods: priority-flood filling with small gradients (Barnes et al., 2
 and D8 (O'Callaghan and Mark, 1984).
 """
 
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 from numba import njit
@@ -20,6 +20,9 @@ ROW_STEP = np.array([0, -1, -1, -1, 0, 1, 1, 1, 0])
 COL_STEP = np.array([0, 1, 0, -1, -1, -1, 0, 1, 1])
 # RichDEM looks west first, then clockwise. The order decides between equal neighbours.
 _ORDER = np.array([4, 3, 2, 1, 8, 7, 6, 5])
+# A cell that waits in the heap, with its own height: looking the height up in the
+# terrain takes most of the time. 32-bit numbers hold any grid that fits in memory.
+_WAITING = np.dtype([("z", np.float64), ("rank", np.int32), ("cell", np.int32)])
 
 
 class Drainage(NamedTuple):
@@ -29,56 +32,63 @@ class Drainage(NamedTuple):
 
 
 @njit(cache=True, nogil=True)
-def _before(a: int, b: int, z: np.ndarray, rank: np.ndarray) -> bool:
+def _before(z: float, rank: int, other: Any) -> bool:
     """Lower cells first; equal cells in the order they came, as in RichDEM."""
-    return z[a] < z[b] or (z[a] == z[b] and rank[a] < rank[b])
+    return z < other.z or (z == other.z and rank < other.rank)
 
 
 @njit(cache=True, nogil=True)
-def _push(
-    heap: np.ndarray, size: int, cell: int, z: np.ndarray, rank: np.ndarray
-) -> int:
+def _push(heap: np.ndarray, size: int, z: float, rank: int, cell: int) -> int:
+    """Add a cell to a heap that has room for it; returns the new size."""
     k = size
     while k > 0:
         parent = (k - 1) // 2
-        if not _before(cell, heap[parent], z, rank):
+        if not _before(z, rank, heap[parent]):
             break
         heap[k] = heap[parent]
         k = parent
-    heap[k] = cell
+    heap[k].z, heap[k].rank, heap[k].cell = z, rank, cell
     return size + 1
 
 
 @njit(cache=True, nogil=True)
-def _pop(heap: np.ndarray, size: int, z: np.ndarray, rank: np.ndarray) -> int:
+def _pop(heap: np.ndarray, size: int) -> int:
     """Close the gap after the top was taken; returns the new size."""
     size -= 1
-    cell = heap[size]
+    z, rank, cell = heap[size].z, heap[size].rank, heap[size].cell
     k = 0
     while True:
         child = 2 * k + 1
         if child >= size:
             break
-        if child + 1 < size and _before(heap[child + 1], heap[child], z, rank):
-            child += 1
-        if not _before(heap[child], cell, z, rank):
+        right = child + 1
+        if right < size and _before(heap[right].z, heap[right].rank, heap[child]):
+            child = right
+        if not _before(heap[child].z, heap[child].rank, heap[size]):
             break
         heap[k] = heap[child]
         k = child
-    heap[k] = cell
+    heap[k].z, heap[k].rank, heap[k].cell = z, rank, cell
     return size
 
 
 @njit(cache=True, nogil=True)
-def _fill(dem: np.ndarray) -> np.ndarray:
+def _with_room(heap: np.ndarray, size: int) -> np.ndarray:
+    """The heap, or a larger copy when a cell and its neighbours may not fit."""
+    if size + 8 <= heap.size:
+        return heap
+    larger = np.empty(2 * heap.size, heap.dtype)
+    larger[:size] = heap[:size]
+    return larger
+
+
+@njit(cache=True, nogil=True)
+def _fill(dem: np.ndarray, heap: np.ndarray) -> np.ndarray:
     ny, nx = dem.shape
     filled = dem.copy()
     z = filled.ravel()
     closed = np.zeros(dem.size, np.bool_)
-    # 32-bit numbers hold any grid that fits in memory, at half the size.
-    heap = np.empty(dem.size, np.int32)
     pit = np.empty(dem.size, np.int32)
-    rank = np.empty(dem.size, np.int32)
     size = first = last = count = 0
 
     # Water leaves the terrain at its border and at the edge of gaps.
@@ -94,17 +104,18 @@ def _fill(dem: np.ndarray) -> np.ndarray:
                     outlet |= np.isnan(dem[r + ROW_STEP[code], c + COL_STEP[code]])
             if outlet:
                 closed[k] = True
-                rank[k] = count
+                heap = _with_room(heap, size)
+                size = _push(heap, size, z[k], count, k)
                 count += 1
-                size = _push(heap, size, k, z, rank)
 
     while size > 0 or first < last:
-        if first < last and not (size > 0 and z[heap[0]] == z[pit[first]]):
+        if first < last and not (size > 0 and heap[0].z == z[pit[first]]):
             k = int(pit[first])
             first += 1
         else:
-            k = int(heap[0])
-            size = _pop(heap, size, z, rank)
+            k = int(heap[0].cell)
+            size = _pop(heap, size)
+        heap = _with_room(heap, size)
         r, c = k // nx, k % nx
         above = np.nextafter(z[k], np.inf)
         for code in _ORDER:
@@ -120,9 +131,8 @@ def _fill(dem: np.ndarray) -> np.ndarray:
                 pit[last] = n
                 last += 1
             else:
-                rank[n] = count
+                size = _push(heap, size, z[n], count, n)
                 count += 1
-                size = _push(heap, size, n, z, rank)
     return filled
 
 
@@ -191,7 +201,8 @@ def last_exits(flow: np.ndarray, stream: np.ndarray, inside: np.ndarray) -> np.n
 
 def fill(dem: np.ndarray) -> np.ndarray:
     """Raise pits until every cell drains, with the smallest possible gradient."""
-    return _fill(np.ascontiguousarray(dem, np.float64))
+    # The heap grows when it must: on Semeru it holds at most 0.3% of the cells.
+    return _fill(np.ascontiguousarray(dem, np.float64), np.empty(4096, _WAITING))
 
 
 def flow_directions(
