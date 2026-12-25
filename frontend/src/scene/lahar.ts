@@ -109,3 +109,34 @@ export function zoneTexels(result: LaharResult, band: Uint8Array, sizes: number,
   for (let k = 0; k < band.length; k++) if (band[k]) out.set([...colours[band[k] - 1], ZONE], 4 * k);
   return out;
 }
+
+/** Chances [%] with a line on the map, as in the files. */
+export const CHANCE_LEVELS = [5, 50, 95];
+const CHANCE_ALPHA = [150, 225, 232, 239]; // below the first level, then from each level: `setOverlay` draws lines between them
+
+/** One hue, 256 steps: the darkest is a chance of 100 %. The colours of the zones, reversed. */
+export function chanceRamp(): Uint8Array {
+  const stops = zoneTokens(ZONE_COLOURS).map(rgb).reverse();
+  const out = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const at = (i / 255) * (stops.length - 1);
+    const n = Math.min(Math.floor(at), stops.length - 2);
+    out.set([...stops[n].map((c, j) => Math.round(c + (at - n) * (stops[n + 1][j] - c))), 255], 4 * i);
+  }
+  return out;
+}
+
+/** RGBA texels: the chance of one size over the energy cone and the streams. */
+export function chanceTexels(result: LaharResult, percent: Uint8Array, layers: { streams: boolean; cone: boolean }): Uint8Array {
+  const { nx, ny } = result.meta;
+  const streams = layers.streams ? result.streams : new Uint8Array(nx * ny);
+  const out = laharTexels({ meta: { nx, ny }, streams, proximal: layers.cone ? result.proximal : null }, STREAM_BELOW, INSIDE_BELOW);
+  const ramp = chanceRamp();
+  for (let k = 0; k < percent.length; k++) {
+    const p = percent[k];
+    if (!p) continue;
+    const i = 4 * Math.round(2.55 * p);
+    out.set([ramp[i], ramp[i + 1], ramp[i + 2], CHANCE_ALPHA[CHANCE_LEVELS.filter((level) => p >= level).length]], 4 * k);
+  }
+  return out;
+}

@@ -48,6 +48,8 @@ export type LaharArtifact =
   | "zones.tif"
   | "zones.geojson"
   | "zones.kml"
+  | "probability.tif"
+  | "probability.geojson"
   | "points.geojson"
   | "proximal_zone.geojson"
   | "streams.tif"

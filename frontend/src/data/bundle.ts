@@ -275,6 +275,22 @@ export interface LaharFlow {
   complete: boolean;
 }
 
+/** What the chance of a lahar is based on. */
+export interface LaharChance {
+  /** Lahars for each starting point and size. */
+  samples: number;
+  /** Factors of error of the two LaharZ equations, for one standard deviation. */
+  section_factor: number;
+  area_factor: number;
+  /** False when the user set the factors. */
+  published: boolean;
+  levels_percent: number[];
+  /** Area with at least each of `levels_percent`, in the order of `volumes`. */
+  sizes: { fraction?: number; volume_m3?: number; area_km2: number[] }[];
+  /** Share of the samples that the terrain edge cut off, for each of `flows`. */
+  cut_off: number[];
+}
+
 /** The summary of a finished lahar, on the grid of the map. */
 export interface LaharResultMeta extends GridMeta {
   title: string;
@@ -294,6 +310,8 @@ export interface LaharResultMeta extends GridMeta {
   points: LaharPoint[];
   flows: LaharFlow[];
   complete: number;
+  /** Null when the lahar ran without uncertainty. */
+  uncertainty: LaharChance | null;
   warnings: string[];
   provenance: Record<string, unknown>;
 }
@@ -305,18 +323,21 @@ export interface LaharResult extends Terrain {
   proximal: Uint8Array | null;
   /** Cells of each of `meta.flows`, in ascending order. A cell counts when any part of it is covered. */
   flows: Uint32Array[];
+  /** Whole percent for each of `meta.volumes`: rounded down, but at least 1 where any sample came. */
+  chance: Uint8Array[] | null;
 }
 
 export async function loadLaharResult(url: string, signal?: AbortSignal): Promise<LaharResult> {
-  const raw = await fetchJson<Omit<RawLaharArea, "meta"> & { meta: LaharResultMeta; flows: string[] }>(url, signal);
-  const [bed, streams, proximal, flows] = await Promise.all([
+  const raw = await fetchJson<Omit<RawLaharArea, "meta"> & { meta: LaharResultMeta; flows: string[]; chance: string[] | null }>(url, signal);
+  const [bed, streams, proximal, flows, chance] = await Promise.all([
     decodeTerrain(raw.terrain, raw.meta), inflate(raw.streams), raw.proximal ? inflate(raw.proximal) : null,
     Promise.all(raw.flows.map(async (f) => {
       const bytes = await inflate(f);
       return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
     })),
+    raw.chance ? Promise.all(raw.chance.map(inflate)) : null,
   ]);
-  return { meta: raw.meta, bed, streams, proximal, flows };
+  return { meta: raw.meta, bed, streams, proximal, flows, chance };
 }
 
 /** Areas [km²] that only the flow, only the lahars and both cover. */

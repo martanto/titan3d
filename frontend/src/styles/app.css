@@ -450,6 +450,14 @@ p {
   left: auto;
   right: 0;
 }
+/* ticks that all lie inside the scale */
+.colourbar .cb-ticks.own span {
+  transform: translateX(-50%);
+}
+.colourbar .cb-ticks.own span::before {
+  left: 50%;
+  right: auto;
+}
 .colourbar .cb-note {
   color: var(--muted);
   margin-top: 2px;
@@ -1295,6 +1303,11 @@ details.more > div {
 .lahar-table th:last-child {
   padding-right: 0;
 }
+/* the row that the map shows */
+.lahar-table tr[aria-current="true"] > * {
+  background: var(--accent-weak);
+  font-weight: 600;
+}
 /* a table row that filters the map */
 .link {
   padding: 0;
@@ -2102,6 +2115,9 @@ dl.params dd {
   }
   .caption p {
     flex: 1 1 0;
+  }
+  .caption .caption-fixed {
+    flex: 0 1 auto;
   }
   .caption.open p {
     flex: 1 1 100%;

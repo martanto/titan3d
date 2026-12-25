@@ -24,8 +24,27 @@ export const COEFFICIENTS: Record<Exclude<FlowType, "custom">, [number, number]>
 
 export const MAX_SHARES = 6;
 
+/** Factors of error of c1 and c2, published for these flow types, as on the server. */
+const SCATTER: Partial<Record<FlowType, [number, number]>> = { lahar: [2.21, 1.91], debris: [2.8, 2.1] };
+
+/** How the chance that a lahar covers a place is calculated. */
+export interface Scatter {
+  on: boolean;
+  samples: number;
+  /** Use the factors below although published ones exist. */
+  own: boolean;
+  /** Null until the user enters a factor: there is no safe default. */
+  section_factor: number | null;
+  area_factor: number | null;
+}
+const newScatter = (): Scatter => ({ on: false, samples: 200, own: false, section_factor: null, area_factor: null });
+
+/** The published factors of the flow type, unless the user sets their own or none exist. */
+export const publishedScatter = (d: LaharDraft): [number, number] | null => SCATTER[d.flow_type] ?? null;
+export const ownScatter = (d: LaharDraft): boolean => d.scatter.own || !publishedScatter(d);
+
 /** The cone, the points and the deposit are all kept, so that switching between them loses nothing. */
-export interface LaharDraft extends Omit<LaharRequest, "schema_version" | "energy_cone" | "source" | "points" | "domain" | "volumes_m3" | "dx"> {
+export interface LaharDraft extends Omit<LaharRequest, "schema_version" | "energy_cone" | "source" | "points" | "domain" | "volumes_m3" | "dx" | "uncertainty"> {
   start: "cone" | "points" | "deposit";
   cone: EnergyCone;
   points: MeasuringPoint[];
@@ -34,6 +53,7 @@ export interface LaharDraft extends Omit<LaharRequest, "schema_version" | "energ
   /** Always has its own centre: moving the apex or a point then keeps the streams. */
   area: Domain & { center_lon: number; center_lat: number };
   volumes_m3: number[];
+  scatter: Scatter;
   /** Null: the resolution of the DEM. */
   dx: number | null;
   /** The area may reach over the edge of the terrain, which is not loaded yet. */
@@ -64,13 +84,17 @@ export function newDraft(demId: string, summit: { lon: number; lat: number }): L
     stream_threshold: 1000,
     sea_level_m: 0,
     level_step_m: 1,
+    scatter: newScatter(),
   };
 }
 
 export function loadDraft(): LaharDraft | null {
   try {
     const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as LaharDraft | null;
-    if (draft) draft.deposit ??= newDeposit(); // saved before lahars could start at a deposit
+    if (draft) {
+      draft.deposit ??= newDeposit(); // saved before lahars could start at a deposit
+      draft.scatter ??= newScatter(); // saved before the chance could be calculated
+    }
     return draft;
   } catch {
     return null; // damaged: start over
@@ -95,7 +119,7 @@ export function onTerrain(p: PreviewMeta, lon: number, lat: number): boolean {
 
 /** Settings as the API reads them. */
 export function toRequest(d: LaharDraft): LaharRequest {
-  const { start, cone, points, deposit, area, volumes_m3, fit: _, ...rest } = d;
+  const { start, cone, points, deposit, area, volumes_m3, scatter, fit: _, ...rest } = d;
   // without a run, a preview still shows the streams
   const source = start === "deposit" && deposit.simulation_id ? deposit : null;
   const custom = d.flow_type === "custom";
@@ -107,6 +131,9 @@ export function toRequest(d: LaharDraft): LaharRequest {
     points: start === "points" ? points : [],
     source,
     volumes_m3: source ? [] : volumes_m3,
+    uncertainty: scatter.on
+      ? { samples: scatter.samples, section_factor: ownScatter(d) ? scatter.section_factor : null, area_factor: ownScatter(d) ? scatter.area_factor : null }
+      : null,
     c1: custom ? d.c1 : null,
     c2: custom ? d.c2 : null,
   };
@@ -114,7 +141,7 @@ export function toRequest(d: LaharDraft): LaharRequest {
 
 /** The settings of a saved lahar as a draft, or null when they name no place. */
 export function toDraft(r: LaharRequest): LaharDraft | null {
-  const { schema_version: _, energy_cone: cone, source, points, volumes_m3: volumes, domain, dx, ...rest } = r;
+  const { schema_version: _, energy_cone: cone, source, points, volumes_m3: volumes, domain, dx, uncertainty, ...rest } = r;
   const at = cone ?? points?.[0];
   const lon = domain?.center_lon ?? at?.lon;
   const lat = domain?.center_lat ?? at?.lat;
@@ -129,12 +156,15 @@ export function toDraft(r: LaharRequest): LaharDraft | null {
     volumes_m3: volumes?.length ? volumes : fresh.volumes_m3,
     area: { ...fresh.area, ...domain, center_lon: lon, center_lat: lat },
     dx: dx ?? null,
+    scatter: uncertainty
+      ? { on: true, samples: uncertainty.samples, own: uncertainty.section_factor != null, section_factor: uncertainty.section_factor ?? null, area_factor: uncertainty.area_factor ?? null }
+      : fresh.scatter,
   };
 }
 
-/** Settings of a preview; the name changes nothing in it. */
+/** Settings of a preview; the name and the uncertainty change nothing in it. */
 export function toPreview(d: LaharDraft): LaharPreviewRequest {
-  return { ...toRequest(d), name: "Preview" };
+  return { ...toRequest(d), name: "Preview", uncertainty: null };
 }
 
 /** What the streams depend on. A preview of the same area answers in seconds. */

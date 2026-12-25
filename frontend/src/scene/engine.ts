@@ -172,7 +172,8 @@ void main() {
     ivec2 cell = ivec2(round(at));
     vec4 over = texelFetch(uOverlay, cell, 0);
     col = mix(col, over.rgb, over.a);
-    // line in the text colour around the cells above uOverlayRim; it fades out where cells are too small for it
+    // line around the cells above uOverlayRim, in the text colour, and between more and less opaque ones,
+    // in the colour of the background; it fades out where cells are too small for it
     vec2 px = fwidth(at);
     float clear = 1.0 - smoothstep(0.25, 0.6, max(px.x, px.y));
     if (uOverlayRim > 0.0 && over.a > uOverlayRim && clear > 0.0) {
@@ -182,9 +183,11 @@ void main() {
       float besideX = texelFetch(uOverlay, clamp(cell + ivec2(side.x, 0), ivec2(0), last), 0).a;
       float besideY = texelFetch(uOverlay, clamp(cell + ivec2(0, side.y), ivec2(0), last), 0).a;
       vec2 gap = (0.5 - abs(f)) / max(px, vec2(1e-6)); // pixels to the cell's nearest sides
-      float rim = max(besideX > uOverlayRim ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.x),
-                      besideY > uOverlayRim ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.y));
-      col = mix(col, uRim, rim * clear * 0.85);
+      float own = over.a - 0.01;
+      float rimX = besideX > own ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.x);
+      float rimY = besideY > own ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.y);
+      bool outer = (rimX > 0.0 && besideX <= uOverlayRim) || (rimY > 0.0 && besideY <= uOverlayRim);
+      col = mix(col, outer ? uRim : uScene, max(rimX, rimY) * clear * 0.85);
     }
   }
   if (uContours > 0.5) {
@@ -830,6 +833,7 @@ export class FlowScene {
   /**
    * Colours laid over any surface, four bytes per terrain cell; null removes them.
    * Cells more opaque than `rim` (0 to 1) are data: they get an outline, and labels avoid them.
+   * Among them, a line also separates more opaque cells from less opaque ones.
    */
   setOverlay(texels: Uint8Array | null, rim = 0): void {
     const u = (this.terrainMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms;

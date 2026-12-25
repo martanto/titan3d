@@ -6,7 +6,7 @@
 // that, other settings update the map by themselves.
 import { api, type Dem, type MeasuringPoint, type SimulationSummary } from "../api/client";
 import {
-  FLOW_NAMES, MAX_POINTS, MAX_SHARES, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
+  FLOW_NAMES, MAX_POINTS, MAX_SHARES, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, ownScatter, publishedScatter, saveDraft,
   toPreview, toRequest, type FlowType, type LaharDraft,
 } from "../app/lahar";
 import { server } from "../app/server";
@@ -647,7 +647,47 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           panel.querySelector<HTMLInputElement>(`#lahar-volume-${d().volumes_m3.length - 1}`)?.select();
         } }, icon("plus"), "Add volume"))]),
       h("p", { class: "hint", "data-formula": "" }),
+      ...scatterFields(),
     ];
+  }
+
+  function scatterFields(): (HTMLElement | null)[] {
+    const s = d().scatter;
+    const published = publishedScatter(d());
+    const own = ownScatter(d());
+    return [
+      h("label", { class: "check" },
+        h("input", { type: "checkbox", id: "show-uncertainty", checked: s.on,
+          onchange: (e: Event) => { s.on = (e.target as HTMLInputElement).checked; changed(true); } }),
+        "Show uncertainty"),
+      h("p", { class: "hint" }, "Also maps the chance that a lahar of each volume covers a place, from many lahars whose section and area limits scatter as those of observed flows do."),
+      ...(s.on ? [
+        fields.num("Lahars per point and volume", "", () => s.samples, (v) => (s.samples = v), { min: 50, max: 1000, step: 1, help: "More give a smoother map and take longer." }),
+        published ? seg("Factors of error", [["published", "Published"], ["own", "My own"]], s.own ? "own" : "published", (v) => { s.own = v === "own"; changed(true); }) : null,
+        own ? h("div", { class: "grid grid-cols-2 gap-3" },
+          fields.num("Section factor", "×", () => s.section_factor, (v) => (s.section_factor = v), { min: 1, max: 10, help: "About two of three observed sections lie between the expected one divided by this factor and multiplied by it." }),
+          fields.num("Area factor", "×", () => s.area_factor, (v) => (s.area_factor = v), { min: 1, max: 10, help: "The same for the covered area." })) : null,
+        h("p", { class: "hint" }, published
+          ? own ? `Published for this flow type: section ${published[0]}, area ${published[1]} (Griswold and Iverson, 2008).`
+            : `Section ${published[0]}, area ${published[1]}: about two of three observed flows lie within these factors (Griswold and Iverson, 2008).`
+          : "No scatter is published for this flow type, so enter both factors."),
+        h("p", { class: "note", "data-samples": "" }),
+      ] : []),
+    ];
+  }
+
+  /** How many lahars the uncertainty needs, as far as the starting points are known. */
+  function samplesText(): string {
+    const { samples } = d().scatter;
+    const at = placed();
+    const [points, sizes] = d().start === "points" ? [d().points.length, d().volumes_m3.length] : [at?.length ?? 0, d().volumes_m3.length];
+    if (d().start === "deposit") {
+      const { fractions, bulking_factor: bulking, min_volume_m3: least } = d().deposit;
+      const flows = (at ?? []).reduce((n, p) => n + fractions.filter((f) => (p.deposit_m3 ?? 0) * f * bulking >= least * (1 - 1e-9)).length, 0);
+      return flows ? `${num(flows * samples)} lahars: ${num(samples)} for each of ${num(flows)}.` : `Up to ${num(fractions.length * samples)} lahars for each starting point.`;
+    }
+    if (!points) return `${num(sizes * samples)} lahars for each starting point.`;
+    return `${num(points * sizes * samples)} lahars: ${num(points)} starting point${points === 1 ? "" : "s"} × ${sizes} volume${sizes === 1 ? "" : "s"} × ${num(samples)}.`;
   }
 
   // -------------------------------------------------------------- method
@@ -687,6 +727,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         set(`[data-total="${i}"]`, at?.length ? `${volumes.length} lahar${volumes.length === 1 ? "" : "s"}, ${volumeText(rounded(volumes.reduce((a, b) => a + b, 0)))}` : "");
       });
     }
+    set("[data-samples]", samplesText());
     set("[data-threshold]", `= ${thresholdText()} upstream`);
     const known = placed();
     d().points.forEach((p, i) => {
@@ -736,6 +777,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       ?? (many ? "Solve this before running."
         : d().start === "points" && !d().points.length ? "Add at least one starting point."
         : d().start === "deposit" && !d().deposit.simulation_id ? "Choose a Titan3D run under Starting points."
+        : d().scatter.on && ownScatter(d()) && (d().scatter.section_factor === null || d().scatter.area_factor === null) ? "Enter both factors of error under Volumes."
         : problem ? "Solve the problem under Starting points before running." : null);
     footBox.replaceChildren(...kids(
       runError ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "Cannot run: "), runError) : null,
@@ -818,7 +860,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           if (d().start === "deposit") return d().deposit.simulation_id ? `Titan3D deposit${found}` : "Choose a run";
           return d().start === "cone" ? `Energy cone, H/L ${d().cone.hl}${found}` : `${d().points.length} of my own`;
         }, ...startFields()),
-        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${d().start === "deposit" ? sharesText(d().deposit.fractions) : volumesText(d().volumes_m3)}`, ...volumeFields()),
+        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${d().start === "deposit" ? sharesText(d().deposit.fractions) : volumesText(d().volumes_m3)}${d().scatter.on ? ", uncertainty" : ""}`, ...volumeFields()),
         folds.section("method", "Method", () => `LaharZ${d().diagonal === "corrected" ? ", corrected diagonals" : ""}`, ...methodFields())),
       foot,
     );
