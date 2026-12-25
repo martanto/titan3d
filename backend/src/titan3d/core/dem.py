@@ -35,7 +35,10 @@ MAX_NAN_FRACTION = 0.005
 """Largest fraction of nodata cells a domain may contain before it is rejected."""
 MAX_MOSAIC_PIXELS = 1_000_000_000
 """Largest mosaic that is stitched (about 4 GB as float32)."""
-
+ELEVATION_RANGE = (-1000.0, 9000.0)
+"""Values outside [m] mark missing data (-9999, -32767, 32767) that was not declared."""
+ALIGNMENT_TOLERANCE = 0.01
+"""Tiles whose edges are this close [pixels] to one pixel grid are copied unchanged."""
 
 MAX_CLASS = 100
 """Largest material map code; ESA WorldCover uses codes up to 100."""
@@ -116,6 +119,41 @@ def _looks_geographic(b: tuple[float, float, float, float]) -> bool:
     return -180.0 <= w < e <= 180.0 and -90.0 <= s < n <= 90.0
 
 
+def _check_raster(src: Any, name: str) -> None:
+    """Reject files that are not one band of numbers on a north-up map grid."""
+    if src.count != 1:
+        raise DemError(f"{name}: has {src.count} bands; it must have exactly one.")
+    if np.dtype(src.dtypes[0]).kind not in "iuf":
+        raise DemError(f"{name}: band type {src.dtypes[0]} is not a plain number.")
+    t = src.transform
+    if t.is_identity:
+        raise DemError(f"{name}: no map position; export it as a GeoTIFF.")
+    if t.b or t.d or t.a <= 0 or t.e >= 0:
+        raise DemError(f"{name}: rotated or flipped; export it with north at the top.")
+
+
+def _undeclared_nodata(src: Any) -> float | None:
+    """Impossible value of a file without declared nodata, for the reprojection."""
+    low, high = math.inf, -math.inf
+    for _, window in src.block_windows(1):
+        a = src.read(1, window=window, masked=True).compressed()
+        a = a[np.isfinite(a)]
+        if a.size:
+            low, high = min(low, float(a.min())), max(high, float(a.max()))
+    if low < ELEVATION_RANGE[0]:
+        return low
+    return high if high > ELEVATION_RANGE[1] else None
+
+
+def _copy_first_valid(
+    merged: np.ndarray, new: Any, merged_mask: np.ndarray, new_mask: Any, **_: Any
+) -> None:
+    """merge() method "first" that also skips undeclared nodata."""
+    data = np.ma.getdata(new)
+    usable = (data >= ELEVATION_RANGE[0]) & (data <= ELEVATION_RANGE[1])
+    np.copyto(merged, data, where=merged_mask & ~new_mask & usable, casting="unsafe")
+
+
 def inspect_tiles(paths: Sequence[Path]) -> list[TileInfo]:
     """Validate tiles and resolve their CRS.
 
@@ -134,12 +172,9 @@ def inspect_tiles(paths: Sequence[Path]) -> list[TileInfo]:
     infos = []
     for p in paths:
         try:
-            with rasterio.open(p) as src:
-                if src.count < 1:
-                    raise DemError(f"{Path(p).name}: no raster bands.")
+            with rasterio.open(p, driver="GTiff") as src:
+                _check_raster(src, Path(p).name)
                 dtype = src.dtypes[0]
-                if not np.issubdtype(np.dtype(dtype), np.number):
-                    raise DemError(f"{Path(p).name}: band type {dtype} is not numeric.")
                 sb = src.bounds
                 b = (float(sb.left), float(sb.bottom), float(sb.right), float(sb.top))
                 assumed = src.crs is None
@@ -162,7 +197,7 @@ def inspect_tiles(paths: Sequence[Path]) -> list[TileInfo]:
                     )
                 )
         except rasterio.errors.RasterioIOError as exc:
-            raise DemError(f"{Path(p).name}: not a readable GeoTIFF ({exc}).") from exc
+            raise DemError(f"{Path(p).name}: not a readable GeoTIFF.") from exc
     return infos
 
 
@@ -178,6 +213,27 @@ def _approx_res_m(crs: CRS, res: tuple[float, float], lat: float) -> float:
     if crs.is_geographic:
         return float(res[0] * 111_320.0 * math.cos(math.radians(lat)))
     return float(res[0])
+
+
+def _on_one_grid(datasets: Sequence[Any]) -> bool:
+    """Whether the pixels of all tiles, in one CRS, lie on the grid that merge() makes."""
+    xres, yres = datasets[0].res
+    west = min(d.bounds.left for d in datasets)
+    north = max(d.bounds.top for d in datasets)
+    for d in datasets:
+        b = d.bounds
+        left, right = (b.left - west) / xres, (b.right - west) / xres
+        top, bottom = (north - b.top) / yres, (north - b.bottom) / yres
+        if (
+            round(right) - round(left) != d.width
+            or round(bottom) - round(top) != d.height
+        ):
+            return False
+        if any(
+            abs(v - round(v)) > ALIGNMENT_TOLERANCE for v in (left, right, top, bottom)
+        ):
+            return False
+    return True
 
 
 def _check_mosaic_size(datasets: Sequence[Any]) -> None:
@@ -212,7 +268,7 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
     infos = inspect_tiles(paths)
     target = CRS.from_string(infos[0].crs)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    srcs = [rasterio.open(i.path) for i in infos]
+    srcs = [rasterio.open(i.path, driver="GTiff") for i in infos]
     datasets: list[Any] = []
     try:
         for info, src in zip(infos, srcs, strict=True):
@@ -225,15 +281,26 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
                     src_crs=CRS.from_string(info.crs),
                     crs=target,
                     resampling=Resampling.bilinear,
-                    src_nodata=info.nodata,
+                    src_nodata=(
+                        _undeclared_nodata(src) if info.nodata is None else info.nodata
+                    ),
                     nodata=np.nan,
                     dtype="float32",
                 )
             )
         _check_mosaic_size(datasets)
         arr, transform = merge(
-            datasets, nodata=np.nan, dtype="float32", resampling=Resampling.bilinear
+            datasets,
+            nodata=np.nan,
+            dtype="float32",
+            # Interpolating pixels that already fit would move the edge of the nodata
+            resampling=(
+                Resampling.nearest if _on_one_grid(datasets) else Resampling.bilinear
+            ),
+            method=_copy_first_valid,
         )
+    except rasterio.errors.RasterioIOError as exc:
+        raise DemError("A tile is damaged or incomplete; export it again.") from exc
     finally:
         for d in datasets:
             if isinstance(d, WarpedVRT):
@@ -242,10 +309,6 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
             s.close()
 
     band = arr[0].astype(np.float32)
-    for info in infos:  # declared nodata that merge left as values (e.g. -9999)
-        if info.nodata is not None and not math.isnan(info.nodata):
-            band[band == info.nodata] = np.nan
-    band[band < -1000.0] = np.nan  # sentinel nodata (−9999, −32767) left undeclared
     rows, cols = band.shape
     with rasterio.open(
         out_path,
@@ -518,9 +581,8 @@ def prepare_material(raster: Path, mosaic: Path, out_path: Path) -> MaterialInfo
             ``MAX_CLASS``, has no usable CRS, or does not overlap the DEM.
     """
     counts = np.zeros(MAX_CLASS + 1, dtype=np.int64)
-    with rasterio.open(raster) as src, rasterio.open(mosaic) as dem:
-        if src.count != 1:
-            raise DemError("The material map must have exactly one band.")
+    with rasterio.open(raster, driver="GTiff") as src, rasterio.open(mosaic) as dem:
+        _check_raster(src, "The material map")
         b = src.bounds
         if src.crs is None and not _looks_geographic(
             (b.left, b.bottom, b.right, b.top)
@@ -633,5 +695,9 @@ def preview_grid(mosaic: Path, max_cells: int = 512) -> tuple[Grid, np.ndarray]:
     arr = _warp(mosaic, crs, w, n, dx, nx, ny)[::-1]
     valid = ~np.isnan(arr)
     return Grid(
-        b=arr.astype(np.float64), dx=dx, x0=w + dx / 2, y0=s + dx / 2, crs=crs
+        b=arr.astype(np.float64),
+        dx=dx,
+        x0=w + dx / 2,
+        y0=n - (ny - 0.5) * dx,  # rows count from the northern edge
+        crs=crs,
     ), valid

@@ -20,6 +20,10 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | "No terrain yet" | Upload a DEM in Setup → Terrain. |
 | "The tiles are probably too far apart" | The upload mixes distant areas. Upload each area as a separate DEM. |
 | Upload fails: "CRS missing and bounds are not longitude/latitude" | Add a CRS to the GeoTIFF (for example `gdal_edit.py -a_srs EPSG:32749 tile.tif`). |
+| Upload fails: "has 3 bands; it must have exactly one" | The file is an image, or has extra bands. Export the elevation band alone (for example `gdal_translate -b 1 in.tif out.tif`). |
+| Upload fails: "rotated or flipped" | Export the file with north at the top (for example `gdalwarp in.tif out.tif`). |
+| Upload fails: "no map position" | The file does not say where it is. Export it from GIS as a GeoTIFF with coordinates. |
+| Upload fails: "not a readable GeoTIFF" or "damaged or incomplete" | The file has another format, or was cut off. Export or copy it again. |
 | "…% of the domain has no elevation data" | Shrink the domain extents on the named side, or use a DEM that covers the runout path. |
 | "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`; `titan3d run` has no limit. |
 | The first run waits in "Compiling solver kernels" | Numba compiles once (about 10 s) and caches the result. |
