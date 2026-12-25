@@ -49,6 +49,26 @@ function drawContourLabels(ctx: CanvasRenderingContext2D, scene: FlowScene, s: F
   }
 }
 
+/** Names beside the points, while there is room for them. */
+function drawPointLabels(ctx: CanvasRenderingContext2D, scene: FlowScene, s: FurnitureStyle, w: number, h: number): void {
+  const at = scene.points.map((p) => ({ ...scene.worldToScreen(p.x, p.y), label: p.label }));
+  // no label may cover a point
+  for (const { x, y } of at) labelBoxes.push([x - 5, y - 5, x + 5, y + 5]);
+  ctx.font = `600 11px ${s.font}`;
+  ctx.textBaseline = "middle";
+  for (const { x, y, label } of at) {
+    if (!label || x < 0 || y < 0 || x > w || y > h - 130) continue;
+    for (const side of [1, -1]) {
+      ctx.textAlign = side > 0 ? "left" : "right";
+      const px = x + side * 12;
+      const box = labelBox(ctx, label, px, y);
+      if (box[0] < 0 || box[2] > w || labelBoxes.some((b) => overlaps(b, box))) continue;
+      halo(ctx, label, px, y, s);
+      break;
+    }
+  }
+}
+
 const NICE = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
 
 function niceStep(span: number, target: number): number {
@@ -213,6 +233,7 @@ export function drawFurniture(ctx: CanvasRenderingContext2D, scene: FlowScene, s
       const py = p0.y + (y - b.south) * sy;
       if (py > 24 && py < h - 150) halo(ctx, coord(y), 6, py, s);
     }
+    drawPointLabels(ctx, scene, s, w, h);
     drawContourLabels(ctx, scene, s, xAt, yAt, w, h);
     drawNorth(ctx, 28, h - 100, { x: 0, y: -1 }, s);
     const mpp = scene.planMetresPerPixel();

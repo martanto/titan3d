@@ -38,6 +38,16 @@ export interface Gauge {
   selected?: boolean;
 }
 
+/** A named place, drawn at the same size at every zoom. */
+export interface MapPoint {
+  x: number;
+  y: number;
+  kind: "start" | "apex";
+  /** Shown beside the point in plan view, where there is room. */
+  label?: string;
+  selected?: boolean;
+}
+
 export type ViewKind = "plan" | "oblique";
 export type SurfaceKind = "natural" | "relief" | "classes";
 const SURFACE_CODE: Record<SurfaceKind, number> = { relief: 0, natural: 1, classes: 2 };
@@ -91,7 +101,8 @@ uniform vec4 uPiles[32];
 uniform vec3 uPileAxes[32]; // minor radius, then the unit vector of the major axis
 uniform int uPileCount;
 uniform float uFogNear, uFogFar, uZmin, uZmax, uContours, uInterval, uSurface, uTree, uMute, uClassDx;
-uniform sampler2D uClasses;
+uniform sampler2D uClasses, uOverlay;
+uniform float uOverlayOn;
 uniform vec2 uOrigin;
 in float vE;
 in float vValid;
@@ -155,6 +166,10 @@ void main() {
   } else {
     vec3 base = t < 0.5 ? mix(uLow, uMid, t * 2.0) : mix(uMid, uHigh, (t - 0.5) * 2.0);
     col = base * (0.30 + 0.92 * sh);
+  }
+  if (uOverlayOn > 0.5) {
+    vec4 over = texelFetch(uOverlay, ivec2(round((vXY - uOrigin) / uClassDx)), 0);
+    col = mix(col, over.rgb, over.a);
   }
   if (uContours > 0.5) {
     float c = vE / uInterval;
@@ -242,6 +257,37 @@ void main() {
   fragColor = vec4(mix(col, uScene, fog), a);
 }`;
 
+// Points keep their size in pixels, and lie slightly in front of the terrain.
+const POINT_VS = /* glsl */ `
+in float bed;
+in vec2 look; // 0 = circle, 1 = triangle; 1 = selected
+uniform float uVex, uZmin, uPixels;
+out vec2 vLook;
+void main() {
+  vLook = look;
+  vec4 p = projectionMatrix * modelViewMatrix * vec4(position.x, (bed - uZmin) * uVex / 1000.0, position.z, 1.0);
+  p.z -= 0.004 * p.w;
+  gl_Position = p;
+  gl_PointSize = uPixels * (look.x > 0.5 ? 18.0 : look.y > 0.5 ? 18.0 : 11.0);
+}`;
+
+const POINT_FS = /* glsl */ `
+precision highp float;
+uniform vec3 uFill, uRim, uSelected;
+in vec2 vLook;
+out vec4 fragColor;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  // distance to the shape's edge: < 0 inside
+  float d = vLook.x > 0.5 ? max(abs(p.x) * 0.88 + p.y * -0.47 - 0.42, p.y - 0.8) : length(p) - 0.94;
+  float px = fwidth(d);
+  if (d > 0.0) discard;
+  float rim = vLook.y > 0.5 && vLook.x < 0.5 ? 0.42 : 0.24;
+  vec3 col = mix(uFill, vLook.y > 0.5 ? uSelected : uRim, smoothstep(-rim - px, -rim + px, d));
+  col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col)); // linear to sRGB
+  fragColor = vec4(col, smoothstep(0.0, -px, d));
+}`;
+
 interface GridGeom {
   geometry: THREE.BufferGeometry;
   meta: GridMeta;
@@ -326,6 +372,8 @@ export class FlowScene {
   private sTab: Float32Array = new Float32Array(256);
   private markers: Marker[] = [];
   private gauges: Gauge[] = [];
+  private places: MapPoint[] = [];
+  private pointCloud?: THREE.Points;
   private domain?: DomainBox;
   private lineMats: LineMaterial[] = [];
   private tickers = new Set<(dt: number) => void>();
@@ -345,6 +393,8 @@ export class FlowScene {
     flux: new THREE.Color(),
     gauge: new THREE.Color(),
     domain: new THREE.Color(),
+    start: new THREE.Color(),
+    paper: new THREE.Color(),
   };
   readonly ramps: Record<FlowMode, THREE.DataTexture> = {
     depth: rampTexture("depth"),
@@ -414,6 +464,8 @@ export class FlowScene {
     this.theme.flux.set(css("--vent") || "#1d5a6c");
     this.theme.gauge.set(css("--accent") || "#1b56c9");
     this.theme.domain.set(css("--fg") || "#1c2220");
+    this.theme.start.set(css("--start") || "#15181c");
+    this.theme.paper.set("#ffffff");
     const flowU = (this.flowMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms;
     if (flowU) (flowU.uInk.value as THREE.Color).set(css("--panel") || "#ffffff");
     this.renderer.setClearColor(this.shared.uScene.value);
@@ -458,6 +510,8 @@ export class FlowScene {
         uSurface: { value: SURFACE_CODE[this.surface] },
         uClasses: { value: null },
         uClassDx: { value: m.dx },
+        uOverlay: { value: null },
+        uOverlayOn: { value: 0 },
         uOrigin: { value: new THREE.Vector2(m.x0 - this.center.x, m.y0 - this.center.y) },
         uMute: { value: this.mute },
         // treeline for the natural surface: 78 % of the relief (≈ 2,900 m on Semeru)
@@ -477,6 +531,7 @@ export class FlowScene {
     this.scene.add(this.terrainMesh);
     if (refit) this.fit();
     this.rebuildOverlays();
+    this.rebuildPoints();
   }
 
   get contourInterval(): number {
@@ -493,6 +548,7 @@ export class FlowScene {
       const mat = this.terrainMesh.material as THREE.ShaderMaterial;
       (mat.uniforms.uBed.value as THREE.Texture).dispose();
       (mat.uniforms.uClasses.value as THREE.Texture | null)?.dispose();
+      (mat.uniforms.uOverlay.value as THREE.Texture | null)?.dispose();
       mat.dispose();
       this.terrainMesh = undefined;
     }
@@ -739,10 +795,24 @@ export class FlowScene {
     if (!u || !this.grid) return;
     this.invalidate();
     (u.uClasses.value as THREE.Texture | null)?.dispose();
-    const t = new THREE.DataTexture(texels, this.grid.nx, this.grid.ny, THREE.RGBAFormat);
+    u.uClasses.value = this.cellTexture(texels);
+  }
+
+  private cellTexture(texels: Uint8Array): THREE.DataTexture {
+    const t = new THREE.DataTexture(texels, this.grid!.nx, this.grid!.ny, THREE.RGBAFormat);
     t.minFilter = t.magFilter = THREE.NearestFilter;
     t.needsUpdate = true;
-    u.uClasses.value = t;
+    return t;
+  }
+
+  /** Colours laid over any surface, four bytes per terrain cell; null removes them. */
+  setOverlay(texels: Uint8Array | null): void {
+    const u = (this.terrainMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms;
+    if (!u || !this.grid) return;
+    this.invalidate();
+    (u.uOverlay.value as THREE.Texture | null)?.dispose();
+    u.uOverlay.value = texels && this.cellTexture(texels);
+    u.uOverlayOn.value = texels ? 1 : 0;
   }
 
   get hasClasses(): boolean {
@@ -1008,6 +1078,51 @@ export class FlowScene {
     this.gauges = gauges;
     this.domain = domain;
     this.rebuildOverlays();
+  }
+
+  /** Named places; the first ones get their label first. */
+  setPoints(points: MapPoint[]): void {
+    this.places = points;
+    this.rebuildPoints();
+  }
+
+  get points(): MapPoint[] {
+    return this.places;
+  }
+
+  private rebuildPoints(): void {
+    this.invalidate();
+    if (this.pointCloud) {
+      this.scene.remove(this.pointCloud);
+      this.pointCloud.geometry.dispose();
+      (this.pointCloud.material as THREE.Material).dispose();
+      this.pointCloud = undefined;
+    }
+    const m = this.grid;
+    if (!m || !this.places.length) return;
+    // drawn last to first, so that the first ones lie on top
+    const shown = [...this.places].reverse();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(shown.flatMap((p) => [(p.x - this.center.x) / 1000, 0, -(p.y - this.center.y) / 1000]), 3));
+    g.setAttribute("bed", new THREE.Float32BufferAttribute(shown.map((p) => this.bedAt(p.x, p.y)?.z ?? m.zmin), 1));
+    g.setAttribute("look", new THREE.Float32BufferAttribute(shown.flatMap((p) => [p.kind === "apex" ? 1 : 0, p.selected ? 1 : 0]), 2));
+    this.pointCloud = new THREE.Points(g, new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: POINT_VS,
+      fragmentShader: POINT_FS,
+      transparent: true,
+      uniforms: {
+        uVex: this.shared.uVex,
+        uZmin: { value: m.zmin },
+        uPixels: { value: this.renderer.getPixelRatio() },
+        uFill: { value: this.theme.start },
+        uRim: { value: this.theme.paper },
+        uSelected: { value: this.theme.gauge },
+      },
+    }));
+    this.pointCloud.renderOrder = 3;
+    this.pointCloud.frustumCulled = false;
+    this.scene.add(this.pointCloud);
   }
 
   private drape(points: [number, number][], lift: number): number[] {

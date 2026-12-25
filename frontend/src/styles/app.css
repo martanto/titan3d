@@ -474,6 +474,49 @@ p {
   height: 12px;
   border: 1px solid var(--control);
 }
+/* key to the symbols of a map without a data field */
+.colourbar.map-key {
+  width: auto;
+  max-width: 260px;
+}
+.map-key .class-legend {
+  margin-top: 0;
+}
+.key-symbol {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.key-symbol.line {
+  height: 3px;
+  background: var(--key);
+}
+.key-symbol.area {
+  border: 1.5px solid var(--key);
+  background: color-mix(in srgb, var(--key) 24%, transparent);
+}
+/* the white rim that these symbols have on the map */
+svg.key-symbol {
+  fill: var(--key);
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.volume-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 66px var(--row-btn, 28px);
+  gap: var(--s2);
+  align-items: center;
+}
+.volume-row .btn {
+  padding: 0;
+}
+.volume-row .error-text {
+  grid-column: 1 / -1;
+}
+.volume-row .error-text:empty {
+  display: none;
+}
 .class-table ul {
   list-style: none;
   margin: 0;
@@ -1181,6 +1224,10 @@ details.more > div {
   border-color: var(--vent);
   border-style: dashed;
   background: transparent;
+}
+.source-head .swatch.start {
+  border-color: var(--control);
+  background: var(--start);
 }
 .source-head .swatch.gauge {
   border-color: var(--accent);
@@ -2030,6 +2077,7 @@ dl.params dd {
     min-height: 44px;
   }
   .panel .btn, .panel .iconbtn, .presenter-bar .iconbtn { min-width: 44px; }
+  .volume-row { --row-btn: 44px; }
   .transport .iconbtn {
     position: relative;
     width: 36px;

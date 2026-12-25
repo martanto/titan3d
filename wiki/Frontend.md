@@ -43,19 +43,25 @@ After a change to API paths or schemas, run `uv run titan3d openapi -o openapi.j
 
 ```
 src/
-  main.ts              hash router (#/setup, #/runs, #/run/<id>, #/system, #/examples, #/visual-guideline), theme toggle, WebGL fallback
+  main.ts              hash router (#/setup, #/lahar, #/lahar/<id>, #/runs, #/run/<id>, #/system, #/examples, #/visual-guideline), theme toggle, WebGL fallback
   api/client.ts        versioned typed client (schema.d.ts); XHR upload with progress
   app/store.ts         shared state: DEMs, preview, draft scenario (localStorage), last run
+  app/lahar.ts         lahar draft (localStorage), request, coefficients, cell count
   app/server.ts        connection state, usable engines and CPU limit
   data/bundle.ts       decode terrain previews and playback bundles (native DecompressionStream)
   geo/utm.ts           lon/lat ↔ UTM (proj4), zone choice matching the backend
   scene/engine.ts      FlowScene: terrain + flow meshes, shaders, plan/3D cameras, picking, overlays
-  scene/furniture.ts   graticule, scale bar, north arrow, labelled index contours (2D canvas)
+  scene/lahar.ts       streams and energy cone as an overlay texture
+  scene/furniture.ts   graticule, scale bar, north arrow, labelled index contours, point names (2D canvas)
   scene/ramps.ts       colour-map textures and CSS gradients; cmaps.ts = Crameri data (generated)
   ui/stage.ts          stage controller: furniture, colourbar, caption, probe, messages, PNG export
   ui/section.ts        folding sections with a summary line; help buttons
   ui/run-actions.ts    Run again, Edit as new
+  ui/fields.ts         number fields with units and checks, option buttons
+  ui/dem-picker.ts     terrain list and upload
   ui/setup.ts          Setup view
+  ui/lahar-setup.ts    Lahar view
+  ui/lahar-run.ts      progress and files of one lahar
   ui/running.ts        Running view (progress, phases, live charts)
   ui/results.ts        Results view (envelope masking, playback, readouts, downloads, presenter)
   ui/runs.ts           Runs list
@@ -75,6 +81,8 @@ src/
 | View | Route | Highlights |
 |---|---|---|
 | Setup | `#/setup` | DEM list and multi-file upload; click-to-place piles and vents; pile volume entry; domain, material, resolution presets; live estimate; YAML load/download; Run |
+| Lahar | `#/lahar` | Terrain and area; starting points from an energy cone or clicks; **Find streams** previews streams, cone and points; volumes with their limits; offers when there are too many cells; Run |
+| Lahar run | `#/lahar/<id>` | Progress, cancel, file downloads |
 | Running | `#/run/<id>` (queued or running) | Phases inferred from the job record; hatched and indeterminate progress (with reduced-motion variants); ETA; live readouts and charts; cancel |
 | Results | `#/run/<id>` (completed) | Max-depth envelope in plan view, including the release area unless you clear it; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
 | Runs | `#/runs` | History with live progress, 50 runs at a time; open, run again, delete with confirm; terrain on the stage |
@@ -99,7 +107,13 @@ The Examples and Model guide routes are lazy-loaded. The Model guide uses React 
   - Colour comes from a 256-entry ramp texture. In plan view a threshold line (paper colour) outlines the flow; edges get soft alpha.
 - **Cameras:** plan view is orthographic and north-up, with pan, wheel/pinch zoom and `focus()` on the domain. 3D uses a perspective camera with OrbitControls.
 - **Picking:** the camera ray is marched over the CPU bed (heights live on the GPU) and refined by bisection.
-- **Overlays:** draped `Line2` rings for piles and vents, and a dashed domain box.
+- **Overlays:** draped `Line2` rings for piles and vents, and a dashed domain box. `setOverlay()` blends an RGBA texture over either surface (streams and energy cone); `setPoints()` draws starting points and the apex at a fixed size on screen.
+
+## Lahar preview (`ui/lahar-setup.ts`)
+
+- The first search of an area is slow, so it starts only with **Find streams**. Later changes to the cone, points or threshold request a new preview 900 ms after the last valid one. Only one request runs at a time.
+- The area has its own centre: moving the apex or a point does not search the streams again.
+- A changed area returns the map to the whole terrain, because the old streams no longer apply.
 
 ## Figure furniture and export
 

@@ -1,5 +1,6 @@
 // Typed client for the titan3d API. Types come from the generated
 // `schema.d.ts` (`npm run gen:api` reads backend/openapi.json).
+import type { RawLaharArea } from "../data/bundle";
 import type { components } from "./schema";
 
 type S = components["schemas"];
@@ -19,6 +20,9 @@ export type Estimate = S["ScenarioEstimate"];
 export type ImportResult = S["ScenarioImportOut"];
 export type Capabilities = S["CapabilitiesOut"];
 export type SystemOut = S["SystemOut"];
+export type LaharRequest = S["LaharRequest"];
+export type LaharPreviewRequest = S["LaharPreviewRequest"];
+export type Lahar = S["LaharOut"];
 export type JobStatus = Simulation["status"];
 export type Artifact =
   | "max_depth.tif"
@@ -37,6 +41,17 @@ export type Artifact =
   | "native.log"
   | "native-input.py"
   | "native-manifest.json";
+
+export type LaharArtifact =
+  | "zones.tif"
+  | "zones.geojson"
+  | "zones.kml"
+  | "points.geojson"
+  | "proximal_zone.geojson"
+  | "streams.tif"
+  | "summary.json"
+  | "lahar.yaml"
+  | "run.log";
 
 /** The API's address: the page's own server, unless `VITE_API_BASE_URL` names another. */
 export const API_BASE = `${String(import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "")}/api/v1`;
@@ -178,4 +193,12 @@ export const api = {
     request<void>(`/simulations/${id}`, { method: "DELETE" }),
   resultUrl: (id: string, maxCells = 640) => `${API_BASE}/simulations/${id}/result?max_cells=${maxCells}`,
   fileUrl: (id: string, name: Artifact) => `${API_BASE}/simulations/${id}/files/${name}`,
+
+  /** Streams and starting points. The first preview of an area can take up to a minute. */
+  previewLahar: (req: LaharPreviewRequest, maxCells = 1024) =>
+    request<RawLaharArea>(`/lahars/preview?max_cells=${maxCells}`, json(req)),
+  createLahar: (req: LaharRequest) => request<S["LaharCreated"]>("/lahars", json(req)),
+  getLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}`),
+  cancelLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  laharFileUrl: (id: string, name: LaharArtifact) => `${API_BASE}/lahars/${encodeURIComponent(id)}/files/${name}`,
 };

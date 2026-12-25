@@ -199,6 +199,52 @@ export async function loadPreview(url: string, signal?: AbortSignal): Promise<Pr
   return { meta: raw.meta, bed, valid, classes: raw.classes ? await inflate(raw.classes) : undefined };
 }
 
+/** A starting point of a lahar, as the server places it. */
+export interface LaharPoint {
+  name: string;
+  lon: number;
+  lat: number;
+  x: number;
+  y: number;
+  elevation_m: number;
+  upstream_km2: number;
+  on_stream: boolean;
+  moved_m: number;
+}
+
+export interface LaharPreviewMeta extends GridMeta {
+  dem_id: string;
+  /** The grid of the calculation; the map shows it with larger cells. */
+  grid: { nx: number; ny: number; dx: number };
+  stream_threshold_km2: number;
+  energy_cone: { hl: number; area_km2: number; apex_lon: number; apex_lat: number } | null;
+  points: LaharPoint[];
+  /** Why lahars cannot start with these settings. */
+  problem: string | null;
+  warnings: string[];
+}
+
+/** Terrain, streams and energy cone of a lahar area. */
+export interface LaharArea extends Terrain {
+  meta: LaharPreviewMeta;
+  streams: Uint8Array; // 1 where a stream crosses the cell
+  proximal: Uint8Array | null; // 1 inside the energy cone
+}
+
+export interface RawLaharArea {
+  meta: LaharPreviewMeta;
+  terrain: string;
+  streams: string;
+  proximal: string | null;
+}
+
+export async function decodeLaharArea(raw: RawLaharArea): Promise<LaharArea> {
+  const [bed, streams, proximal] = await Promise.all([
+    decodeTerrain(raw.terrain, raw.meta), inflate(raw.streams), raw.proximal ? inflate(raw.proximal) : null,
+  ]);
+  return { meta: raw.meta, bed, streams, proximal };
+}
+
 interface RawResult {
   meta: ResultMeta;
   stats: FrameStat[];

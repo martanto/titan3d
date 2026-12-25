@@ -54,6 +54,12 @@
   --pile: #15181c;
   --vent: #c2410c;
 
+  /* lahar setup, on both themes because the terrain stays grey: Okabe and Ito's
+     colour-blind safe blue and vermilion */
+  --stream: #0072b2;
+  --cone: #d55e00;
+  --start: #15181c;
+
   /* surface classes of a material map: Paul Tol's "muted" scheme, colour-blind safe */
   --class-1: #88ccee;
   --class-2: #cc6677;

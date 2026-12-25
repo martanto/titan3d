@@ -2,6 +2,7 @@
 import "./styles/app.css";
 import { ApiError, api } from "./api/client";
 import { server } from "./app/server";
+import { loadDraft as laharDraft } from "./app/lahar";
 import { store } from "./app/store";
 import { h, toast } from "./ui/dom";
 import { editAsNew, runAgain } from "./ui/run-actions";
@@ -20,7 +21,7 @@ const app = document.getElementById("app")!;
 const panelBtn = document.getElementById("panelBtn") as HTMLButtonElement;
 let panelHidden = localStorage.getItem("titan3d.panel") === "hidden";
 function applyPanel(route: string): void {
-  panelBtn.hidden = !["setup", "run"].includes(route);
+  panelBtn.hidden = !["setup", "lahar", "run"].includes(route);
   app.classList.toggle("panel-hidden", panelHidden && !panelBtn.hidden);
   panelBtn.setAttribute("aria-expanded", String(!panelHidden));
   panelBtn.title = panelHidden ? "Show the panel" : "Hide the panel";
@@ -60,9 +61,10 @@ server.on(() => {
   ]));
   if (!server.up) return;
   toast("The server is back.");
-  // Setup continues by itself once it has a terrain, so that typed values stay.
-  const setup = document.querySelector('.tabs a[aria-current]')?.getAttribute("data-tab") === "setup";
-  if (server.missed && !(setup && store.scenario && store.previewFor === store.scenario.dem_id)) void route();
+  // Setup and Lahar continue by themselves once they have a terrain, so that typed values stay.
+  const tab = document.querySelector(".tabs a[aria-current]")?.getAttribute("data-tab");
+  const terrain = tab === "setup" ? store.scenario?.dem_id : location.hash === "#/lahar" ? laharDraft()?.dem_id : null;
+  if (server.missed && !(terrain && store.previewFor === terrain)) void route();
 });
 
 // ------------------------------------------------------------------ theme
@@ -222,6 +224,15 @@ async function show(): Promise<void> {
     setTabs("system");
     const { mountSystem } = await import("./ui/system");
     if (current()) cleanup = mountSystem(systemPage);
+  } else if (name === "lahar") {
+    setTabs("lahar");
+    if (id) {
+      const { mountLaharRun } = await import("./ui/lahar-run");
+      if (current()) cleanup = mountLaharRun(stage, panel, id);
+    } else {
+      const { mountLaharSetup } = await import("./ui/lahar-setup");
+      if (current()) cleanup = mountLaharSetup(stage, panel);
+    }
   } else if (name === "runs") {
     setTabs("runs");
     const { mountRuns } = await import("./ui/runs");

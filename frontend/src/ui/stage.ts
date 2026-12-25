@@ -3,7 +3,7 @@
 import { FlowScene, type PickInfo, type SurfaceKind, type ViewKind } from "../scene/engine";
 import { drawFurniture } from "../scene/furniture";
 import { type FlowMode, RAMP_CITATION, RAMP_NAME, rampBytes, rampCss, depthMode } from "../scene/ramps";
-import { download, h } from "./dom";
+import { download, h, svg } from "./dom";
 import { num } from "./format";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,6 +21,19 @@ export type ProbeRows = [string, string][];
 
 /** Key to the surface classes of a material map. */
 export type ClassLegend = { colour: string; text: string }[];
+/** Symbols on the map and what they mean. */
+export type MapKey = { symbol: "line" | "area" | "point" | "apex"; colour: string; text: string }[];
+const SHAPES: Partial<Record<MapKey[number]["symbol"], string>> = {
+  point: '<circle cx="8" cy="8" r="5"/>',
+  apex: '<path d="M8 2 14.5 13.5h-13z"/>',
+};
+function keySymbol(symbol: MapKey[number]["symbol"], colour: string): Element {
+  const shape = SHAPES[symbol];
+  const el = shape ? svg(`<svg viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`) : h("span", { "aria-hidden": "true" });
+  el.setAttribute("class", `key-symbol ${symbol}`);
+  el.setAttribute("style", `--key:${colour}`);
+  return el;
+}
 const LEGEND_ROWS = 12; // in the exported figure
 
 const TITLES: Record<FlowMode, [string, string]> = {
@@ -48,6 +61,7 @@ export class Stage {
   private probeProvider?: (p: PickInfo) => ProbeRows | null;
   private cb?: ColourbarSpec;
   private classLegend: ClassLegend = [];
+  private mapKey: MapKey = [];
   private captionText = "";
   private captionLine = h("p", { id: "captionText" });
   private captionFixed = h("strong", { class: "caption-fixed" });
@@ -267,11 +281,23 @@ export class Stage {
     if (!this.cb) this.drawClassLegend();
   }
 
+  /** Explain the symbols of a view that draws no data field; an empty key removes it. */
+  setMapKey(items: MapKey): void {
+    this.mapKey = items;
+    if (!this.cb) this.drawClassLegend();
+  }
+
   /** The legend takes the colourbar's place, because classes are never drawn under data. */
   private drawClassLegend(): void {
     const shown = this.scene.surface === "classes" && this.classLegend.length > 0;
-    this.colourbar.hidden = !shown;
-    if (!shown) return;
+    this.colourbar.hidden = !shown && !this.mapKey.length;
+    this.colourbar.classList.toggle("map-key", !shown);
+    if (!shown) {
+      if (this.mapKey.length)
+        this.colourbar.replaceChildren(h("ul", { class: "class-legend", "aria-label": "Map key" },
+          this.mapKey.map((k) => h("li", {}, keySymbol(k.symbol, k.colour), k.text))));
+      return;
+    }
     this.colourbar.replaceChildren(
       h("div", { class: "cb-title" }, "Surface class"),
       h("ul", { class: "class-legend", tabindex: this.classLegend.length > 8 ? 0 : undefined, "aria-label": "Surface classes" },
@@ -289,6 +315,7 @@ export class Stage {
     const value = (q: number) => (sqrtScale ? q * q : q) * spec.vmax;
     const qs = [0, 0.25, 0.5, 0.75, 1];
     const digits = spec.vmax < 10 ? 1 : 0;
+    this.colourbar.classList.remove("map-key");
     this.colourbar.replaceChildren(
       h("div", { class: "cb-title" }, spec.title ?? TITLES[spec.mode][spec.plain ? 1 : 0]),
       h("div", { class: "cb-bar", style: `background:${rampCss(spec.mode)}` }),

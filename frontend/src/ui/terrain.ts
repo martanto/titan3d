@@ -50,7 +50,10 @@ export async function ensurePreview(stage: Stage, demId: string, signal?: AbortS
   return p;
 }
 
-export function anchorOf(s: SavedScenario): [number, number] {
+/** What places the domain of a scenario or a lahar. */
+type Anchored = Pick<SavedScenario, "domain" | "piles" | "flux_sources">;
+
+export function anchorOf(s: Anchored): [number, number] {
   const d: Partial<NonNullable<Scenario["domain"]>> = s.domain ?? {};
   if (d.center_lon != null && d.center_lat != null) return [d.center_lon, d.center_lat];
   const src = s.piles?.[0] ?? s.flux_sources?.[0];
@@ -94,7 +97,7 @@ export function fitArea(area: Partial<Extents>, reach: Extents | null): boolean 
 }
 
 /** Domain rectangle in the preview CRS (the run uses the anchor's UTM zone). */
-export function domainBox(s: SavedScenario, crs: string): DomainBox {
+export function domainBox(s: Anchored, crs: string): DomainBox {
   const [lon, lat] = anchorOf(s);
   const runCrs = utmCrsFor(lon, lat);
   const d: Partial<NonNullable<Scenario["domain"]>> = s.domain ?? {};
