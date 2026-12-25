@@ -4,7 +4,7 @@ titan3d runs from one command with [uv](https://docs.astral.sh/uv/). Docker is o
 
 Without a git checkout, `uv tool install --python 3.14 titan3d` installs the app with its web UI. It keeps `.env` and `output/` in the folder it starts in, so set `TITAN3D_HOME` for a service. The steps below use a git checkout.
 
-**Setting up Titan3D for Signals?** Follow [Titan3D for Signals](#titan3d-for-signals). **Coming from 1.0.x?** Read [Upgrade to 1.1](#upgrade-to-11) first.
+**Setting up Titan3D for Signals?** Follow [Titan3D for Signals](#titan3d-for-signals). **Coming from 1.1?** Read [Upgrade to 1.2](#upgrade-to-12) first; from 1.0.x, also [Upgrade to 1.1](#upgrade-to-11).
 
 ## 1. Run with uv (default; Windows, Linux, macOS)
 
@@ -273,6 +273,15 @@ A token sent over plain HTTP can be read on the way. So, in addition:
 - Use a private network between the two servers, and put [nginx](#nginx) with HTTPS in front of Titan3D. Titan3D itself keeps listening on `127.0.0.1`.
 - Let the firewall accept port 443 only from the Signals server, or use the `allow` and `deny` lines in `nginx.conf.example`.
 - Add the host name that Signals uses to `APP_TRUSTED_HOSTS`.
+
+## Upgrade to 1.2
+
+1. Stop the server and copy the whole output folder. For MySQL, also dump the database. This copy is your way back: **1.2 cannot restore a backup that `titan3d database backup` made with 1.1**.
+2. Install 1.2, and build the web page again if you use a git checkout.
+3. Run `titan3d database migrate`. With `APP_ENV=local`, the server does this when it starts. Your terrain, runs and tokens stay.
+4. Start the server and make a new backup.
+
+[Lahars](../wiki/Laharz.md) of up to 25 million cells need about 1.6 GB of memory. On a small server, lower `TITAN3D_MAX_LAHAR_CELLS` in `.env`. DEM uploads are checked more strictly; DEMs that are already stored stay as they are.
 
 ## Upgrade to 1.1
 
