@@ -104,15 +104,16 @@ A [lahar](Laharz.md) uses the same queue, dispatcher, `jobs` table and `runs/` f
 
 1. **Preview.** `POST /api/v1/lahars/preview` fills the DEM and finds the streams and starting points in the request itself, one preview at a time. The streams of the last three areas stay on disk, so the next preview takes seconds.
 2. **Submit.** `POST /api/v1/lahars` checks the request and queues it. If a simulation feeds the lahar, titan3d copies its deposit to the lahar's folder first, so the lahar no longer depends on it.
-3. **Run.** The worker finds the streams, fills the zone of each starting point and volume, and writes the GIS files. `sim_t` holds the finished share of the work.
+3. **Run.** The worker finds the streams, fills the zone of each starting point and volume, and writes the GIS files. With `uncertainty`, it then runs each lahar many times in threads and counts how often it covers each cell. It also keeps the channel of each lahar. `sim_t` holds the finished share of the work.
 4. **Combine.** `GET /api/v1/lahars/{id}/combined/{simulation_id}` puts the largest depth of any completed simulation on the grid of the lahar. The files are made on the first request and kept until the caches are cleared.
+5. **Cross-section.** `GET /api/v1/lahars/{id}/section` reads the kept channel and fills the sections of one cell with the kernel of the zones. The server keeps the terrain of the last lahar in memory, so only its first section takes seconds.
 
 The dependency goes one way: `titan3d.laharz` knows nothing of simulations. `core/lahar_link.py` and `core/lahar_combined.py` make the link.
 
 ## A DEM upload
 
 1. `POST /api/v1/dems` streams the tiles to `output/dems/<id>/tiles/`, enforcing size and type limits, and creates a `processing` row.
-2. A stitching thread runs `core.dem.stitch_tiles`: it validates and resolves the CRS, merges to float32 with NaN nodata, and writes a tiled, deflate-compressed GeoTIFF. It then computes the metadata: bounds, resolution, NaN fraction, highest point and SHA-256.
+2. A stitching thread runs `core.dem.stitch_tiles`: it validates and resolves the CRS, merges to float32 with NaN nodata, and writes a tiled, deflate-compressed GeoTIFF, in parts of 2048 × 2048 pixels to save memory. It also computes the metadata: bounds, resolution, NaN fraction, highest point and SHA-256.
 3. The row becomes `ready`, or `failed` with a plain-language error. The UI polls until then.
 4. `GET /api/v1/dems/{id}/preview` builds, once per detail level, a terrain preview in the DEM's central UTM zone. It is quantised uint16 elevation plus a valid-data mask.
 
@@ -127,7 +128,8 @@ output/                       (project root, sibling to backend/; TITAN3D_OUTPUT
                               summary.json, scenario.yaml, max_depth.tif, max_speed.tif,
                               inundation.geojson, inundation.kml, bundle_<N>.json.gz, run.log
   runs/<lahar id>/            zones.tif, zones.geojson, zones.kml, points.geojson, streams.tif, summary.json,
-                              lahar.yaml, titan3d.npz (copy of a deposit), combined/<run id>/, run.log
+                              lahar.yaml, channels.npz, probability.tif, .geojson and .npz (with uncertainty),
+                              titan3d.npz (copy of a deposit), combined/<run id>/, run.log
   logs/titan3d.log            rotating server log
   backups/                    portable database and artifact archives
 ```

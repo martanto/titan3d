@@ -82,7 +82,7 @@ cd ../backend
 uv sync
 ```
 
-A local installation updates its database when it starts. **From 1.1 to 1.2:** 1.2 cannot restore a backup made with 1.1, so make a new one after updating; on a server, follow [Upgrade to 1.2](../deploy/README.md#upgrade-to-12). **From 1.0.x to 1.1:** read [Upgrade to 1.1](../deploy/README.md#upgrade-to-11) first if you use `APP_ENV=staging` or `production`, Docker, or another program that calls the API. 1.1 cannot restore a backup made with 1.0.x, so make a new one after updating. With `APP_ENV=staging` or `production`, first make a [backup](CLI-Reference.md#titan3d-database-backup), then run `uv run titan3d database migrate`.
+A local installation updates its database when it starts. **From 1.2 to 1.3:** nothing to do; the database stays the same, and backups made with 1.2 still work. **From 1.1 to 1.2:** 1.2 cannot restore a backup made with 1.1, so make a new one after updating; on a server, follow [Upgrade to 1.2](../deploy/README.md#upgrade-to-12). **From 1.0.x to 1.1:** read [Upgrade to 1.1](../deploy/README.md#upgrade-to-11) first if you use `APP_ENV=staging` or `production`, Docker, or another program that calls the API. 1.1 cannot restore a backup made with 1.0.x, so make a new one after updating. With `APP_ENV=staging` or `production`, first make a [backup](CLI-Reference.md#titan3d-database-backup), then run `uv run titan3d database migrate`.
 
 ## Install the original Titan2D engine (optional)
 

@@ -49,7 +49,7 @@ Upload a digital elevation model (DEM), place a collapse pile or a vent, and run
 - **Friction laws:** Coulomb, Voellmy and Pouliquen–Forterre, with one bed friction or a [material map](wiki/Material-Map.md) of surface types.
 - **Sources:** paraboloid, cylinder and elliptical piles, and vents that release material over time.
 - **Measurements:** discharge across a line, and depth and speed at a point.
-- **Lahar zones:** the ground that lahars of given volumes can cover, on its own or fed by the deposit of a simulation, with both on one map. The zones have [no depth, speed or arrival time](wiki/Laharz.md).
+- **Lahar zones:** the ground that lahars of given volumes can cover, on its own or fed by the deposit of a simulation, with both on one map. Optional [chance maps](wiki/Laharz.md#chance-maps) show the published scatter of the method, and cross-sections show the valley at any place on a channel. The zones have [no depth, speed or arrival time](wiki/Laharz.md).
 - **Figures for briefings:** UTM grid, scale bar, colourbar and a caption with every parameter; 3D playback and a presenter mode with plain labels.
 - **Reproducible runs:** YAML scenarios, and the code version and DEM hash stored with every result.
 
@@ -114,7 +114,7 @@ The [wiki](wiki/Home.md) holds the full documentation.
 | [Installation](wiki/Installation.md) | Install, update, add the original Titan2D engine |
 | [User guide](wiki/User-Guide.md) | Prepare terrain, run simulations, read results and output files |
 | [Titan2D model](wiki/Titan2D.md) | Understand the equations, parameters, calibration and limits |
-| [Lahar zones](wiki/Laharz.md) | Understand the LaharZ method, its coefficients and limits |
+| [Lahar zones](wiki/Laharz.md) | Understand the LaharZ method, its coefficients, chance maps and limits |
 | [Material map](wiki/Material-Map.md) | Give each surface type its own friction |
 | [Troubleshooting](wiki/Troubleshooting.md) | Fix a problem |
 | [Deployment](deploy/README.md) | Run titan3d on a shared server, with nginx, MySQL or Docker |
@@ -155,7 +155,7 @@ If you publish results from titan3d, name the titan3d version and cite the work 
 - Blair, K. (2024). *LaharZ* (version 2.1.4) [Computer software]. https://github.com/Keith1815/laharz
 - Schilling, S. P. (1998). *LAHARZ: GIS programs for automated mapping of lahar-inundation hazard zones* (Open-File Report 98-638). U.S. Geological Survey. https://doi.org/10.3133/ofr98638
 
-Cite the source of the [coefficients](wiki/Laharz.md#coefficients) for your flow type as well. For lahars, that is Iverson et al. (1998).
+Cite the source of the [coefficients](wiki/Laharz.md#coefficients) for your flow type as well. For lahars, that is Iverson et al. (1998). For a chance map, also cite the source of its scatter, Griswold and Iverson (2008).
 
 ## Credits and licence
 

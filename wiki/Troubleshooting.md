@@ -28,6 +28,8 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`, or `TITAN3D_MAX_LAHAR_CELLS` for lahars; `titan3d run` and `titan3d lahar run` have no limit. |
 | "No stream leaves the energy cone inside this area" | Use a larger area, a higher H/L or a lower stream threshold, or set your own starting points. |
 | "… lahars reach the edge of the terrain" | Their zones are too small. Use a larger area or DEM. |
+| "A version before 1.3.0 calculated this lahar and did not keep its channels" | Press **Run again** to get its cross-sections. The zones stay the same. |
+| "These coordinates are not longitude and latitude" | The file with points does not name its coordinate system. Enter its EPSG code, for example 32749 for UTM zone 49S. |
 | "Smaller than 100,000 m³: …" | The lahar coefficients come from larger lahars. Read these zones with care, or raise the smallest lahar. |
 | "Cross-sections of … fill fewer than 3 cells" | The grid sets the width of these zones. Use smaller cells or larger volumes. |
 | "The Titan3D flow had not stopped" | The last state is not yet a deposit. Simulate a longer time, or choose a stopping rule. |
@@ -51,6 +53,8 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 
 **Is the natural-colour terrain a satellite image?** No. titan3d synthesises it from the DEM (elevation, slope, curvature), and every caption says so. Results use a grey hillshade by default, to keep colour for the data.
 
-**How deep or fast is the lahar?** The method does not say: it gives only the ground that a volume can cover. See its [limits](Laharz.md#limits).
+**How deep or fast is the lahar?** The method does not say: it gives only the ground that a volume can cover. The level in a [cross-section](Laharz.md#cross-sections) is not a depth either. See the [limits](Laharz.md#limits).
+
+**Does a chance map say how likely a lahar is?** No. It gives the chance that a lahar of that volume covers a place if it starts. See [Chance maps](Laharz.md#chance-maps).
 
 **Where are my outputs?** In `output/runs/<run id>/`, in the repository of a git checkout or in the folder where you started an installed copy. You can also download them from Results. See [Output files](User-Guide.md#output-files).

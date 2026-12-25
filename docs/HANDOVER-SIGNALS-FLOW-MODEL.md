@@ -6,7 +6,7 @@ branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 202
 **This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
 the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
 
-**Install [1.2.1](https://github.com/martanto/titan3d/releases/tag/v1.2.1).** [Lahars](#8-lahars) need it, because 1.2.0 has them without safe retries.
+**Install [1.3.0](https://github.com/martanto/titan3d/releases/tag/v1.3.0).** [Lahars](#8-lahars) need at least 1.2.1, because 1.2.0 has them without safe retries.
 Versions before 1.2.0 also have a security bug: a crafted DEM upload can read other raster files on the server.
 
 **Corrected in this update**
@@ -15,6 +15,7 @@ Versions before 1.2.0 also have a security bug: a crafted DEM upload can read ot
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
+- New in 1.3.0: [chance maps, cross-sections and starting points from a file](#new-in-130) for lahars. All are optional, and a client for 1.2.1 keeps working.
 - New in 1.2.1: `external_ref` for lahars, so a lost answer never starts a second one.
 - New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
 - New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
@@ -512,6 +513,20 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 - **A DEM with lahars cannot be deleted** (`409`), as with simulations.
 - **Copy the results** when a lahar is completed: `artifacts`, `/result`, and the combined map with its four files if the user made one.
 
+### New in 1.3.0
+
+| Feature | Request | Note |
+|---|---|---|
+| Chance maps | `uncertainty: {"samples": 200}` in `POST /api/v1/lahars` | Maps the chance that a lahar of each volume covers a place. `/result` then has `meta.uncertainty` and `chance`, one grid per volume; the files are `probability.tif` and `probability.geojson`. `pyroclastic` and `custom` also need `section_factor` and `area_factor` |
+| Cross-section | `GET /api/v1/lahars/{id}/section` with `lon` and `lat`, or `point` and `distance_km` | The valley at one place on a channel, with the level, width and section of each volume. `409` for a lahar calculated before 1.3.0: offer to run it again |
+| Points from a file | `POST /api/v1/lahars/points` | Reads GeoPackage, GeoJSON or CSV and returns longitude and latitude for `points`. If the answer has `needs: "layer"` or `"epsg"`, ask the user and send the file again |
+| Settings as YAML | `POST /api/v1/lahars/import` and `/export` | An import with mistakes answers `200` with `ok: false` and a list of `errors` |
+
+- **Label the chance:** it is the chance that the ground is covered **if** a lahar of that volume starts, not the chance that a lahar happens. It covers the scatter of the LaharZ equations only.
+- **Label the level:** it only sets the width of the zone. It is not a forecast of the flow depth.
+- **A chance map takes longer:** 270 starting points and 3 volumes on Semeru took about 3 minutes. Send the option only when the user asks for it.
+- **Old retries stay safe:** a lahar submitted to 1.2.1 and sent again to 1.3.0 with the same `external_ref` gives `200` and the existing lahar.
+
 ### Other changes in 1.2.0
 
 - **DEM files are checked more strictly.** Titan3D now refuses files with more than one band, a rotation, no map position or another format than GeoTIFF. Values below -1000 m or above 9000 m count as missing. This follows the rules that Signals already uses.
@@ -558,6 +573,7 @@ With lahars:
 - [ ] A lahar whose answer is lost is sent again with the same `external_ref` and starts one lahar.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
+- [ ] If Signals shows them: a chance map says "if a lahar starts", and a cross-section says that the level is not a flow depth.
 
 ## 11. Still open
 

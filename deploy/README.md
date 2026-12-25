@@ -4,7 +4,7 @@ titan3d runs from one command with [uv](https://docs.astral.sh/uv/). Docker is o
 
 Without a git checkout, `uv tool install --python 3.14 titan3d` installs the app with its web UI. It keeps `.env` and `output/` in the folder it starts in, so set `TITAN3D_HOME` for a service. The steps below use a git checkout.
 
-**Setting up Titan3D for Signals?** Follow [Titan3D for Signals](#titan3d-for-signals). **Coming from 1.1?** Read [Upgrade to 1.2](#upgrade-to-12) first; from 1.0.x, also [Upgrade to 1.1](#upgrade-to-11).
+**Setting up Titan3D for Signals?** Follow [Titan3D for Signals](#titan3d-for-signals). **Coming from 1.2?** Read [Upgrade to 1.3](#upgrade-to-13). **From 1.1,** read [Upgrade to 1.2](#upgrade-to-12) first; from 1.0.x, also [Upgrade to 1.1](#upgrade-to-11).
 
 ## 1. Run with uv (default; Windows, Linux, macOS)
 
@@ -273,6 +273,14 @@ A token sent over plain HTTP can be read on the way. So, in addition:
 - Use a private network between the two servers, and put [nginx](#nginx) with HTTPS in front of Titan3D. Titan3D itself keeps listening on `127.0.0.1`.
 - Let the firewall accept port 443 only from the Signals server, or use the `allow` and `deny` lines in `nginx.conf.example`.
 - Add the host name that Signals uses to `APP_TRUSTED_HOSTS`.
+
+## Upgrade to 1.3
+
+Install 1.3, build the web page again if you use a git checkout, and restart the server. The database does not change, and backups made with 1.2 still work.
+
+- Lahars calculated by 1.2 have no cross-sections. Run them again to get them; their zones stay the same.
+- Joining DEM tiles needs about a third of the memory.
+- [Chance maps](../wiki/Laharz.md#chance-maps) run many lahars in threads, on all but two CPUs at most. They can take up to 1 GB more memory.
 
 ## Upgrade to 1.2
 

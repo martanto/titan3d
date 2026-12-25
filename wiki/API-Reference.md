@@ -2,7 +2,7 @@
 
 How to use Titan3D from another program, such as the Signals backend: upload terrain, submit a simulation, follow it and read the results.
 
-The examples are real responses from Titan3D 1.0.0 to 1.2.1, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
+The examples are real responses from Titan3D 1.0.0 to 1.3.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
 
 ## Contents
 
@@ -264,7 +264,7 @@ curl http://127.0.0.1:8000/api/v1/health
 **Response `200`**
 
 ```json
-{"status": "ok", "api_version": "v1", "version": "1.2.1", "commit": "unknown", "max_concurrent_runs": 1}
+{"status": "ok", "api_version": "v1", "version": "1.3.0", "commit": "unknown", "max_concurrent_runs": 1}
 ```
 
 | Field | Type | Description |
