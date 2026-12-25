@@ -17,6 +17,7 @@ from titan3d.core.dem import (
     preview_grid,
     stitch_tiles,
     inspect_tiles,
+    prepare_material,
     load_reference_terrain,
 )
 from titan3d.core.grid import Grid
@@ -218,3 +219,154 @@ def test_semeru_mosaic_and_default_domain(out_path) -> None:
     grid = load_domain(Path(info.path), (112.922, -8.108), (6.0, 16.0, 14.0, 6.0), 20.0)
     assert (grid.ny, grid.nx) == (1000, 1100)
     assert not np.isnan(grid.b).any()
+
+
+# ----------------------------------------------------------- files that are refused
+def write_raster(path: Path, *bands: np.ndarray, **profile) -> Path:
+    """Bands of any type; 0.001° pixels from (112.82, -8.01) unless ``profile`` differs."""
+    options = {
+        "driver": "GTiff",
+        "height": bands[0].shape[0],
+        "width": bands[0].shape[1],
+        "count": len(bands),
+        "dtype": bands[0].dtype,
+        "crs": "EPSG:4326",
+        "transform": from_origin(112.82, -8.01, RES, RES),
+    }
+    with rasterio.open(path, "w", **options | profile) as dst:
+        for k, band in enumerate(bands, 1):
+            dst.write(band, k)
+    return path
+
+
+def flat(value: float = 500.0, n: int = 20) -> np.ndarray:
+    return np.full((n, n), value, np.float32)
+
+
+def test_a_vrt_cannot_read_another_file(tmp_path) -> None:
+    secret = write_raster(tmp_path / "secret.tif", flat())
+    upload = tmp_path / "upload.tif"
+    upload.write_text(
+        '<VRTDataset rasterXSize="20" rasterYSize="20"><SRS>EPSG:4326</SRS>'
+        f"<GeoTransform>112.82, {RES}, 0, -8.01, 0, -{RES}</GeoTransform>"
+        '<VRTRasterBand dataType="Float32" band="1"><SimpleSource>'
+        f"<SourceFilename>{secret.as_posix()}</SourceFilename>"
+        "<SourceBand>1</SourceBand></SimpleSource></VRTRasterBand></VRTDataset>"
+    )
+    with rasterio.open(upload) as src:  # GDAL alone would follow it
+        assert src.read(1).max() == 500
+    with pytest.raises(DemError) as caught:
+        stitch_tiles([upload], tmp_path / "mosaic.tif")
+    assert str(caught.value) == "upload.tif: not a readable GeoTIFF."
+    dem = stitch_tiles([secret], tmp_path / "dem.tif").path
+    with pytest.raises(rasterio.errors.RasterioIOError):
+        prepare_material(upload, Path(dem), tmp_path / "material.tif")
+
+
+@pytest.mark.parametrize(
+    ("bands", "profile", "text"),
+    [
+        ([flat().astype("u1")] * 3, {}, "has 3 bands"),
+        ([flat().astype("c8")], {}, "not a plain number"),
+        ([flat()], {"transform": rasterio.Affine(RES, RES / 2, 112.82, RES / 2, -RES, -8.01)}, "rotated or flipped"),
+        ([flat()], {"transform": rasterio.Affine(RES, 0, 112.82, 0, RES, -8.03)}, "rotated or flipped"),
+        ([flat()], {"transform": rasterio.Affine.identity(), "crs": None}, "no map position"),
+    ],
+)  # fmt: skip
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_unusable_rasters_are_named(tmp_path, bands, profile, text) -> None:
+    bad = write_raster(tmp_path / "bad.tif", *bands, **profile)
+    with pytest.raises(DemError, match=f"bad.tif: .*{text}"):
+        stitch_tiles([bad], tmp_path / "mosaic.tif")
+    dem = stitch_tiles([write_raster(tmp_path / "ok.tif", flat())], tmp_path / "d.tif")
+    with pytest.raises(DemError, match=f"material map: .*{text}"):
+        prepare_material(bad, Path(dem.path), tmp_path / "material.tif")
+
+
+def test_a_tile_that_was_cut_off(tmp_path) -> None:
+    noise = np.random.default_rng(1).random((300, 300), np.float32)
+    whole = write_raster(tmp_path / "a.tif", noise)
+    whole.write_bytes(whole.read_bytes()[:200_000])
+    with pytest.raises(DemError, match="not a readable|damaged or incomplete"):
+        stitch_tiles([whole], tmp_path / "mosaic.tif")
+
+
+# ------------------------------------------------------------------ missing data
+@pytest.mark.parametrize("value", [-9999, -32767, 32767])
+def test_undeclared_nodata_is_missing(tmp_path, value) -> None:
+    holed = flat()
+    holed[3:6, 3:6] = value
+    tile = write_raster(tmp_path / "a.tif", holed)
+    info = stitch_tiles([tile], tmp_path / "mosaic.tif")
+    assert (info.zmin, info.summit[2]) == (500, 500)
+    assert info.nan_fraction == pytest.approx(9 / 400)
+
+
+def test_a_later_tile_fills_undeclared_nodata(tmp_path) -> None:
+    empty = write_raster(tmp_path / "a.tif", flat(-9999))
+    full = write_raster(tmp_path / "b.tif", flat(700))
+    info = stitch_tiles([empty, full], tmp_path / "mosaic.tif")
+    assert (info.zmin, info.nan_fraction) == (700, 0)
+
+
+def test_undeclared_nodata_does_not_mix_when_reprojected(tmp_path) -> None:
+    first = write_raster(tmp_path / "a.tif", flat())
+    holed = flat(n=40)
+    holed[10:20, 10:20] = -9999
+    x, y = lonlat_to_xy("EPSG:32749", 112.85, -8.01)
+    utm = {"crs": "EPSG:32749", "transform": from_origin(x, y, 110, 110)}
+    second = write_raster(tmp_path / "b.tif", holed, **utm)
+    info = stitch_tiles([first, second], tmp_path / "mosaic.tif")
+    assert info.zmin == pytest.approx(500, abs=0.01)
+    assert info.summit[2] == pytest.approx(500, abs=0.01)
+
+
+# ------------------------------------------------------------- position of pixels
+def test_tiles_on_one_grid_are_copied_exactly(tmp_path) -> None:
+    """DEMNAS tiles: 0.27″ pixels, whose edges do not add up in floating point."""
+    res, n = 0.27 / 3600, 3333
+    rng = np.random.default_rng(2)
+    parts, paths = [], []
+    for k in range(2):
+        z = rng.random((40, n), np.float32) * 100
+        z[rng.random(z.shape) < 0.3] = np.nan
+        place = from_origin(112.75 + k * 0.25, -8.0, 0.25 / n, res)
+        parts.append(z)
+        path = tmp_path / f"{k}.tif"
+        paths.append(write_raster(path, z, transform=place, nodata=np.nan))
+    info = stitch_tiles(paths[::-1], tmp_path / "mosaic.tif")
+    with rasterio.open(info.path) as src:
+        np.testing.assert_array_equal(src.read(1), np.hstack(parts))
+
+
+def test_tiles_between_the_pixels_are_interpolated(tmp_path) -> None:
+    slope = np.tile(np.arange(20, dtype=np.float32), (20, 1))
+    place = from_origin(112.82 + 20.5 * RES, -8.01, RES, RES)
+    shifted = write_raster(tmp_path / "b.tif", slope, transform=place)
+    info = stitch_tiles(
+        [write_raster(tmp_path / "a.tif", slope), shifted], tmp_path / "mosaic.tif"
+    )
+    with rasterio.open(info.path) as src:
+        steps = src.read(1)[10, 25:35] % 1
+    assert ((steps > 0.1) & (steps < 0.9)).all()
+
+
+@pytest.mark.parametrize("max_cells", [512, 500, 64])
+def test_preview_lies_where_the_dem_is(tmp_path, max_cells) -> None:
+    """900 × 900 pixels of 5 m, as Colima: the rows do not fill the height exactly."""
+    x, y = np.meshgrid(np.arange(900) * 5.0, np.arange(900) * 5.0)
+    west, north = 645000.0, 2160000.0
+    plane = (1000 + 0.3 * x + 0.5 * y).astype(np.float32)
+    place = from_origin(west, north, 5, 5)
+    tile = write_raster(tmp_path / "a.tif", plane, crs="EPSG:32613", transform=place)
+    info = stitch_tiles([tile], tmp_path / "mosaic.tif")
+    grid, valid = preview_grid(Path(info.path), max_cells)
+    X, Y = np.meshgrid(grid.x, grid.y)
+    expected = 1000 + 0.3 * (X - west - 2.5) + 0.5 * (north - 2.5 - Y)
+    # The preview box is a little larger than the DEM: compare away from its edges
+    edge = 2 * grid.dx
+    inside = (X > west + edge) & (X < west + 4500 - edge)
+    inside &= (Y < north - edge) & (Y > north - 4500 + edge)
+    assert inside.mean() > 0.8
+    assert valid[inside].all()
+    np.testing.assert_allclose(grid.b[inside], expected[inside], atol=1.0)  # one row: 4.5 m

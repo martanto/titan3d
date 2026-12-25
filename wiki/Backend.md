@@ -150,7 +150,7 @@ Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests)
 | `test_example_data.py` | The Colima example: package checks, scenario file and command |
 | `test_static_friction.py` | Piles held on gentle slopes, slumps that stop, both orders and meshes, vents, Voellmy |
 | `test_elliptical_sources.py`, `test_drag_based_stopping.py` | Ellipse volume and orientation, initial pile velocity; Titan2D's stopping rule |
-| `test_dem.py` | CRS assumption and rejection, stitching, mosaic size limit, sentinel nodata, UTM zones, domains, coverage, preview; real Semeru opt-in (`TITAN3D_REAL_DEM=1`) |
+| `test_dem.py` | CRS assumption and rejection, refused files (other formats, bands, rotation), stitching, mosaic size limit, undeclared nodata, UTM zones, domains, coverage, preview; real Semeru opt-in (`TITAN3D_REAL_DEM=1`) |
 | `test_db.py`, `test_database_infrastructure.py`, `test_scenario_yaml.py` | SQLite/MySQL lifecycle, cancel, recovery, concurrency, migration, backup/restore and transfer; YAML round trip and validation |
 | `test_api.py`, `test_api_service.py`, `test_openapi.py` | End to end with real worker processes, both serving modes, version routing, readiness and queue recovery, host/CORS/auth rules, schema freshness |
 | `test_tokens.py` | Tokens: hashing, expiry, renewal after a lost answer, revoking, access rule, commands |
