@@ -1,5 +1,5 @@
 // The lahar being set up. It persists in this browser, separate from the scenario.
-import type { Dem, LaharPreviewRequest, LaharRequest, MeasuringPoint } from "../api/client";
+import type { Dem, DepositSource, LaharPreviewRequest, LaharRequest, MeasuringPoint } from "../api/client";
 import type { PreviewMeta } from "../data/bundle";
 
 const DRAFT_KEY = "titan3d.lahar.v1";
@@ -22,17 +22,26 @@ export const COEFFICIENTS: Record<Exclude<FlowType, "custom">, [number, number]>
   pyroclastic: [0.05, 35],
 };
 
-/** The cone and the points are both kept, so that switching between them loses nothing. */
-export interface LaharDraft extends Omit<LaharRequest, "schema_version" | "energy_cone" | "points" | "domain" | "volumes_m3" | "dx"> {
-  start: "cone" | "points";
+export const MAX_SHARES = 6;
+
+/** The cone, the points and the deposit are all kept, so that switching between them loses nothing. */
+export interface LaharDraft extends Omit<LaharRequest, "schema_version" | "energy_cone" | "source" | "points" | "domain" | "volumes_m3" | "dx"> {
+  start: "cone" | "points" | "deposit";
   cone: EnergyCone;
   points: MeasuringPoint[];
+  /** Deposit of a Titan3D run; its id is empty until the user chooses one. */
+  deposit: Required<DepositSource>;
   /** Always has its own centre: moving the apex or a point then keeps the streams. */
   area: Domain & { center_lon: number; center_lat: number };
   volumes_m3: number[];
   /** Null: the resolution of the DEM. */
   dx: number | null;
+  /** The area may reach over the edge of the terrain, which is not loaded yet. */
+  fit?: boolean;
 }
+
+export const newDeposit = (simulationId = ""): Required<DepositSource> =>
+  ({ simulation_id: simulationId, fractions: [0.1, 0.25, 0.5], bulking_factor: 1, min_volume_m3: 10_000, add_deposit_to_terrain: false });
 
 export function newDraft(demId: string, summit: { lon: number; lat: number }): LaharDraft {
   const [lon, lat] = [Number(summit.lon.toFixed(6)), Number(summit.lat.toFixed(6))];
@@ -42,6 +51,7 @@ export function newDraft(demId: string, summit: { lon: number; lat: number }): L
     start: "cone",
     cone: { lon, lat, hl: 0.2, extra_height_m: 0, search_radius_m: 0 },
     points: [],
+    deposit: newDeposit(),
     area: { center_lon: lon, center_lat: lat, west_km: 15, east_km: 15, south_km: 15, north_km: 15 },
     dx: null,
     snap_distance_m: 100,
@@ -59,7 +69,9 @@ export function newDraft(demId: string, summit: { lon: number; lat: number }): L
 
 export function loadDraft(): LaharDraft | null {
   try {
-    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as LaharDraft | null;
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as LaharDraft | null;
+    if (draft) draft.deposit ??= newDeposit(); // saved before lahars could start at a deposit
+    return draft;
   } catch {
     return null; // damaged: start over
   }
@@ -83,7 +95,9 @@ export function onTerrain(p: PreviewMeta, lon: number, lat: number): boolean {
 
 /** Settings as the API reads them. */
 export function toRequest(d: LaharDraft): LaharRequest {
-  const { start, cone, points, area, ...rest } = d;
+  const { start, cone, points, deposit, area, volumes_m3, fit: _, ...rest } = d;
+  // without a run, a preview still shows the streams
+  const source = start === "deposit" && deposit.simulation_id ? deposit : null;
   const custom = d.flow_type === "custom";
   return {
     ...rest,
@@ -91,6 +105,8 @@ export function toRequest(d: LaharDraft): LaharRequest {
     domain: area,
     energy_cone: start === "cone" ? cone : null,
     points: start === "points" ? points : [],
+    source,
+    volumes_m3: source ? [] : volumes_m3,
     c1: custom ? d.c1 : null,
     c2: custom ? d.c2 : null,
   };
@@ -98,7 +114,7 @@ export function toRequest(d: LaharDraft): LaharRequest {
 
 /** The settings of a saved lahar as a draft, or null when they name no place. */
 export function toDraft(r: LaharRequest): LaharDraft | null {
-  const { schema_version: _, energy_cone: cone, points, domain, dx, ...rest } = r;
+  const { schema_version: _, energy_cone: cone, source, points, volumes_m3: volumes, domain, dx, ...rest } = r;
   const at = cone ?? points?.[0];
   const lon = domain?.center_lon ?? at?.lon;
   const lat = domain?.center_lat ?? at?.lat;
@@ -106,9 +122,11 @@ export function toDraft(r: LaharRequest): LaharDraft | null {
   const fresh = newDraft(r.dem_id, { lon, lat });
   return {
     ...fresh, ...rest,
-    start: points?.length ? "points" : "cone",
+    start: source ? "deposit" : points?.length ? "points" : "cone",
     cone: cone ?? fresh.cone,
     points: points ?? [],
+    deposit: source ? { ...fresh.deposit, ...source } : fresh.deposit,
+    volumes_m3: volumes?.length ? volumes : fresh.volumes_m3,
     area: { ...fresh.area, ...domain, center_lon: lon, center_lat: lat },
     dx: dx ?? null,
   };
@@ -121,7 +139,8 @@ export function toPreview(d: LaharDraft): LaharPreviewRequest {
 
 /** What the streams depend on. A preview of the same area answers in seconds. */
 export function areaKey(d: LaharDraft): string {
-  return JSON.stringify([d.dem_id, d.area, d.dx, d.flow_directions]);
+  const onTop = d.start === "deposit" && d.deposit.add_deposit_to_terrain ? d.deposit.simulation_id : "";
+  return JSON.stringify([d.dem_id, d.area, d.dx, d.flow_directions, onTop]);
 }
 
 export function coefficients(d: LaharDraft): [number, number] {

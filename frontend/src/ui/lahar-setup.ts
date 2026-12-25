@@ -1,11 +1,12 @@
-// Lahar view: terrain and area, starting points, volumes, method. It needs no simulation.
+// Lahar view: terrain and area, starting points, volumes, method. It needs no simulation,
+// but the deposit of one can feed the lahars.
 //
 // The map shows the whole terrain with the area on it, or, once its streams are known, the
 // area alone. Finding the streams can take a minute, so only a button starts it. After
 // that, other settings update the map by themselves.
-import { api, type Dem, type MeasuringPoint } from "../api/client";
+import { api, type Dem, type MeasuringPoint, type SimulationSummary } from "../api/client";
 import {
-  FLOW_NAMES, MAX_POINTS, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
+  FLOW_NAMES, MAX_POINTS, MAX_SHARES, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
   toPreview, toRequest, type FlowType, type LaharDraft,
 } from "../app/lahar";
 import { server } from "../app/server";
@@ -17,10 +18,10 @@ import type { MapPoint, PickInfo } from "../scene/engine";
 import { DemPicker, firstTerrain } from "./dem-picker";
 import { debounce, h, icon, kids, toast } from "./dom";
 import { Fields, hasInvalid, keepInput, seg } from "./fields";
-import { km2, lonLat, num, volumesText } from "./format";
+import { dateTime, km2, lonLat, num, rounded, sharesText, volumeText, volumesText } from "./format";
 import { Folds } from "./section";
 import type { MapKey, ProbeRows, Stage } from "./stage";
-import { domainBox, ensurePreview, fitArea, surfaceNote, terrainCaption, terrainProbe, terrainReach } from "./terrain";
+import { anchorOf, domainBox, ensurePreview, fitArea, surfaceNote, terrainCaption, terrainProbe, terrainReach } from "./terrain";
 
 /** What the next click on the map places. */
 type Target = { kind: "apex" } | { kind: "centre" } | { kind: "add" } | { kind: "move"; point: MeasuringPoint };
@@ -54,6 +55,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   let failure: { settings: string; message: string } | null = null;
   let runError: string | null = null;
   let submitting = false;
+  /** Completed Titan3D runs, or null until they are loaded. */
+  let runs: SimulationSummary[] | null = null;
   let onMap: "terrain" | LaharArea | null = null;
   const d = (): LaharDraft => draft!;
   const pointIds = new WeakMap<MeasuringPoint, number>();
@@ -143,7 +146,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const data = area();
     if (!data) return null;
     // the points of an energy cone stay until the new ones arrive; own points move at once
-    if (!upToDate() && (d().start === "points" || JSON.parse(shown!.settings).energy_cone === null)) return null;
+    const { energy_cone: cone, source } = JSON.parse(shown!.settings);
+    if (!upToDate() && (d().start === "points" || d().start !== (source ? "deposit" : cone ? "cone" : "points"))) return null;
     return data.meta.points;
   }
 
@@ -158,6 +162,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       largestFirst(known ?? []).forEach((p, i) => out.push({ kind: "start", x: p.x, y: p.y, label: i < TABLE_ROWS ? p.name : undefined }));
       return out;
     }
+    if (d().start === "deposit")
+      return largestFirst(known ?? []).map((p, i) => ({ kind: "start", x: p.x, y: p.y, label: i < TABLE_ROWS ? p.name : undefined }));
     for (const p of d().points) {
       const at = known?.find((q) => q.name === p.name);
       const [x, y] = at ? [at.x, at.y] : toUtm(crs, p.lon, p.lat);
@@ -216,7 +222,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
 
   function mapKey(data: LaharArea | null): MapKey {
     const cone = d().start === "cone";
-    const points = cone ? (placed()?.length ?? 0) : d().points.length;
+    const points = d().start === "points" ? d().points.length : (placed()?.length ?? 0);
     return [
       ...(data ? [{ symbol: "line", colour: "var(--stream)", text: `Stream, over ${thresholdText()} upstream` } as const] : []),
       ...(data?.proximal && cone ? [{ symbol: "area", colour: "var(--cone)", text: "Energy cone" } as const] : []),
@@ -236,6 +242,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const { grid, energy_cone: cone, points } = data.meta;
     const start = d().start === "cone" && cone
       ? ` Energy cone with H/L ${cone.hl}: ${km2(cone.area_km2)}. ${points.length} starting points, where streams leave the cone.`
+      : d().start === "deposit" ? (data.meta.source && upToDate() ? ` ${points.length} starting points, where streams leave the flow of “${data.meta.source.title}”.` : "")
       : d().points.length ? ` ${d().points.length} starting point${d().points.length === 1 ? "" : "s"}.` : "";
     stage.setCaption(
       `Streams of ${whole.meta.name} (${data.meta.crs}) with more than ${thresholdText()} upstream, on a grid of ${num(grid.dx, 1)} m.${start} Terrain: ${surfaceNote(stage.scene.surface)}, with contours.`,
@@ -255,6 +262,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       ...(data.streams[p.k] ? [["Stream", "yes"] as [string, string]] : []),
       ...(data.proximal && d().start === "cone" ? [["Energy cone", data.proximal[p.k] ? "inside" : "outside"] as [string, string]] : []),
       ...(start ? [["Starting point", start.name], ["Upstream area", `${km2(start.upstream_km2)}`]] as [string, string][] : []),
+      ...(start?.deposit_m3 ? [["Deposit upstream", volumeText(rounded(start.deposit_m3))] as [string, string]] : []),
     ];
   }
 
@@ -292,7 +300,8 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         draft = old ? { ...old, dem_id: dem.id, cone: { ...old.cone, lon: fresh.cone.lon, lat: fresh.cone.lat }, points: [], area: fresh.area } : fresh;
         fitArea(draft.area, reach(p));
         if (old) toast("The area and the apex moved to the highest point of this terrain.");
-      }
+      } else if (draft.fit) fitArea(draft.area, reach(p));
+      delete draft.fit;
       draft.dem_id = dem.id;
       target = null;
       failure = null;
@@ -357,20 +366,23 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     d().points.push({ name: `Point ${n}`, ...at });
   }
 
-  const largestFirst = (points: LaharPoint[]) => [...points].sort((a, b) => b.upstream_km2 - a.upstream_km2);
+  /** By deposit, or by upstream area when no deposit feeds the points. */
+  const largestFirst = (points: LaharPoint[]) => [...points].sort((a, b) => (b.deposit_m3 ?? b.upstream_km2) - (a.deposit_m3 ?? a.upstream_km2));
 
   function startFields(): (HTMLElement | null)[] {
     const c = d().cone;
-    const cone = d().start === "cone";
+    const { start } = d();
+    const cone = start === "cone";
     return [
-      seg("Lahars start", [["cone", "At an energy cone"], ["points", "At my points"]], d().start, (v) => {
+      seg("Lahars start at", [["cone", "Energy cone"], ["points", "My points"], ["deposit", "Deposit"]], start, (v) => {
         d().start = v;
         target = v === "points" && !d().points.length ? { kind: "add" } : null;
         changed(true);
       }),
       h("p", { class: "hint" }, cone
         ? "One lahar starts wherever a stream leaves the cone."
-        : "Each point moves to the nearest stream within the snap distance."),
+        : start === "points" ? "Each point moves to the nearest stream within the snap distance."
+        : "One lahar starts wherever a stream leaves the flow for the last time, with a share of the deposit upstream."),
       ...(cone ? [
         h("div", { class: "grid grid-cols-2 gap-3" },
           fields.num("Apex longitude", "°E", () => c.lon, (v) => (c.lon = v), { min: -180, max: 180 }),
@@ -380,7 +392,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           fields.num("Summit search", "m", () => c.search_radius_m, (v) => (c.search_radius_m = v), { min: 0, max: 5000, help: "Moves the apex to the highest ground within this distance north, south, east and west. 0 keeps it in place." }),
           thresholdField()),
         h("div", {}, placeButton("Place apex", { kind: "apex" }, "apex")),
-      ] : [
+      ] : start === "deposit" ? depositFields() : [
         ...d().points.map(pointCard),
         h("div", { class: "flex flex-wrap gap-2" },
           h("button", { type: "button", class: "btn small", id: "add-points", "aria-pressed": String(target?.kind === "add"), disabled: d().points.length >= MAX_POINTS,
@@ -392,6 +404,50 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       ]),
       h("div", { id: "start-result", class: "grid gap-3 empty:hidden" }),
     ];
+  }
+
+  function depositFields(): (HTMLElement | null)[] {
+    const s = d().deposit;
+    if (!runs) return [h("p", { class: "note", role: "status" }, "Loading the Titan3D runs…")];
+    const known = runs.some((r) => r.id === s.simulation_id);
+    if (!runs.length && !s.simulation_id)
+      return [h("p", { class: "note" }, "This server has no completed Titan3D run yet."), h("div", {}, h("a", { class: "btn small", href: "#/setup" }, "Set up a run"))];
+    return [
+      h("div", { class: "field" },
+        h("label", { for: "deposit-run" }, "Titan3D run"),
+        h("select", { id: "deposit-run", onchange: (e: Event) => void chooseRun((e.target as HTMLSelectElement).value) },
+          s.simulation_id ? null : h("option", { value: "", selected: true }, "Choose a completed run"),
+          s.simulation_id && !known ? h("option", { value: s.simulation_id, selected: true }, `Run ${s.simulation_id}`) : null,
+          runs.map((r) => h("option", { value: r.id, selected: r.id === s.simulation_id }, `${r.name}, ${dateTime(r.finished_at)}`)))),
+      h("label", { class: "check" },
+        h("input", { type: "checkbox", id: "deposit-on-top", checked: s.add_deposit_to_terrain,
+          onchange: (e: Event) => { s.add_deposit_to_terrain = (e.target as HTMLInputElement).checked; changed(true); } }),
+        "Lay the deposit on the terrain"),
+      h("p", { class: "hint" }, "It can then block a stream or turn it into another valley. The streams are searched again."),
+      h("div", { class: "grid grid-cols-2 gap-3" },
+        fields.num("Smallest lahar", "m³", () => s.min_volume_m3, (v) => (s.min_volume_m3 = v), { min: 0, max: 1e10, help: "Smaller lahars are left out." }),
+        thresholdField()),
+    ];
+  }
+
+  /** Take the deposit of a run, and move the area there if it lies elsewhere on this terrain. */
+  async function chooseRun(id: string): Promise<void> {
+    d().deposit.simulation_id = id;
+    changed(true);
+    try {
+      const [lon, lat] = anchorOf((await api.getSimulation(id)).scenario);
+      const p = terrain();
+      if (disposed || d().deposit.simulation_id !== id || !p || !onTerrain(p.meta, lon, lat)) return;
+      const box = domainBox({ domain: d().area }, p.meta.crs ?? "EPSG:32749");
+      const [x, y] = toUtm(p.meta.crs ?? "EPSG:32749", lon, lat);
+      if (x > box.west && x < box.east && y > box.south && y < box.north) return;
+      Object.assign(d().area, { center_lon: lon, center_lat: lat });
+      fitArea(d().area, reach(p));
+      toast("The area moved to this run.");
+      changed(true);
+    } catch {
+      /* the preview says what is wrong with the run */
+    }
   }
 
   function thresholdField(): HTMLElement {
@@ -442,14 +498,26 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   function startResult(): (HTMLElement | null)[] {
     const data = area();
     if (!data || !upToDate()) return [];
-    const { points, problem, warnings, energy_cone: cone } = data.meta;
+    const { points, problem, warnings, energy_cone: cone, source } = data.meta;
     const list = largestFirst(points);
     const table = d().start === "cone" && list.length ? h("table", { class: "measure-table" },
       h("caption", { class: "sr-only" }, "Starting points with the largest upstream area"),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Point"), h("th", { scope: "col", class: "text-right" }, "Upstream"), h("th", { scope: "col", class: "text-right" }, "Elevation"))),
       h("tbody", {}, list.slice(0, TABLE_ROWS).map((p) => h("tr", {},
         h("th", { scope: "row" }, p.name), h("td", { class: "text-right" }, `${km2(p.upstream_km2)}`), h("td", { class: "text-right" }, `${num(p.elevation_m)} m`))))) : null;
+    const { bulking_factor: bulking, min_volume_m3: least } = d().deposit;
+    const deposits = source && list.length ? h("table", { class: "measure-table lahar-table" },
+      h("caption", { class: "sr-only" }, "Starting points with the largest deposit upstream"),
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Point"), h("th", { scope: "col", class: "text-right" }, "Deposit upstream"), h("th", { scope: "col", class: "text-right" }, "Lahar volumes"))),
+      h("tbody", {}, list.slice(0, TABLE_ROWS).map((p) => {
+        const volumes = d().deposit.fractions.map((f) => (p.deposit_m3 ?? 0) * f * bulking).filter((v) => v >= least * (1 - 1e-9));
+        return h("tr", {}, h("th", { scope: "row" }, p.name), h("td", { class: "text-right" }, volumeText(rounded(p.deposit_m3 ?? 0))),
+          h("td", { class: "text-right" }, volumesText(volumes.map(rounded))));
+      }))) : null;
     return [
+      source && !problem ? h("p", { class: "note" },
+        `“${source.title}” left ${volumeText(rounded(source.deposit_in_area_m3))} here${source.dem === currentDem()?.name ? "" : `, on the terrain ${source.dem}`}. ${num((100 * source.deposit_upstream_m3) / source.deposit_in_area_m3)}% of it drains through ${points.length} point${points.length === 1 ? "" : "s"}${list.length > TABLE_ROWS ? `; these ${TABLE_ROWS} have the most` : ""}.`) : null,
+      deposits,
       problem ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "No lahar can start: "), problem) : null,
       cone && d().start === "cone" ? h("p", { class: "note" },
         `The cone covers ${km2(cone.area_km2)}. ${problem ? "" : `${points.length} stream${points.length === 1 ? " leaves" : "s leave"} it${list.length > TABLE_ROWS ? `; these ${TABLE_ROWS} have the largest upstream area:` : ":"}`}`) : null,
@@ -497,8 +565,58 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     return row;
   }
 
+  function shareRow(i: number): HTMLElement {
+    const id = `lahar-share-${i}`;
+    const s = d().deposit;
+    const percent = (f: number) => String(Number((100 * f).toFixed(4)));
+    const error = h("span", { class: "error-text", id: `${id}-err` });
+    const input = h("input", { id, type: "text", inputmode: "decimal", autocomplete: "off", class: "text-right", value: percent(s.fractions[i]), "data-committed": percent(s.fractions[i]),
+      "aria-label": `Share ${i + 1} of the deposit in per cent`, "aria-describedby": `${id}-err`,
+      oninput: () => {
+        const v = Number((Number(input.value) / 100).toPrecision(10));
+        error.textContent = !input.value.trim() || !(v > 0) || v > 1 ? "Enter a share above 0 and up to 100%."
+          : s.fractions.some((x, k) => k !== i && x === v) ? "This share is already in the list." : "";
+        input.setAttribute("aria-invalid", String(Boolean(error.textContent)));
+        row.classList.toggle("invalid", Boolean(error.textContent));
+        if (error.textContent) { refresh(); return; }
+        s.fractions[i] = v;
+        input.dataset.committed = input.value;
+        changed();
+      } });
+    const row = h("li", { class: "field share-row" },
+      h("div", { class: "input-unit" }, input, h("span", {}, "%")),
+      h("span", { class: "class-share", "data-total": String(i) }),
+      h("button", { type: "button", class: "btn small danger", "aria-label": `Remove share ${i + 1}`, title: "Remove this share", disabled: s.fractions.length <= 1,
+        onclick: () => {
+          s.fractions.splice(i, 1);
+          changed(true);
+          panel.querySelector<HTMLButtonElement>("#add-share")?.focus({ preventScroll: true });
+        } }, icon("trash")),
+      error);
+    return row;
+  }
+
+  function shareFields(): HTMLElement[] {
+    const s = d().deposit;
+    return [
+      h("div", { class: "class-table" },
+        h("div", { class: "share-row class-head" }, h("span", {}, "Share of the deposit"), h("span", { class: "text-right" }, "All lahars")),
+        h("ul", {}, s.fractions.map((_, i) => shareRow(i)))),
+      h("div", {}, h("button", { type: "button", class: "btn small", id: "add-share", disabled: s.fractions.length >= MAX_SHARES,
+        onclick: () => {
+          const next = [1, 0.75, 0.5, 0.25, 0.1, 0.05, 0.02].find((f) => !s.fractions.includes(f))!;
+          s.fractions.push(next);
+          changed(true);
+          panel.querySelector<HTMLInputElement>(`#lahar-share-${s.fractions.length - 1}`)?.select();
+        } }, icon("plus"), "Add share")),
+      fields.num("Bulking factor", "×", () => s.bulking_factor, (v) => (s.bulking_factor = v), { min: 1, max: 10, help: "Lahar volume divided by the volume of deposit in it. Water and eroded ground make it larger." }),
+      h("p", { class: "hint" }, h("strong", {}, "The default shares and factor are examples, not measured values."), " Set them for your volcano."),
+    ];
+  }
+
   function volumeFields(): (HTMLElement | null)[] {
     const custom = d().flow_type === "custom";
+    const deposit = d().start === "deposit";
     return [
       h("div", { class: "field inline-field" },
         h("label", { for: "flow-type" }, "Flow type"),
@@ -517,7 +635,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       custom ? h("div", { class: "grid grid-cols-2 gap-3" },
         fields.num("Cross-section c1", "", () => d().c1!, (v) => (d().c1 = v), { min: 0.0001, max: 10 }),
         fields.num("Covered area c2", "", () => d().c2!, (v) => (d().c2 = v), { min: 0.01, max: 10000 })) : null,
-      h("div", { class: "class-table" },
+      ...(deposit ? shareFields() : [h("div", { class: "class-table" },
         h("div", { class: "volume-row class-head" }, h("span", {}, "Volume"), h("span", { class: "text-right" }, "Section"), h("span", { class: "text-right" }, "Area")),
         h("ul", {}, d().volumes_m3.map((_, i) => volumeRow(i)))),
       h("div", {}, h("button", { type: "button", class: "btn small", id: "add-volume", disabled: d().volumes_m3.length >= MAX_VOLUMES,
@@ -527,7 +645,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
           d().volumes_m3.push(next);
           changed(true);
           panel.querySelector<HTMLInputElement>(`#lahar-volume-${d().volumes_m3.length - 1}`)?.select();
-        } }, icon("plus"), "Add volume")),
+        } }, icon("plus"), "Add volume"))]),
       h("p", { class: "hint", "data-formula": "" }),
     ];
   }
@@ -561,6 +679,14 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const power = () => h("sup", {}, "2/3");
     panel.querySelector("[data-formula]")?.replaceChildren(
       `Limits for a volume V: section ${c1} V`, power(), `, area ${c2} V`, power(), ". A lahar ends when it has covered its area.");
+    if (d().start === "deposit") {
+      const at = placed();
+      const { fractions, bulking_factor: bulking, min_volume_m3: least } = d().deposit;
+      fractions.forEach((f, i) => {
+        const volumes = (at ?? []).map((p) => (p.deposit_m3 ?? 0) * f * bulking).filter((v) => v >= least * (1 - 1e-9));
+        set(`[data-total="${i}"]`, at?.length ? `${volumes.length} lahar${volumes.length === 1 ? "" : "s"}, ${volumeText(rounded(volumes.reduce((a, b) => a + b, 0)))}` : "");
+      });
+    }
     set("[data-threshold]", `= ${thresholdText()} upstream`);
     const known = placed();
     d().points.forEach((p, i) => {
@@ -609,6 +735,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const why = blocked()
       ?? (many ? "Solve this before running."
         : d().start === "points" && !d().points.length ? "Add at least one starting point."
+        : d().start === "deposit" && !d().deposit.simulation_id ? "Choose a Titan3D run under Starting points."
         : problem ? "Solve the problem under Starting points before running." : null);
     footBox.replaceChildren(...kids(
       runError ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "Cannot run: "), runError) : null,
@@ -656,7 +783,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const head = h("div", { class: "panel-head" },
       h("div", { class: "flex items-center gap-2" }, h("h1", { class: "mr-auto" }, "New lahar"),
         last ? h("a", { class: "btn small", href: `#/lahar/${last}` }, "Last run") : null),
-      h("p", { class: "sub" }, "Maps the area that lahars of given volumes cover. It needs only a terrain."));
+      h("p", { class: "sub" }, "Maps the area that lahars of given volumes cover. It needs only a terrain; a Titan3D run can feed it."));
     if (!draft) {
       panel.replaceChildren(head, h("div", { class: "panel-body" }, folds.section("terrain", "Terrain", () => picker.summary(), ...picker.nodes())));
       restore();
@@ -688,9 +815,10 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         }, ...areaFields()),
         folds.section("start", "Starting points", () => {
           const found = upToDate() ? `, ${area()!.meta.points.length} points` : "";
+          if (d().start === "deposit") return d().deposit.simulation_id ? `Titan3D deposit${found}` : "Choose a run";
           return d().start === "cone" ? `Energy cone, H/L ${d().cone.hl}${found}` : `${d().points.length} of my own`;
         }, ...startFields()),
-        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${volumesText(d().volumes_m3)}`, ...volumeFields()),
+        folds.section("volumes", "Volumes", () => `${FLOW_NAMES[d().flow_type]}, ${d().start === "deposit" ? sharesText(d().deposit.fractions) : volumesText(d().volumes_m3)}`, ...volumeFields()),
         folds.section("method", "Method", () => `LaharZ${d().diagonal === "corrected" ? ", corrected diagonals" : ""}`, ...methodFields())),
       foot,
     );
@@ -704,6 +832,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       store.dems = await api.listDems();
       if (disposed) return;
       render();
+      void loadRuns();
       const dem = await firstTerrain(stage, draft?.dem_id, { render, disposed: () => disposed });
       if (dem && !disposed) await selectDem(dem);
     } catch (e) {
@@ -711,6 +840,15 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
         stage.showMessage("error", "The lahar setup could not be loaded", `${(e as Error).message}. ${server.up ? "Reload the page to try again." : "This page continues by itself when the server is back."}`);
     }
   })();
+
+  async function loadRuns(): Promise<void> {
+    try {
+      runs = (await api.listSimulations(200)).items.filter((r) => r.status === "completed");
+    } catch {
+      return; // the connection notice says why; the view loads them when the server is back
+    }
+    if (!disposed && draft?.start === "deposit") render();
+  }
 
   stage.scene.setVex(1);
   stage.setView("plan");
@@ -722,6 +860,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   const offServer = server.on(() => {
     if (server.up && !wasUp) failure = null; // the lost connection was the reason
     wasUp = server.up;
+    if (server.up && !runs) void loadRuns();
     if (draft) { refresh(); update(); }
   });
   void server.readCapabilities();

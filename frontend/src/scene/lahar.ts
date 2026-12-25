@@ -1,6 +1,7 @@
 // Streams, energy cone and zones of lahars, as colours over the terrain.
 import { Color } from "three";
-import type { LaharArea, LaharResult } from "../data/bundle";
+import { depthTable, type Combined, type LaharArea, type LaharResult } from "../data/bundle";
+import { rampBytes } from "./ramps";
 
 const INSIDE = 42; // opacity of the energy cone, out of 255
 const LINE = 240;
@@ -12,7 +13,7 @@ const STREAM_BELOW = 190; // streams under zones are context
 export const ZONE_RIM = 0.86;
 const ZONE_COLOURS = 6;
 
-/** Colour token of each volume, smallest first. The files for Google Earth use the same steps. */
+/** Colour token of each size, smallest first. The files for Google Earth use the same steps. */
 export function zoneTokens(count: number): string[] {
   const step = count > 1 ? (ZONE_COLOURS - 1) / (count - 1) : 0;
   return Array.from({ length: count }, (_, i) => `--zone-${Math.ceil(i * step - 0.5) + 1}`);
@@ -42,23 +43,69 @@ export function laharTexels(area: Pick<LaharArea, "streams" | "proximal"> & { me
   return out;
 }
 
-/** The smallest volume that reaches each cell: 0 for none, else 1 for the first of `volumes`. */
-export function smallestVolume(result: LaharResult, volumes: number[], shown: (flow: number) => boolean): Uint8Array {
+/** What sets the size of a lahar: the share of the deposit that it takes along, or its volume. */
+export const sizeOf = (f: { fraction?: number; volume_m3: number }): number => f.fraction ?? f.volume_m3;
+
+/** The smallest size that reaches each cell: 0 for none, else 1 for the first of `sizes`. */
+export function smallestSize(result: LaharResult, sizes: number[], shown: (flow: number) => boolean): Uint8Array {
   const band = new Uint8Array(result.meta.nx * result.meta.ny);
   result.flows.forEach((cells, f) => {
     if (!shown(f)) return;
-    const v = volumes.indexOf(result.meta.flows[f].volume_m3) + 1;
+    const v = sizes.indexOf(sizeOf(result.meta.flows[f])) + 1;
     for (const k of cells) if (!band[k] || v < band[k]) band[k] = v;
   });
   return band;
 }
 
-/** RGBA texels: zones over the energy cone and the streams, each of which can be left out. */
-export function zoneTexels(result: LaharResult, band: Uint8Array, volumes: number, layers: { streams: boolean; cone: boolean }): Uint8Array {
+/** A Titan3D run under the zones, or in classes together with them. */
+export interface FlowLayer {
+  combined: Combined;
+  mode: "depth" | "combined";
+  /** Depth with the darkest colour [m]. */
+  vmax: number;
+}
+
+/** Colour tokens of the classes 1, 2 and 3 of a combined map. */
+export const COMBINED_TOKENS = ["--only-flow", "--only-lahar", "--flow-and-lahar"];
+
+/** The depth that 1 % of the wet cells exceed: the steep release area would hide the rest. */
+export function depthScale({ meta, depthQ }: Combined): number {
+  const depth = depthTable(meta.hmax);
+  const wet = depthQ.filter((q) => depth[q] > meta.threshold_m).sort();
+  return wet.length ? depth[wet[Math.floor(wet.length * 0.99)]] : meta.hmax;
+}
+
+/** Class of a cell for the lahars on the map; `band` is 0 where none of them is. */
+export function combinedClass({ meta, depthQ, classes }: Combined, band: Uint8Array, k: number): number {
+  if (band[k]) return classes[k];
+  return (depthQ[k] / 255) ** 2 * meta.hmax > meta.threshold_m ? 1 : 0;
+}
+
+/** RGBA texels: zones over the energy cone, the streams and a Titan3D run, each of which can be left out. */
+export function zoneTexels(result: LaharResult, band: Uint8Array, sizes: number, layers: { streams: boolean; cone: boolean }, flow: FlowLayer | null = null): Uint8Array {
   const { nx, ny } = result.meta;
   const none = new Uint8Array(nx * ny);
   const out = laharTexels({ meta: { nx, ny }, streams: layers.streams ? result.streams : none, proximal: layers.cone ? result.proximal : null }, STREAM_BELOW, INSIDE_BELOW);
-  const colours = zoneTokens(volumes).map(rgb);
+  if (flow?.mode === "combined") {
+    const colours = COMBINED_TOKENS.map(rgb);
+    for (let k = 0; k < band.length; k++) {
+      const c = combinedClass(flow.combined, band, k);
+      if (c) out.set([...colours[c - 1], ZONE], 4 * k);
+    }
+    return out;
+  }
+  if (flow) {
+    const { meta, depthQ } = flow.combined;
+    const ramp = rampBytes("max");
+    const depth = depthTable(meta.hmax);
+    for (let k = 0; k < band.length; k++) {
+      const d = depth[depthQ[k]];
+      if (band[k] || d <= meta.threshold_m) continue;
+      const i = 4 * Math.round(255 * Math.sqrt(Math.min(d / flow.vmax, 1)));
+      out.set([ramp[i], ramp[i + 1], ramp[i + 2], ZONE], 4 * k);
+    }
+  }
+  const colours = zoneTokens(sizes).map(rgb);
   for (let k = 0; k < band.length; k++) if (band[k]) out.set([...colours[band[k] - 1], ZONE], 4 * k);
   return out;
 }

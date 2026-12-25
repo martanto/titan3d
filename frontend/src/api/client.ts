@@ -24,6 +24,7 @@ export type LaharRequest = S["LaharRequest"];
 export type LaharPreviewRequest = S["LaharPreviewRequest"];
 export type Lahar = S["LaharOut"];
 export type LaharSummary = S["LaharSummary"];
+export type DepositSource = S["DepositIn"];
 export type JobStatus = Simulation["status"];
 export type Artifact =
   | "max_depth.tif"
@@ -53,6 +54,8 @@ export type LaharArtifact =
   | "summary.json"
   | "lahar.yaml"
   | "run.log";
+
+export type CombinedFile = "combined.tif" | "combined.geojson" | "combined.kml" | "combined.json";
 
 /** The API's address: the page's own server, unless `VITE_API_BASE_URL` names another. */
 export const API_BASE = `${String(import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "")}/api/v1`;
@@ -206,5 +209,10 @@ export const api = {
   duplicateLahar: (id: string) => request<S["LaharCreated"]>(`/lahars/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
   deleteLahar: (id: string) => request<void>(`/lahars/${encodeURIComponent(id)}`, { method: "DELETE" }),
   laharResultUrl: (id: string, maxCells = 1024) => `${API_BASE}/lahars/${encodeURIComponent(id)}/result?max_cells=${maxCells}`,
+  /** A lahar and a Titan3D run on one map, on the grid of the lahar's result. */
+  combinedUrl: (id: string, simulation: string, maxCells = 1024) =>
+    `${API_BASE}/lahars/${encodeURIComponent(id)}/combined/${encodeURIComponent(simulation)}?max_cells=${maxCells}`,
+  combinedFileUrl: (id: string, simulation: string, name: CombinedFile) =>
+    `${API_BASE}/lahars/${encodeURIComponent(id)}/combined/${encodeURIComponent(simulation)}/files/${name}`,
   laharFileUrl: (id: string, name: LaharArtifact) => `${API_BASE}/lahars/${encodeURIComponent(id)}/files/${name}`,
 };

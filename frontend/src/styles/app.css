@@ -482,6 +482,14 @@ p {
 .map-key .class-legend {
   margin-top: 0;
 }
+.key-above {
+  margin-bottom: var(--s2);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.key-above .class-legend {
+  margin-top: 0;
+}
 .key-symbol {
   flex: none;
   width: 14px;
@@ -511,13 +519,25 @@ svg.key-symbol {
   gap: var(--s2);
   align-items: center;
 }
-.volume-row .btn {
+.share-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) var(--row-btn, 28px);
+  gap: var(--s2);
+  align-items: center;
+}
+.share-row.class-head {
+  grid-template-columns: 1fr 1fr var(--row-btn, 28px);
+}
+.volume-row .btn,
+.share-row .btn {
   padding: 0;
 }
-.volume-row .error-text {
+.volume-row .error-text,
+.share-row .error-text {
   grid-column: 1 / -1;
 }
-.volume-row .error-text:empty {
+.volume-row .error-text:empty,
+.share-row .error-text:empty {
   display: none;
 }
 .class-table ul {
@@ -693,6 +713,7 @@ svg.key-symbol {
 .panel-body {
   padding: 0 var(--s3) var(--s3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long name must not widen the panel */
   gap: 0;
 }
 .section {
@@ -1262,6 +1283,11 @@ details.more > div {
 .lahar-table {
   font-size: var(--t-xs);
 }
+.combined-table .class-swatch {
+  display: inline-block;
+  margin-right: var(--s1);
+  vertical-align: -1px;
+}
 .lahar-table td {
   white-space: nowrap;
 }
@@ -1564,6 +1590,7 @@ dl.params dd {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
 }
 .run {
@@ -1571,6 +1598,7 @@ dl.params dd {
   border-radius: var(--radius);
   padding: var(--s3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
 }
 .run:hover {
@@ -2124,7 +2152,8 @@ dl.params dd {
     min-height: 44px;
   }
   .panel .btn, .panel .iconbtn, .presenter-bar .iconbtn { min-width: 44px; }
-  .volume-row { --row-btn: 44px; }
+  .volume-row,
+  .share-row { --row-btn: 44px; }
   .transport .iconbtn {
     position: relative;
     width: 36px;

@@ -15,6 +15,8 @@ export interface ColourbarSpec {
   plain?: boolean; // presenter wording
   note?: string;
   title?: string;
+  /** The field is drawn as texels: shallow flow is always left out, without an outline. */
+  noOutline?: boolean;
 }
 
 export type ProbeRows = [string, string][];
@@ -286,7 +288,7 @@ export class Stage {
   setMapKey(items: MapKey, title = ""): void {
     this.mapKey = items;
     this.mapKeyTitle = title;
-    if (!this.cb) this.drawClassLegend();
+    this.setColourbar(this.cb ?? null);
   }
 
   /** The legend takes the colourbar's place, because classes are never drawn under data. */
@@ -296,10 +298,7 @@ export class Stage {
     this.colourbar.classList.toggle("map-key", !shown);
     if (!shown) {
       if (this.mapKey.length)
-        this.colourbar.replaceChildren(
-          ...(this.mapKeyTitle ? [h("div", { class: "cb-title" }, this.mapKeyTitle)] : []),
-          h("ul", { class: "class-legend", "aria-label": this.mapKeyTitle || "Map key" },
-            this.mapKey.map((k) => h("li", {}, keySymbol(k.symbol, k.colour), k.text))));
+        this.colourbar.replaceChildren(...this.keyNodes());
       return;
     }
     this.colourbar.replaceChildren(
@@ -309,6 +308,15 @@ export class Stage {
     );
   }
 
+  private keyNodes(): HTMLElement[] {
+    return [
+      ...(this.mapKeyTitle ? [h("div", { class: "cb-title" }, this.mapKeyTitle)] : []),
+      h("ul", { class: "class-legend", "aria-label": this.mapKeyTitle || "Map key" },
+        this.mapKey.map((k) => h("li", {}, keySymbol(k.symbol, k.colour), k.text))),
+    ];
+  }
+
+  /** Scale of a data field. A map key, if there is one, stays above it. */
   setColourbar(spec: ColourbarSpec | null): void {
     this.cb = spec ?? undefined;
     if (!spec) {
@@ -321,6 +329,7 @@ export class Stage {
     const digits = spec.vmax < 10 ? 1 : 0;
     this.colourbar.classList.remove("map-key");
     this.colourbar.replaceChildren(
+      ...(this.mapKey.length ? [h("div", { class: "key-above" }, ...this.keyNodes())] : []),
       h("div", { class: "cb-title" }, spec.title ?? TITLES[spec.mode][spec.plain ? 1 : 0]),
       h("div", { class: "cb-bar", style: `background:${rampCss(spec.mode)}` }),
       h(
@@ -333,7 +342,7 @@ export class Stage {
         { class: "cb-note" },
         spec.plain
           ? "Left of the scale: little; right: a lot."
-          : `${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]} (Crameri 2018)${spec.mode === "speed" ? "" : (this.scene.view === "plan" ? " · outlined" : " · hidden") + " below " + (spec.mode === "max" ? "0.1" : "0.05") + " m"}${spec.note ? " · " + spec.note : ""}`,
+          : `${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]} (Crameri 2018)${spec.mode === "speed" ? "" : (this.scene.view === "plan" && !spec.noOutline ? " · outlined" : " · hidden") + " below " + (spec.mode === "max" ? "0.1" : "0.05") + " m"}${spec.note ? " · " + spec.note : ""}`,
       ),
     );
     this.colourbar.hidden = false;
@@ -385,7 +394,7 @@ export class Stage {
     ctx.drawImage(src, 0, 0);
     ctx.drawImage(this.furniture, 0, 0, W, H);
     if (this.cb) this.drawColourbar(ctx, W - 290 * s, H - 98 * s, 270 * s, s, ink, paper, muted, font);
-    else if (!this.colourbar.hidden) this.exportLegend(ctx, W, H, s, ink, paper, font);
+    if (this.cb ? this.mapKey.length : !this.colourbar.hidden) this.exportLegend(ctx, W, this.cb ? H - 122 * s : H, s, ink, paper, font);
     ctx.fillStyle = ink;
     ctx.font = `${13 * s}px ${font}`;
     ctx.textBaseline = "top";
@@ -396,7 +405,7 @@ export class Stage {
 
   /** The surface classes or the map key, whichever the page shows. */
   private exportLegend(ctx: CanvasRenderingContext2D, W: number, H: number, s: number, ink: string, paper: string, font: string): void {
-    const classes = !this.colourbar.classList.contains("map-key");
+    const classes = !this.cb && !this.colourbar.classList.contains("map-key");
     const all: MapKey = classes ? this.classLegend.map((c) => ({ ...c, symbol: "fill" })) : this.mapKey;
     const title = classes ? "Surface class" : this.mapKeyTitle;
     const rows = all.slice(0, LEGEND_ROWS);

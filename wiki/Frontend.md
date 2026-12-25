@@ -82,8 +82,8 @@ src/
 | View | Route | Highlights |
 |---|---|---|
 | Setup | `#/setup` | DEM list and multi-file upload; click-to-place piles and vents; pile volume entry; domain, material, resolution presets; live estimate; YAML load/download; Run |
-| Lahar | `#/lahar` | Terrain and area; starting points from an energy cone or clicks; **Find streams** previews streams, cone and points; volumes with their limits; offers when there are too many cells; Run |
-| Lahar run | `#/lahar/<id>` | Progress and cancel; once completed, nested zones with filters by volume and point, a table of every lahar, probe, downloads, Export figure / Copy caption |
+| Lahar | `#/lahar` | Terrain and area; starting points from an energy cone, clicks or the deposit of a Titan3D run; **Find streams** previews streams, cone and points; volumes, or shares of the deposit, with their limits; offers when there are too many cells; Run |
+| Lahar run | `#/lahar/<id>` | Progress and cancel; once completed, nested zones with filters by volume and point, a Titan3D run on the same map, a table of every lahar, probe, downloads, Export figure / Copy caption |
 | Running | `#/run/<id>` (queued or running) | Phases inferred from the job record; hatched and indeterminate progress (with reduced-motion variants); ETA; live readouts and charts; cancel |
 | Results | `#/run/<id>` (completed) | Max-depth envelope in plan view, including the release area unless you clear it; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
 | Runs | `#/runs`, `#/runs/lahar` | Titan3D runs or lahars; history with live progress, 50 runs at a time; open, run again, delete with confirm; terrain on the stage |
@@ -115,11 +115,15 @@ The Examples and Model guide routes are lazy-loaded. The Model guide uses React 
 - The first search of an area is slow, so it starts only with **Find streams**. Later changes to the cone, points or threshold request a new preview 900 ms after the last valid one. Only one request runs at a time.
 - The area has its own centre: moving the apex or a point does not search the streams again.
 - A changed area returns the map to the whole terrain, because the old streams no longer apply.
+- **Deposit** (`start: "deposit"` in the draft) sends `source` in place of the cone, points and volumes. The preview returns the deposit upstream of each point; the view multiplies it by the shares and the bulking factor, so changing those needs no request. *Start a lahar from this run* in Results fills the draft (`startLahar()` in `ui/run-actions.ts`).
 
 ## Lahar results (`ui/lahar-results.ts`)
 
-- The bundle lists the cells of every lahar, so the filters need no request. `smallestVolume()` reduces the shown lahars to one volume per cell, and `zoneTexels()` colours it.
+- The bundle lists the cells of every lahar, so the filters need no request. `smallestSize()` reduces the shown lahars to one size per cell, and `zoneTexels()` colours it.
 - `zoneTokens()` spreads the volumes over `--zone-1…6`. A volume keeps its colour when others are hidden. `COLOURS` in `core/lahar_export.py` has the light steps for the KML file; keep both the same.
+- `sizeOf()` gives what sets a lahar apart: its volume, or its share of the deposit when a Titan3D run feeds it. The volumes of a linked lahar differ from point to point, so the filters, table and key use the share.
+- **Titan3D run** puts any completed run on the map (`loadCombined()`, on the cells of the result). *Depth, zones* draws the largest flow depth below the zones; its scale ends at the depth that 1% of the cells exceed. *Combined* draws `--only-flow`, `--only-lahar` and `--flow-and-lahar`. Both leave out the energy cone, whose colour is close to theirs. `CLASSES` in `core/lahar_combined.py` has the light steps for the KML file; keep both the same.
+- When a colour scale and a map key are both set, `Stage` draws the key above the scale, on the page and in the exported figure.
 - The texture holds colours, so the view draws it again after a theme change (`onThemeChange`).
 
 ## Figure furniture and export

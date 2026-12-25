@@ -4,7 +4,7 @@ import { FLOW_NAMES, lastLahar } from "../app/lahar";
 import { store, solverName } from "../app/store";
 import { h, kids } from "./dom";
 import { keepInput, seg } from "./fields";
-import { dateTime, duration, num, volumesText } from "./format";
+import { dateTime, duration, num, sharesText, volumesText } from "./format";
 import { runAgain, runLaharAgain } from "./run-actions";
 import type { Stage } from "./stage";
 import { ensurePreview, terrainCaption, terrainProbe } from "./terrain";
@@ -63,7 +63,7 @@ const LAHARS: Kind<LaharSummary> = {
     lastLahar.forget(id);
   },
   setup: (j) => [
-    j.volumes_m3 ? `${j.flow_type ? FLOW_NAMES[j.flow_type as keyof typeof FLOW_NAMES] : ""} ${volumesText(j.volumes_m3)}`.trim() : OLD,
+    j.volumes_m3 ? `${j.flow_type ? FLOW_NAMES[j.flow_type as keyof typeof FLOW_NAMES] : ""} ${j.fractions ? `${sharesText(j.fractions)} of a Titan3D deposit` : volumesText(j.volumes_m3)}`.trim() : OLD,
     gridText(j),
     j.status === "completed" ? duration(j.progress.elapsed_s) : "",
   ].filter(Boolean).join(" · "),
@@ -172,7 +172,7 @@ export function mountRuns(stage: Stage, panel: HTMLElement, show: RunKind): () =
       loading ? h("p", { class: "note pt-3" }, `Loading ${one}s…`) : error && !runs.length ? null : runs.length
         ? h(
             "div",
-            { class: "grid gap-3 pt-3" },
+            { class: "grid grid-cols-1 gap-3 pt-3" },
             count,
             list,
             runs.length < total ? more : null,

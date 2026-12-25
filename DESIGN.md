@@ -246,6 +246,7 @@ Ink on cool paper, with one functional blue and a data palette that the chrome n
 - **stream** (blue), **cone** (burnt orange: 1 px outline and a light tint) and **start** (ink, white rim; circle for a starting point, triangle for the apex): the lahar preview, always over the hillshade. The same in light and dark, because the figure ground is the terrain.
 
 - **zone-1 … zone-6** (purple, darkest first): lahar zones, smallest volume first. One hue in even lightness steps, checked for protan, deutan and tritan readers, and apart from the depth, speed and envelope maps. The dark theme has its own lighter steps. A hidden volume does not change the colours of the others. The outer edge gets a 1 px line in the text colour.
+- **only-flow** (orange), **only-lahar** (purple) and **flow-and-lahar** (crimson): a Titan3D run and a lahar on one map. Three categories, checked in both themes for protan, deutan and tritan readers; the dark theme has its own steps. Always with a key that names them.
 
 ### Data colour maps (not tokens; 256-sample tables in the scene code)
 - **Depth: batlow** (square-root scale).

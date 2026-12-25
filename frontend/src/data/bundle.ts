@@ -1,6 +1,6 @@
 // Decoding of the quantised, zlib-compressed bundles produced by
 // backend/src/titan3d/core/export.py (viewer_bundle / terrain_preview).
-import { call, type LaharRequest } from "../api/client";
+import { call, type DepositSource, type LaharRequest } from "../api/client";
 
 export interface SourceMeta {
   kind: "pile" | "flux";
@@ -210,6 +210,19 @@ export interface LaharPoint {
   upstream_km2: number;
   on_stream: boolean;
   moved_m: number;
+  /** Deposit of the Titan3D run that drains through this point. */
+  deposit_m3?: number;
+}
+
+/** The Titan3D run whose deposit feeds a lahar. */
+export interface LaharSource extends Required<DepositSource> {
+  title: string;
+  dem: string;
+  time_s: number;
+  deposit_m3: number;
+  deposit_in_area_m3: number;
+  /** What drains through the starting points. */
+  deposit_upstream_m3: number;
 }
 
 export interface LaharPreviewMeta extends GridMeta {
@@ -218,6 +231,7 @@ export interface LaharPreviewMeta extends GridMeta {
   grid: { nx: number; ny: number; dx: number };
   stream_threshold_km2: number;
   energy_cone: { hl: number; area_km2: number; apex_lon: number; apex_lat: number } | null;
+  source: LaharSource | null;
   points: LaharPoint[];
   /** Why lahars cannot start with these settings. */
   problem: string | null;
@@ -248,6 +262,8 @@ export async function decodeLaharArea(raw: RawLaharArea): Promise<LaharArea> {
 /** The zone of one volume from one starting point. */
 export interface LaharFlow {
   point: string;
+  /** Share of the deposit, when a Titan3D run feeds the lahar. */
+  fraction?: number;
   volume_m3: number;
   area_km2: number;
   area_limit_km2: number;
@@ -272,7 +288,8 @@ export interface LaharResultMeta extends GridMeta {
   diagonal: LaharRequest["diagonal"];
   flow_directions: LaharRequest["flow_directions"];
   /** Smallest first. Ground that several lahars cover counts once. */
-  volumes: { volume_m3: number; area_km2: number }[];
+  volumes: { fraction?: number; volume_m3: number; area_km2: number }[];
+  source: LaharSource | null;
   energy_cone: { hl: number; area_km2: number; apex_lon: number; apex_lat: number } | null;
   points: LaharPoint[];
   flows: LaharFlow[];
@@ -300,6 +317,36 @@ export async function loadLaharResult(url: string, signal?: AbortSignal): Promis
     })),
   ]);
   return { meta: raw.meta, bed, streams, proximal, flows };
+}
+
+/** Areas [km²] that only the flow, only the lahars and both cover. */
+export interface CombinedAreas {
+  flow_only_km2: number;
+  lahar_only_km2: number;
+  both_km2: number;
+}
+
+/** A Titan3D run on the grid of a lahar's result. */
+export interface Combined {
+  meta: {
+    simulation: { id: string; title: string; dem: string; time_s: number };
+    feeds_lahar: boolean;
+    threshold_m: number;
+    areas: CombinedAreas;
+    areas_by_size: (CombinedAreas & { fraction?: number; volume_m3?: number })[];
+    warnings: string[];
+    hmax: number;
+  };
+  /** Largest depth of the flow, sqrt-quantised to `meta.hmax`. */
+  depthQ: Uint8Array;
+  /** 0 none, 1 flow only, 2 lahar only, 3 both. */
+  classes: Uint8Array;
+}
+
+export async function loadCombined(url: string, signal?: AbortSignal): Promise<Combined> {
+  const raw = await fetchJson<{ meta: Combined["meta"]; depth: string; classes: string }>(url, signal);
+  const [depthQ, classes] = await Promise.all([inflate(raw.depth), inflate(raw.classes)]);
+  return { meta: raw.meta, depthQ, classes };
 }
 
 interface RawResult {

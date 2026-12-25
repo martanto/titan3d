@@ -1,9 +1,10 @@
 // Actions on a saved run, shared by Runs, Results and the ended-run view.
 import { api, type Lahar, type Simulation } from "../api/client";
-import { lastLahar, saveDraft, toDraft } from "../app/lahar";
+import { lastLahar, newDeposit, newDraft, saveDraft, toDraft } from "../app/lahar";
 import { server } from "../app/server";
 import { store } from "../app/store";
 import { h, toast } from "./dom";
+import { anchorOf } from "./terrain";
 
 /** Repeat a run. Disabled, with the reason, while the server cannot run its engine. */
 export function runAgain(id: string, engine: string | null | undefined, small = true): HTMLElement {
@@ -80,4 +81,19 @@ export function editLaharAsNew(job: Lahar): HTMLElement {
       location.hash = "#/lahar";
     },
   }, "Edit as new");
+}
+
+/** Set up a lahar that the deposit of a completed run feeds. */
+export function startLahar(job: Simulation): HTMLElement {
+  return h("button", {
+    type: "button",
+    class: "btn small",
+    onclick: () => {
+      const s = job.scenario;
+      const from = s.piles?.[0] ?? s.flux_sources?.[0];
+      const [lon, lat] = from?.lon != null && from.lat != null ? [from.lon, from.lat] : anchorOf(s);
+      saveDraft({ ...newDraft(job.dem_id, { lon, lat }), name: `Lahar from ${job.name}`.slice(0, 120), start: "deposit", deposit: newDeposit(job.id), fit: true });
+      location.hash = "#/lahar";
+    },
+  }, "Start a lahar from this run");
 }
