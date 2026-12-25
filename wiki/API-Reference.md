@@ -2,7 +2,7 @@
 
 How to use Titan3D from another program, such as the Signals backend: upload terrain, submit a simulation, follow it and read the results.
 
-The examples are real responses from Titan3D 1.0.0 to 1.2.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
+The examples are real responses from Titan3D 1.0.0 to 1.2.1, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
 
 ## Contents
 
@@ -260,7 +260,7 @@ curl http://127.0.0.1:8000/api/v1/health
 **Response `200`**
 
 ```json
-{"status": "ok", "api_version": "v1", "version": "1.2.0", "commit": "unknown", "max_concurrent_runs": 1}
+{"status": "ok", "api_version": "v1", "version": "1.2.1", "commit": "unknown", "max_concurrent_runs": 1}
 ```
 
 | Field | Type | Description |
@@ -1113,6 +1113,8 @@ Give every run its own `external_ref`, for example its ID in your database. If t
 `external_ref` again: Titan3D starts the run once and returns it every time. A different scenario with a used `external_ref` gives `409`.
 Deleting a run frees its `external_ref`.
 
+[Lahars](#submit-a-lahar) work the same way, from version 1.2.1. Simulations and lahars share the IDs, so do not give a lahar the `external_ref` of its simulation.
+
 **Without `external_ref`, sending the same request twice starts two runs.**
 
 ### List simulations
@@ -1796,16 +1798,18 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --com
 POST /api/v1/lahars
 ```
 
-Checks the settings against the DEM and puts the lahar in the queue. Fields you leave out get their [default](#lahar-fields). Unknown fields are rejected. Sending the same request twice starts two runs.
+Checks the settings against the DEM and puts the lahar in the queue. Fields you leave out get their [default](#lahar-fields). Unknown fields are rejected.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
+| `external_ref` | query | string | | Your own ID of this lahar, 1–128 letters, digits, `.`, `_` or `-`. See [safe retries](#safe-retries). New in 1.2.1 |
 | body | body | [lahar](#lahar) | **required** | JSON |
 
 **Request example**
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @lahar.json http://127.0.0.1:8000/api/v1/lahars
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @lahar.json \
+  "http://127.0.0.1:8000/api/v1/lahars?external_ref=signals-4712"
 ```
 
 `lahar.json`:
@@ -1826,12 +1830,14 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @l
 {"id": "3c60dbb839c6", "status": "queued", "dx": 5.0, "grid_shape": [560, 560], "estimated_cells": 313600}
 ```
 
+**Response `200`**: this `external_ref` was submitted before. The body describes the existing lahar, with its current `status`
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The DEM or the simulation of `source` does not exist |
-| 409 | The DEM is not ready, or the simulation is not completed |
+| 409 | The DEM is not ready, the simulation is not completed, or `external_ref` belongs to a different request |
 | 422 | A field is invalid, the files of the simulation cannot be used, the DEM does not cover the area, the apex or a point lies outside it, or the grid has more cells than `limits.max_lahar_cells` in the [capabilities](#get-the-capabilities) |
 
 ### List lahars
@@ -1845,6 +1851,7 @@ One page of lahars, the most recent first. Each entry is a short version of the 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
 | `status` | query | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | all | Only these states. Repeat it for several |
+| `external_ref` | query | string | | Only the lahar with your own ID |
 | `limit` | query | integer, 1–200 | `50` | Most lahars on one page |
 | `offset` | query | integer, from 0 | `0` | How many lahars to skip |
 
@@ -2139,6 +2146,7 @@ Queues a new lahar with the same settings.
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
 | `job_id` | path | string | **required** | `id` of the lahar |
+| `external_ref` | query | string | | Your own ID of the new lahar. See [safe retries](#safe-retries) |
 
 **Request example**
 
@@ -2148,12 +2156,14 @@ curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/laha
 
 **Response `202`**: as for [Submit a lahar](#submit-a-lahar). The `parent_job_id` of the new lahar is the old `id`
 
+**Response `200`**: this `external_ref` was used before for the same request. The body describes that lahar
+
 **Errors**
 
 | Status | When |
 |---|---|
 | 404 | The lahar or its DEM does not exist |
-| 409 | The DEM is not ready |
+| 409 | The DEM is not ready, or `external_ref` belongs to a different request |
 | 422 | This version no longer supports the settings of that lahar |
 
 ### Delete a lahar
@@ -2754,6 +2764,7 @@ The deposit of a completed simulation. Lahars start where streams leave the area
 | `status` | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | State of the run |
 | `progress` | object | `fraction`: finished share of the work, 0 to 1. `elapsed_s`: calculation time so far [s]. `eta_s`: rough remaining time [s], or null |
 | `parent_job_id` | string or null | The lahar this one repeats, else null |
+| `external_ref` | string or null | Your own ID, given when the lahar was submitted, else null |
 | `created_at` | string | Submitted, UTC |
 | `started_at` | string or null | Started, UTC, or null |
 | `finished_at` | string or null | Ended, UTC, or null |

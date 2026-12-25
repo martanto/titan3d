@@ -306,7 +306,8 @@ def test_api_keeps_the_deposit_after_the_simulation_is_gone(
     r = client.post(f"{API}/preview", json=first)
     assert r.status_code == 200, r.text
     shown = r.json()["meta"]
-    r = client.post(API, json=first)
+    ref = {"external_ref": "linked"}
+    r = client.post(API, json=first, params=ref)
     assert r.status_code == 202, r.text
     run = finished(client, r.json()["id"])
     assert (run["status"], run["error"]) == ("completed", None)
@@ -319,6 +320,8 @@ def test_api_keeps_the_deposit_after_the_simulation_is_gone(
 
     assert client.delete("/api/v1/simulations/flowdone").status_code == 204
     assert client.post(API, json=first).status_code == 404
+    again = client.post(API, json=first, params=ref)  # a retry needs no simulation
+    assert (again.status_code, again.json()["id"]) == (200, run["id"])
     copy = client.post(f"{API}/{run['id']}/duplicate")
     assert copy.status_code == 202, copy.text
     again = finished(client, copy.json()["id"])

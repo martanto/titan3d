@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Query, Depends, Request
 
 from titan3d.config import Settings
 from titan3d.api.auth import bearer_token
@@ -67,3 +67,14 @@ ScenariosDep = Annotated[ScenarioController, Depends(get_scenarios)]
 TokensDep = Annotated[TokenRepository, Depends(get_tokens)]
 CurrentTokenDep = Annotated[TokenRecord, Depends(current_token)]
 SystemDep = Annotated[SystemController, Depends(get_system)]
+
+ExternalRef = Annotated[
+    str | None,
+    Query(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._-]+$",
+        description="Your own ID for this run, accepted once. Sending the same request "
+        "with the same ID again returns the existing run, so retries are safe",
+    ),
+]

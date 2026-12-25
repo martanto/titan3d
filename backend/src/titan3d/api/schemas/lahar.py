@@ -244,6 +244,9 @@ class _LaharJob(BaseModel):
     status: JobStatus
     progress: LaharProgressOut
     parent_job_id: str | None = Field(None, description="The run this one repeats")
+    external_ref: str | None = Field(
+        None, description="The client's own ID, given when the lahar was submitted"
+    )
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None

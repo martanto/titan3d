@@ -1,7 +1,7 @@
 """What simulations and lahars share: records, files, cancelling and deleting."""
 
 import shutil
-from typing import ClassVar
+from typing import Any, ClassVar
 from pathlib import Path
 
 from titan3d.config import Settings
@@ -37,6 +37,26 @@ class JobController:
         rec = self.repo.get(job_id)
         if rec is None or rec.kind != self.kind:
             raise NotFound(f"{self.noun} '{job_id}' not found.")
+        return rec
+
+    def submitted(
+        self,
+        external_ref: str | None,
+        request: dict[str, Any],
+        parent_job_id: str | None,
+    ) -> JobRecord | None:
+        """Job already submitted under this reference; it must be the same request.
+
+        Simulations and lahars share the references: each serves one job.
+        """
+        rec = self.repo.by_external_ref(external_ref) if external_ref else None
+        same = (self.kind, request, parent_job_id)
+        if rec and (rec.kind, rec.scenario, rec.parent_job_id) != same:
+            noun = "lahar" if rec.kind == "lahar" else "simulation"
+            raise Conflict(
+                f"external_ref '{external_ref}' already belongs to {noun} "
+                f"'{rec.id}', which is a different request. Use a new external_ref."
+            )
         return rec
 
     def files(self, rec: JobRecord) -> list[str]:

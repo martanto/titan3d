@@ -5,7 +5,9 @@ branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 202
 
 **This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
 the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
-**[Lahars](#8-lahars) need Titan3D 1.2.0.**
+
+**Install [1.2.1](https://github.com/martanto/titan3d/releases/tag/v1.2.1).** [Lahars](#8-lahars) need it, because 1.2.0 has them without safe retries.
+Versions before 1.2.0 also have a security bug: a crafted DEM upload can read other raster files on the server.
 
 **Corrected in this update**
 
@@ -13,6 +15,7 @@ the API and in YAML. This document was checked against that code and the Signals
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
+- New in 1.2.1: `external_ref` for lahars, so a lost answer never starts a second one.
 - New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
 - New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
 
@@ -465,6 +468,13 @@ Titan3D and Laharz are **independent**: each runs without the other, with its ow
 - **Check the preview between the two.** It warns when the flow had not stopped, because its last state is then not yet a deposit.
 - **Results made separately can still share a map:** the combined map takes any completed pair whose areas meet.
 
+To run both in one go, the Signals backend does this:
+
+1. Save **two IDs** before sending anything: one for the simulation, one for the lahar.
+2. `POST /api/v1/simulations?external_ref=<simulation ID>`, and follow it until it ends.
+3. Only when it is `completed`: `POST /api/v1/lahars?external_ref=<lahar ID>`, with its Titan3D `id` in `source.simulation_id`.
+4. After a lost answer or a restart of Signals, repeat the step that was not confirmed, with the same ID and the same request. Nothing starts twice.
+
 ### What the user chooses
 
 | Step | API field | Notes |
@@ -482,7 +492,7 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 | Step | Request | Note |
 |---|---|---|
 | Preview | `POST /api/v1/lahars/preview` | Streams and starting points before a run. The first one of an area can take a minute, and may wait another minute for a different preview: give it a timeout of at least 3 minutes. `503` means busy, so try again. Start the first one with a button, not while the user types; later ones take seconds |
-| Submit | `POST /api/v1/lahars` | `202` with `id` |
+| Submit | `POST /api/v1/lahars?external_ref=<Signals ID>` | `202` with `id`: queued. `200`: submitted before, the existing lahar. `409`: the DEM or simulation is not ready, or the ID belongs to another request |
 | Follow | `GET /api/v1/lahars/{id}` | `progress.fraction` runs from 0 to 1. There is no simulated time, and there are no maps during the run |
 | Show | `GET /api/v1/lahars/{id}/result` | `409` until completed. `meta.flows` describes each lahar; `flows` has its cells |
 | Combine | `GET /api/v1/lahars/{id}/combined/{simulation_id}` | A lahar and any completed run whose flow reaches its area on one map: flow only, lahar only, both |
@@ -495,7 +505,7 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 
 ### What differs from simulations
 
-- **Lahars have no `external_ref`, so a retry can start a second one.** Put the Signals ID at the end of `name` (at most 120 characters). When an answer is lost, look for that name in `GET /api/v1/lahars`, newest first, and send the request again only when it is not there. Check the last pages after downtime in the same way.
+- **Safe retries need Titan3D 1.2.1.** Send `external_ref` with a lahar and act on the answers as in [Connecting to Titan3D](#6-connecting-to-titan3d): after a lost answer, send the same request with the same `external_ref` again. Simulations and lahars share these IDs, so a lahar needs its own, never the one of its simulation. To compare lists after downtime, use `GET /api/v1/lahars`. **1.2.0 ignores `external_ref` on lahars** and starts a second one, so require 1.2.1 (`version` in `GET /api/v1/health`).
 - **Check permission for the simulation too.** `source.simulation_id` and the combined map read another run. Titan3D does not know the users, so Signals must check that this user may see that run as well as the lahar.
 - **Keep a simulation in Titan3D while someone may still start a lahar from it,** or combine it with one. Copying its files to Signals is not enough. Once submitted, a lahar has its own copy of the deposit, so deleting the simulation then does no harm. For that pair the combined map keeps working too.
 - **Cancelling can take up to a minute,** because a running lahar finishes its search for streams first.
@@ -545,7 +555,7 @@ With lahars:
 - [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
 - [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
 - [ ] When both run in one go, the lahar is submitted only after the simulation is completed, and not at all if it fails.
-- [ ] A lahar whose submission lost its answer is found by its name and is not started twice.
+- [ ] A lahar whose answer is lost is sent again with the same `external_ref` and starts one lahar.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
 
@@ -553,4 +563,3 @@ With lahars:
 
 1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
 2. Where lahars go in Signals: a page of their own, or part of the Titan3D pages.
-3. Whether Titan3D should accept `external_ref` for lahars. It would remove the search by name.
