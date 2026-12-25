@@ -138,4 +138,4 @@ CI runs these checks on every pull request to `main`, with SQLite and MySQL. To 
 
 ## Credits and licence
 
-titan3d is released under the [MIT licence](LICENSE). Its calculation follows Titan2D, developed by the Geophysical Mass Flow Group at the University at Buffalo, whose [licence](backend/LICENSE-TITAN2D.txt) is included. Colour maps are by [Fabio Crameri](https://doi.org/10.5281/zenodo.1243862). [Titan2D and the titan3d model](wiki/Titan2D.md#references) lists the scientific references.
+titan3d is released under the [MIT licence](LICENSE). Its calculation follows Titan2D, developed by the Geophysical Mass Flow Group at the University at Buffalo, whose [licence](backend/LICENSE-TITAN2D.txt) is included. Its lahar zones follow [LaharZ](https://github.com/Keith1815/laharz) by Keith Blair, under the [Apache License 2.0](backend/LICENSE-LAHARZ.txt). Colour maps are by [Fabio Crameri](https://doi.org/10.5281/zenodo.1243862). [Titan2D and the titan3d model](wiki/Titan2D.md#references) lists the scientific references.

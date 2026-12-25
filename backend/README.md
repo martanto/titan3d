@@ -105,4 +105,4 @@ To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/
 
 ## Licence
 
-[MIT](https://github.com/martanto/titan3d/blob/main/LICENSE). The calculation follows Titan2D, whose [licence](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-TITAN2D.txt) is included. The licences of the web app's libraries are in the package.
+[MIT](https://github.com/martanto/titan3d/blob/main/LICENSE). The calculation follows Titan2D, whose [licence](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-TITAN2D.txt) is included. The lahar zones follow [LaharZ](https://github.com/Keith1815/laharz) by Keith Blair, under the [Apache License 2.0](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-LAHARZ.txt). The licences of the web app's libraries are in the package.

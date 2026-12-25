@@ -10,8 +10,8 @@ authors = [
 ]
 description = "Titan2D granular-flow simulations of volcanic mass flows in Python, with a web app, REST API and CLI"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE", "LICENSE-TITAN2D.txt"]
+license = "MIT AND Apache-2.0"
+license-files = ["LICENSE", "LICENSE-TITAN2D.txt", "LICENSE-LAHARZ.txt"]
 keywords = ["volcano", "modelling", "avalanche", "granular flow", "pyroclastic flow", "titan2d"]
 requires-python = ">=3.11"
 dependencies = [
