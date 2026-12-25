@@ -135,9 +135,11 @@ To map the [chance](Laharz.md#chance-maps) of each volume as well, add:
 uncertainty: {samples: 200}
 ```
 
+The flow types `pyroclastic` and `custom` have no published scatter, so they also need your own `section_factor` and [`area_factor`](API-Reference.md#uncertainty).
+
 **Save** in the Lahar tab writes such a file, and **Load** reads it.
 
-The folder holds the zones as GeoTIFF, GeoJSON and KML, the chance maps if you asked for them, the starting points, the streams, a summary, the settings and the log. The API Reference lists [every file](API-Reference.md#download-a-lahar-file). The command has no limit on the grid size: 25 million cells need about 1.6 GB of memory.
+The folder holds the zones as GeoTIFF, GeoJSON and KML, the chance maps if you asked for them, the starting points, the streams, a summary, the settings and the log. The API Reference lists [every file](API-Reference.md#download-a-lahar-file). The command has no limit on the grid size: 25 million cells need about 1.6 GB of memory, and chance maps up to 1 GB more.
 
 ### `titan3d init-config`
 

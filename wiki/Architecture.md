@@ -127,8 +127,9 @@ output/                       (project root, sibling to backend/; TITAN3D_OUTPUT
   runs/<run id>/              frames/NNNN.npz, grid.npz, maxima.npz, stats.json, meta.json,
                               summary.json, scenario.yaml, max_depth.tif, max_speed.tif,
                               inundation.geojson, inundation.kml, bundle_<N>.json.gz, run.log
-  runs/<lahar id>/            zones.tif, zones.geojson, zones.kml, points.geojson, streams.tif, summary.json,
-                              lahar.yaml, channels.npz, probability.tif, .geojson and .npz (with uncertainty),
+  runs/<lahar id>/            zones.tif, zones.geojson, zones.kml, zones.npz, points.geojson,
+                              proximal_zone.geojson (with a cone), streams.tif, summary.json, lahar.yaml,
+                              channels.npz, probability.tif, .geojson and .npz (with uncertainty),
                               titan3d.npz (copy of a deposit), combined/<run id>/, run.log
   logs/titan3d.log            rotating server log
   backups/                    portable database and artifact archives

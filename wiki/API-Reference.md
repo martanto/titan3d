@@ -1720,7 +1720,7 @@ Lahars wait in the same [queue](#queue) as simulations, but they are separate: t
 POST /api/v1/lahars/preview
 ```
 
-Shows the streams, the zone inside the energy cone and the starting points before you run a lahar. The first preview of an area takes the longest: about 10 seconds for 8 million cells and 50 seconds for 25 million. The server keeps the streams of the last three areas, so another cone, stream threshold or point takes 2 to 4 seconds. It calculates one preview at a time.
+Shows the streams, the zone inside the energy cone and the starting points before you run a lahar. The first preview of an area takes the longest: about 7 seconds for 8 million cells and 25 seconds for 25 million on a 20-thread CPU. The server keeps the streams of the last three areas, so another cone, stream threshold or point takes 1 to 4 seconds. It calculates one preview at a time.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
@@ -2045,9 +2045,10 @@ curl -H "Authorization: Bearer $TOKEN" --compressed -o zones.json "http://127.0.
 | `meta` | All of `summary.json`, and the size of the display grids |
 | `meta.flows[]` | One entry for each point and volume. With a [source](#source), `fraction` is the share of the deposit |
 | `meta.volumes[]` | Area that all lahars of one volume cover together. With a source, there is one entry for each `fraction`, and `volume_m3` is the sum of its lahars |
+| `meta.sections` | `true` when the lahar has [cross-sections](#get-a-cross-section). Missing in lahars that a version before 1.3.0 calculated |
 | `meta.uncertainty` | With [uncertainty](#uncertainty): the samples, the factors of error, the area of each volume with a chance of at least 5, 50 and 95%, and for each entry of `meta.flows` the share of its samples that the edge of the terrain cut off. Else null |
 | `flows[]` | The cells of each entry of `meta.flows`, in the same order: 32-bit whole numbers, compressed as in [Decode grids](#decode-grids). Cell `k` is in row `k // nx`, from the south, and column `k % nx` |
-| `chance[]` | With uncertainty: one 8-bit grid for each entry of `meta.volumes`, with the largest chance in each display cell in whole percent, rounded down. Else null |
+| `chance[]` | With uncertainty: one 8-bit grid for each entry of `meta.volumes`, with the largest chance in each display cell in whole percent, rounded down, but at least 1 where any sample came. Else null |
 
 **Errors**
 
@@ -2065,6 +2066,8 @@ GET /api/v1/lahars/{job_id}/section
 Returns the valley at one cell of a lahar's channel: the ground along the three lines that LaharZ fills there, and how far each volume fills them. **The level only sets the width of the zone. It is not a forecast of the flow depth.**
 
 Give either a place or a distance along the channel. A place moves to the nearest channel cell. Where channels have joined, the section belongs to the nearest starting point upstream; `points` lists all of them.
+
+The first request for a lahar takes about 2 seconds on a large grid, and later ones less than 0.1 seconds. The server keeps only the last lahar in memory.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
@@ -2889,7 +2892,7 @@ The chance covers the scatter of the two LaharZ equations only: not the volume, 
 | `section_factor` | number or null | `null` | ≥ 1, ≤ 10 | Factor of error of the cross-section, for one standard deviation. Null: the published one, 2.2 for `lahar` and 2.8 for `debris` |
 | `area_factor` | number or null | `null` | ≥ 1, ≤ 10 | Factor of error of the covered area, for one standard deviation. Null: the published one, 1.9 for `lahar` and 2.1 for `debris` |
 
-Set both factors or neither. No scatter is published for `pyroclastic`, so it needs both, and so does `custom`. The published factors come from Griswold and Iverson (2008).
+Set both factors or neither. No scatter is published for `pyroclastic`, so it needs both, and so does `custom`; without them, the request gets `422`. The published factors come from Griswold and Iverson (2008).
 
 ## Response objects
 

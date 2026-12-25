@@ -102,7 +102,7 @@ uv run pytest
 - **The real-terrain test** needs Semeru tiles in `dem/` and `TITAN3D_REAL_DEM=1`.
 - **The LaharZ comparison on full Semeru tiles** also needs `TITAN3D_REAL_DEM=1`, and the results of the original program: set `TITAN3D_DEMNAS_DIR` to the folder of the tiles and run `uv run python tests/build_laharz_reference.py --demnas` once.
 
-CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It also checks lint, formatting and types, checks that the committed API types are current, and builds the web app. On 25 December 2026, 884 tests passed locally and 56 were skipped: those that need MySQL or the full Semeru tiles.
+CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It also checks lint, formatting and types, checks that the committed API types are current, and builds the web app. For version 1.3.0, on 25 December 2026, 932 tests passed in CI and 8 were skipped, because they need the real Semeru tiles.
 
 ## Detailed reports
 

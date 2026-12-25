@@ -28,6 +28,8 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`, or `TITAN3D_MAX_LAHAR_CELLS` for lahars; `titan3d run` and `titan3d lahar run` have no limit. |
 | "No stream leaves the energy cone inside this area" | Use a larger area, a higher H/L or a lower stream threshold, or set your own starting points. |
 | "… lahars reach the edge of the terrain" | Their zones are too small. Use a larger area or DEM. |
+| "… of the lahars behind the chance reach the edge of the terrain" | The chance near the edge can be too low, and beyond it nothing is known. Use a larger area or DEM. |
+| "No scatter is published for flow_type …" | Enter your own factors of error for the section and the covered area, or turn the uncertainty off. |
 | "A version before 1.3.0 calculated this lahar and did not keep its channels" | Press **Run again** to get its cross-sections. The zones stay the same. |
 | "These coordinates are not longitude and latitude" | The file with points does not name its coordinate system. Enter its EPSG code, for example 32749 for UTM zone 49S. |
 | "Smaller than 100,000 m³: …" | The lahar coefficients come from larger lahars. Read these zones with care, or raise the smallest lahar. |

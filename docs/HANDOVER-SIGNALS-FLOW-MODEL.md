@@ -1,27 +1,34 @@
-# Handover: Titan3D flow models in the Signals Setup page
+# Handover: Titan3D flow models and lahars in Signals
 
-For whoever builds `/dashboard/titan3d/setup` in Signals (worktree `D:/Projects/signals/.worktrees/design-mockups`,
-branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 2026.
+For whoever builds the Titan3D pages (`/dashboard/titan3d`) and their backend in Signals (worktree `D:/Projects/signals/.worktrees/design-mockups`,
+branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 2026 for Titan3D 1.3.0.
 
-**This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
-the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
+**Install [Titan3D 1.3.0](https://github.com/martanto/titan3d/releases/tag/v1.3.0)** (`uv tool install --python 3.14 titan3d`), and read `version` in `GET /api/v1/health` to check what runs:
 
-**Install [1.3.0](https://github.com/martanto/titan3d/releases/tag/v1.3.0).** [Lahars](#8-lahars) need at least 1.2.1, because 1.2.0 has them without safe retries.
-Versions before 1.2.0 also have a security bug: a crafted DEM upload can read other raster files on the server.
+| Signals uses | Needs at least |
+|---|---|
+| Simulations, access tokens, safe retries, maps during a run | 1.1.0 |
+| [Lahars](#8-lahars) with safe retries | 1.2.1. 1.2.0 has lahars, but ignores their `external_ref` |
+| [Chance maps, cross-sections, points from a file, lahar settings as YAML](#new-in-130) | 1.3.0 |
 
-**Corrected in this update**
+Do not run a version before 1.2.0: a crafted DEM upload can read other raster files on the server.
 
-- Second order runs with every friction law in Titan3D, not only Coulomb.
-- Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
-- The Numerics section stays for both engines.
-- New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
-- New in 1.3.0: [chance maps, cross-sections and starting points from a file](#new-in-130) for lahars. All are optional, and a client for 1.2.1 keeps working.
-- New in 1.2.1: `external_ref` for lahars, so a lost answer never starts a second one.
-- New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
-- New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
+**Where Signals stands**
 
-This document covers the Setup page, the connection to Titan3D, and lahars. For the requests the Signals backend sends, with every field, default and
-response, use the **[API Reference](../wiki/API-Reference.md)**.
+| Part | State at `b755cac4` |
+|---|---|
+| Setup, Runs, Results and Guide for simulations | Built as a mockup with recorded data, for Titan3D 1.1.0. Its scenarios also pass against 1.3.0; see [The mockup](#3-the-mockup) |
+| Signals backend: connection, token, storage, permissions | Not started. See [Connecting to Titan3D](#6-connecting-to-titan3d) |
+| Lahars, including everything new in 1.3.0 | Not started, no design yet. See [Lahars](#8-lahars) |
+
+**Changed in this update**
+
+- Section 3 now describes the mockup. The list of changes to the old prototype is gone, because they are made.
+- [New in 1.3.0](#new-in-130) says how to offer, show and store each new lahar feature.
+- [Done when](#10-done-when) separates the finished pages from the backend and lahars.
+
+This document covers the pages, the connection to Titan3D, and lahars. For the requests the Signals backend sends, with every field, default and
+response, use the **[API Reference](../wiki/API-Reference.md)**. In Signals, `assets/titan3d-mockups/live/API-INTEGRATION.md` maps each page to a request; it covers 1.1.0, so it has no lahars.
 
 ## 1. The decision
 
@@ -32,15 +39,12 @@ Two programs run the calculations:
 | **Titan3D** | `titan2d-method` | Single-phase flow, by default | Nothing extra; runs on any platform |
 | **Original Titan2D 4.2.0** | `titan2d` | Two-phase flow. Optional for other single-phase runs, to compare | Docker and the Titan2D runtime on the server |
 
-The prototype still mirrors Titan3D 0.2.1. Two of its four choices are out of date:
+Original Titan2D is an engine, not a flow model: it runs several flow models. The old "Titan2D-compatible" choice is gone, because its calculation is now
+the default single-phase engine.
 
-- **Titan2D-compatible is gone.** Its calculation is now the default single-phase engine, with vents, Voellmy, second order and
-  an adaptive mesh. The solver that "Single-phase" used to mean was removed.
-- **Original Titan2D is an engine, not a flow model.** It runs several flow models.
+## 2. Interface
 
-## 2. Proposed interface
-
-Keep the current radio cards. Split the one list into two questions: what flows, and what calculates it.
+Two sets of radio cards ask two questions: what flows, and what calculates it. The mockup has them.
 
 ```
 Flow model
@@ -58,8 +62,7 @@ Calculated by
 
 Show the second engine card only when the server can run it; see [Runtime status](#5-runtime-status).
 
-Friction law stays in **Material**, as a third option next to Coulomb and Voellmy. Discharge lines and points go in a
-new optional section, **Measurements**, after Time.
+The friction law is in **Material**. Discharge lines and points are in an optional section, **Measurements**, after Time.
 
 ### One rule for the engine
 
@@ -97,52 +100,31 @@ Two-phase flow always uses Coulomb friction.
 - **Second order with vents** can crash the original Titan2D. The API accepts it, so show a warning. Titan3D does not have this problem.
 - **Rules the friction law fixes itself** are sent as `stopping: none`. Pouliquen–Forterre rejects any other value.
 
-## 3. Changes to the prototype
+## 3. The mockup
 
-### `scenario.ts`
+The mockup (`frontend/src/features/titan3d/`) follows the rules in sections 2, 4 and 5. It replays recorded runs and never calls a solver.
 
-Replace `Solver` with two fields:
-
-```ts
-export type FlowModel = 'single-phase' | 'two-phase';
-export type Engine = 'titan3d' | 'titan2d';
-```
-
-| Now | Change |
+| File | Holds |
 |---|---|
-| `SOLVERS`, `isTitan2D`, `CONFLICTS`, `solverConflicts`, `withSolver` | Rules by flow model, friction law and engine, following the table above |
-| `rheology: 'coulomb' \| 'voellmy'` | Add `'pouliquen-forterre'` |
-| `earthPressure` | Remove the control. Derive it on export: Coulomb and two-phase `savage-hutter`, Voellmy and Pouliquen–Forterre `hydrostatic`. **The current initial draft, Voellmy with Savage–Hutter, is rejected by the API** |
-| `numerics.cfl`, `h_dry`, `precision`, `amr_gradient`, `amr_buffer`, `amr_regrid_every`, `amr_coarsen_delay` | Remove. They belong only to Titan3D's own two-phase solver, which this page does not offer. Single-phase runs are rejected when they differ from the defaults |
-| — | Add `n_jobs: number \| null`, for both engines; see [CPUs](#cpus) |
-| — | Add `measurements` to `Draft` and to `Section`, so that `validateDraft` can point to its fields |
-| `numerics.backend` | Titan3D engine only. The adaptive mesh needs `numba` |
-| `reference.length`, `height`, `cellsAcross` | Keep. The scales apply to both engines, cells across only to the original |
-| — | Add `order: 'first' \| 'second'` and `stopping: 'none' \| 'drag-based' \| 'static-friction'` |
-| `twoPhase.*` fields | Show as fixed values, not inputs; see below |
-| `LIMITS.dx` from 10 m, `titan2dDx` | One limit, 2.5 m to 500 m, for every choice. Offer the 5 m preset always and remove the `spacing` conflict |
-| `estimate()` | Remove `n.cfl`: Titan3D now uses a fixed Courant number of 0.25. Remove the two-phase and `float32` branches |
-| Vents hold half of the enclosing cylinder | Vents now fall linearly to zero by default, so the volume is **¼ · π R² · influx · duration**; ½ only with `profile: constant` |
-| Vents removed for the Titan2D engines (`vents` conflict) | Remove the conflict for single-phase; keep it for two-phase |
-| `savageHutter`, `float64`, `defaultStep` conflicts | Remove; their settings are gone |
-| Cylinder only for the Titan2D engines (`paraboloid` conflict) | Remove; every choice has cylinders |
+| `scenario.ts` | Rules by flow model, friction law and engine; limits; volumes; the local estimate; `restoreDraft`, which converts old drafts |
+| `config.ts` | Reads and writes Titan3D's YAML, and refuses fields it does not know |
+| `capabilities.ts` | Engines, CPUs and limits of the server. **It has no `max_lahar_cells` yet** |
+| `services.ts` | `TitanServices`, the only way the pages get data. A real adapter replaces the demo here |
+| `solver-format.ts` | Decodes `/result`, `/frames/{k}/map` and `/preview` of simulations. Lahars use the same compression |
+| `contract.test.ts` | Compares the rules with a running Titan3D |
 
-New source fields:
+**Checked on 25 December 2026 against Titan3D 1.3.0:** the contract test passes, so both accept the same scenarios and agree on volume, cells and memory. The other tests of the feature pass too.
+No page needs a change for 1.3.0, because the scenario format and the answers of `/simulations` are the same as in 1.1.0.
 
-| Field | On | Range | Meaning |
-|---|---|---|---|
-| `radius_minor` | piles, vents | above 0, up to 10,000 m (vents 5,000 m), or null | Second radius of an ellipse; null means circular |
-| `orientation_deg` | piles, vents | 0 to below 360° | Direction of the first radius, clockwise from north |
-| `speed`, `direction_deg` | piles, as on vents | 0 to 200 m/s, 0 to below 360° | Initial velocity |
-| `profile` | vents | `linear-decay` (default), `constant` | `constant` is Titan3D only |
+Still to do on these pages:
 
-For an ellipse, use `π · radius · radius_minor` in every volume.
+- Connect `TitanServices` to the Signals backend, and remove the demo runs and the **Prototype** menu.
+- Add a state for a token that Titan3D refuses (`401`).
+- Use `POST /api/v1/scenarios/estimate?preflight=true` before submitting. The local `estimate()` does not check the terrain.
 
-When a `constant` vent moves to the original engine its volume halves. Ask, and offer to double the influx (limit 50 m/s) or keep it.
+### Scenario format
 
-### `config.ts`
-
-`numerics.coulomb_reference` and `numerics.native_titan2d` no longer exist, and Titan3D rejects unknown fields. The new form:
+The page and the API use the same fields:
 
 ```yaml
 schema_version: 1
@@ -157,7 +139,7 @@ material:
   rheology: coulomb          # or voellmy, pouliquen-forterre
   phi_bed_deg: 24
   phi_int_deg: 34
-  earth_pressure: savage-hutter
+  earth_pressure: savage-hutter   # hydrostatic with voellmy and pouliquen-forterre
   curvature: true
   stopping: none
 numerics:
@@ -173,73 +155,10 @@ t_end: 300
 output_every: 2
 ```
 
-`importScenario` does the opposite of Titan3D: its zod schema **drops** unknown fields without a message. Make every object
-strict. Otherwise a file with a field this page does not know, such as `material.bed_classes`, loads and then runs a different scenario.
+- **Vent volume:** ¼ · `π · radius · radius_minor · influx · duration` with `profile: linear-decay`, the default, and ½ with `constant`.
+- **Constant vents run only in Titan3D.** Moving one to the original engine halves its volume, so the page asks first.
 
-### Saved scenarios and sample data
-
-Titan3D does not read the old YAML form, and does not need to. The browser does need to convert drafts: since R7 it keeps two,
-the saved one (`STORAGE_KEY`) and the working one (`WORK_KEY`). Both go through `restoreDraft`, so convert there.
-
-| Old `solver` | Flow model | Engine |
-|---|---|---|
-| `standard`, `titan2d-compatible` | Single-phase | Titan3D |
-| `titan2d-original` | Single-phase | Original |
-| `pitman-le` | Two-phase | Original |
-
-- **Vents:** give each old vent `profile: constant`. Without it, it becomes a falling vent with half the volume the user saw.
-- **Two-phase with vents:** keep the draft and show the conflict; do not remove the vents silently.
-- **Remove the old fields** (`solver`, `twoPhase`, `earthPressure`, the unused `numerics`). `restoreDraft` now copies everything it finds.
-
-The recorded Semeru run is Voellmy with Savage–Hutter, which Titan3D no longer accepts. `createDemoServices` loads it through
-`importScenario`, so stricter rules would break Overview, Runs and Results. Load `recorded-configuration.json` through a separate
-converter for old runs. Leave the downloadable `scenario.yaml` as it is: it records what was run.
-`sample-runs.ts` also needs the new fields in place of `solver: 'pitman-le'`.
-
-### Components and copy
-
-| File | Change |
-|---|---|
-| `SolverChoice.tsx` | Two radio groups, engine reasons, runtime status, fixed two-phase values |
-| `SetupPhysics.tsx` | Material: third friction law, stopping rule; no earth pressure. Numerics, for both engines: order, CPUs, reference scales. Titan3D adds kernels and adaptive mesh; the original adds cells across. No Courant number, dry threshold or precision |
-| `SetupRelease.tsx` | Vents allowed except with two-phase; second radius, orientation, pile speed, vent profile; one solid fraction for all piles, also for a pile added later |
-| New `SetupMeasurements.tsx` | Discharge lines and points |
-| `SetupTab.tsx`, `SetupInspector.tsx` | Map tools for a line and a point, next to `source` and `extent` |
-| `use-scenario.ts` | Changing the terrain also clears lines and points. Removing one offers **Undo**, as for a source |
-| `setup-summary.ts` | Section order and summaries, including Measurements; `setupSections` no longer hides Numerics |
-| `services.ts` | Add `getCapabilities()` to `TitanServices`, with demo answers for runtime ready and missing |
-| `RunInspector.tsx` | **Run again** disabled, with the reason, when the run needs an engine that is not available |
-| `ResultParameters.tsx`, `sample-runs.ts` | Engine, order, stopping rule; remove settings that no longer exist |
-| `en.json` | Text below. Remove `solvers.titan2d-compatible`, `setup.pilesOnly`, and the texts of removed conflicts. Keep `setup.coulombOnly` for two-phase |
-| `en.json`, `guide.ts` (Guide) | Cylinder piles no longer need "the two Titan2D models". Resistance names two laws; add Pouliquen–Forterre |
-| `model.test.ts`, `services.test.ts` | The four-solver tests become engine-rule tests |
-| `docs/Frontend.md` | "**Flow model** offers the solver's four valid combinations", "Numerics (hidden for the Titan2D engines…)", and the version 0.2.1 |
-
-Suggested copy:
-
-| Where | Text |
-|---|---|
-| Two-phase, engine reason | Two-phase flow runs only in the original Titan2D. |
-| Conflict, two-phase and another friction law | Two-phase flow uses Coulomb friction. |
-| Conflict, two-phase and vents | Two-phase flow releases from piles only. Vents are set aside until you choose single-phase again. |
-| Conflict, two-phase and measurements | Lines and points are for single-phase flow only. They are set aside until you choose single-phase again. |
-| Conflict, two-phase and initial speed | Titan2D starts two-phase piles at a wrong speed. Speeds are set to 0. |
-| Conflict, two-phase and solid fractions | Titan2D uses one solid fraction for every pile. Choose one value. |
-| Conflict, several moving piles | The original Titan2D ignores initial speed when there are several piles. Speeds are set to 0. |
-| Conflict, late vents only | The original Titan2D stops at once when nothing is released at 0 s. Add a pile, or start a vent at 0 s. |
-| Conflict, original and second order (not Coulomb) | The original Titan2D has second order for Coulomb friction only. First order is used. |
-| Conflict, two-phase and second order | Two-phase flow is first order. |
-| Conflict, two-phase and stopping rule | Stopping rules are for single-phase flow only. The rule is turned off. |
-| Conflict, original and static friction | The original Titan2D has no static friction. The stopping rule is turned off. |
-| Conflict, original and corrected depth gradient | The original Titan2D counts the depth gradient twice. |
-| Conflict, original and adaptive mesh | The original Titan2D always uses its own mesh. This setting is turned off. |
-| Conflict, original and curvature off | The original Titan2D always uses bed curvature. It is turned on. |
-| Conflict, original and constant vents | Vents in the original Titan2D fall to zero, which halves the volume. Double the influx, or keep it? |
-| Warning, original, second order and vents | The original Titan2D can crash with vents in second order. |
-| Runtime missing, scenario needs it | The original Titan2D is not ready on this server. Use Titan3D instead, or ask an administrator to run `titan3d titan2d setup`. |
-| CPUs, help | The server has {total}; two stay free for other work. |
-
-## 4. New inputs
+## 4. Inputs and their rules
 
 ### Two-phase
 
@@ -340,7 +259,7 @@ Read `GET /api/v1/capabilities` when Setup opens and when the window gets focus.
 ```
 
 `limits` belongs to the server and an administrator can change it, so do not copy the numbers into Signals. Use `max_cells` for the warning about
-the grid size, in place of the fixed limit in the prototype.
+the grid size of a simulation, and `max_lahar_cells` for that of a lahar.
 
 When `titan2d` is not available:
 
@@ -419,7 +338,8 @@ Delete a run in Titan3D only after copying it, and only when Signals has checked
 Signals depends on this API, so test it automatically:
 
 - Generate the types from [`backend/openapi.json`](../backend/openapi.json) of the version you run, and fail the build when they no longer fit.
-- Import the YAML that Signals exports into Titan3D 1.1.0, with `POST /api/v1/scenarios/import`: each friction law in both engines, and two-phase.
+- Run `contract.test.ts` with `TITAN3D_URL` set to the API of the version you use, such as `http://127.0.0.1:8020/api/v1`. Without that variable it is skipped. It sends scenarios to `POST /api/v1/scenarios/import`: each friction law in both engines, and two-phase.
+- Do the same for lahars, with `POST /api/v1/lahars/import` (from 1.3.0).
 - Test the answers in the table above, and a renewal whose answer is lost.
 
 ## 7. Edge cases
@@ -481,8 +401,9 @@ To run both in one go, the Signals backend does this:
 | Step | API field | Notes |
 |---|---|---|
 | Terrain and area | `dem_id`, `domain`, `dx` | `dx: null` uses the resolution of the DEM. Larger cells lose channels |
-| Where lahars start | `energy_cone`, `points` or `source` | A cone from the summit, up to 50 clicked points, or the deposit of a completed Titan3D run. `source` excludes the other two and `volumes_m3`, and needs `domain.center_lon` and `center_lat` |
+| Where lahars start | `energy_cone`, `points` or `source` | A cone from the summit, up to 50 points (clicked, or [from a file](#points-and-settings-from-a-file)), or the deposit of a completed Titan3D run. `source` excludes the other two and `volumes_m3`, and needs `domain.center_lon` and `center_lat` |
 | How large they are | `volumes_m3`, or `source.fractions` and `bulking_factor` | 1 to 6. The default fractions (10, 25, 50%) and factor (1.0) are **examples, not measured values**: say so beside the fields |
+| Uncertainty (1.3.0) | `uncertainty` | Off by default. See [chance maps](#chance-maps) |
 | Flow type | `flow_type` | `lahar`, `debris`, `pyroclastic` or `custom` with `c1` and `c2` |
 | Advanced | `diagonal`, `flow_directions`, `stream_threshold`, `sea_level_m`, `level_step_m` | Keep the defaults, folded away |
 
@@ -511,21 +432,51 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 - **Keep a simulation in Titan3D while someone may still start a lahar from it,** or combine it with one. Copying its files to Signals is not enough. Once submitted, a lahar has its own copy of the deposit, so deleting the simulation then does no harm. For that pair the combined map keeps working too.
 - **Cancelling can take up to a minute,** because a running lahar finishes its search for streams first.
 - **A DEM with lahars cannot be deleted** (`409`), as with simulations.
-- **Copy the results** when a lahar is completed: `artifacts`, `/result`, and the combined map with its four files if the user made one.
+- **Copy the results** when a lahar is completed (cross-sections [stay in Titan3D](#cross-sections)): `artifacts`, `/result`, and the combined map with its four files if the user made one.
 
 ### New in 1.3.0
 
-| Feature | Request | Note |
-|---|---|---|
-| Chance maps | `uncertainty: {"samples": 200}` in `POST /api/v1/lahars` | Maps the chance that a lahar of each volume covers a place. `/result` then has `meta.uncertainty` and `chance`, one grid per volume; the files are `probability.tif` and `probability.geojson`. `pyroclastic` and `custom` also need `section_factor` and `area_factor` |
-| Cross-section | `GET /api/v1/lahars/{id}/section` with `lon` and `lat`, or `point` and `distance_km` | The valley at one place on a channel, with the level, width and section of each volume. `409` for a lahar calculated before 1.3.0: offer to run it again |
-| Points from a file | `POST /api/v1/lahars/points` | Reads GeoPackage, GeoJSON or CSV and returns longitude and latitude for `points`. If the answer has `needs: "layer"` or `"epsg"`, ask the user and send the file again |
-| Settings as YAML | `POST /api/v1/lahars/import` and `/export` | An import with mistakes answers `200` with `ok: false` and a list of `errors` |
+All of it is optional, and a client for 1.2.1 keeps working. Titan3D before 1.3.0 refuses a lahar with `uncertainty` (`422`), so check the version before you offer it.
 
-- **Label the chance:** it is the chance that the ground is covered **if** a lahar of that volume starts, not the chance that a lahar happens. It covers the scatter of the LaharZ equations only.
-- **Label the level:** it only sets the width of the zone. It is not a forecast of the flow depth.
-- **A chance map takes longer:** 270 starting points and 3 volumes on Semeru took about 3 minutes. Send the option only when the user asks for it.
-- **Old retries stay safe:** a lahar submitted to 1.2.1 and sent again to 1.3.0 with the same `external_ref` gives `200` and the existing lahar.
+| Feature | Request | Fails with |
+|---|---|---|
+| [Chance maps](#chance-maps) | `uncertainty` in `POST /api/v1/lahars` | `422`: `pyroclastic` or `custom` without own factors |
+| [Cross-section](#cross-sections) | `GET /api/v1/lahars/{id}/section` | `409`: not completed, or calculated before 1.3.0. `422`: unknown starting point, or not exactly one of a place and a distance |
+| [Points from a file](#points-and-settings-from-a-file) | `POST /api/v1/lahars/points` | `413`: more than 10 MB. `422`: damaged, no points, or more than 50 |
+| [Settings as YAML](#points-and-settings-from-a-file) | `POST /api/v1/lahars/import` and `/export` | `400`: more than 256 KB, or not UTF-8. Mistakes in the settings answer `200` with `ok: false` and `errors` |
+
+**Old retries stay safe:** a lahar submitted to 1.2.1 and sent again to 1.3.0 with the same `external_ref` gives `200` and the existing lahar.
+
+#### Chance maps
+
+A chance map shows, for each volume, how often many lahars with the published scatter of the LaharZ equations cover a place. [Chance maps](../wiki/Laharz.md#chance-maps) explains the method.
+
+- **Send** `"uncertainty": {"samples": 200}`; 50 to 1,000 are allowed. `lahar` and `debris` have published factors. `pyroclastic` and `custom` need both `section_factor` and `area_factor`, from 1 to 10: ask the user, and do not fill in a value.
+- **Show** `chance` in `/result`: one 8-bit grid per entry of `meta.volumes`, in whole percent. It is null without uncertainty. `meta.uncertainty` has the samples, the factors, and the area with a chance of at least 5, 50 and 95%.
+- **Show one volume at a time,** with one colour from light to dark and lines at 5, 50 and 95%. The chance counts all starting points together, so a filter by point does not apply to it.
+- **Label it** as the chance that the ground is covered **if** a lahar of that volume starts. It is not the chance that a lahar happens. It leaves out the uncertainty of the volume, the terrain and the path, and it has not been compared with real lahars.
+- **It takes longer.** 270 starting points and 3 volumes on Semeru took about 3 minutes, and up to 1 GB more memory. Turn it on only when the user asks for it.
+- **Files:** `probability.tif` (one band per volume) and `probability.geojson`. They are in `artifacts`, so Signals copies them with the rest.
+
+#### Cross-sections
+
+A cross-section shows the valley at one place on a lahar's channel, with the level, width and area that each volume fills. [Cross-sections](../wiki/Laharz.md#cross-sections) explains it.
+
+- **Offer it when `meta.sections` in `/result` is true.** Lahars from before 1.3.0 do not have that field: offer **Run again** instead.
+- **Ask for a place** with `lon` and `lat`, for a click on the map, or for `point` and `distance_km`, for a slider along the channel. A click moves to the nearest channel cell; `moved_m` says how far.
+- **Draw** `lines[]`: ground against distance, negative to the left. The line across the channel comes first. With `diagonal: laharz` no line may have `across: true`; say so.
+- **A `level` can be missing:** with `status: before` the lahar ended upstream, and its numbers are null.
+- **Label it:** the level only sets the width of the zone. It is **not a forecast of the flow depth**.
+- **It needs the lahar in Titan3D.** No downloadable file holds the channels, so copying the results is not enough. Keep the lahar there while users may open cross-sections, or save the answers they need. While Titan3D is offline, say that cross-sections are not available.
+- **Pass each request through the Signals backend,** which checks that the user may see the lahar. The first one for a lahar takes about 2 seconds on a large grid, the next ones less than 0.1 seconds. Do not send one for every movement of a slider.
+
+#### Points and settings from a file
+
+- **Points:** send a GeoPackage, GeoJSON or CSV file. The answer has names, longitudes and latitudes, ready for `points`. Titan3D does not keep the file.
+- **If `needs` is `"layer"` or `"epsg"`,** `points` is empty. Ask the user for the layer (from `layers`) or the EPSG code, and send the file again with it.
+- **If `skipped` is above 0,** say how many features had no point.
+- **Check the points against the area.** Titan3D reads them without knowing the terrain, so a point can lie outside it.
+- **Settings:** `/import` reads a `lahar.yaml` and returns the complete request in `lahar`. The DEM or simulation that it names may not exist on this server: let the user choose another and keep the other settings. `/export` gives the file for a request.
 
 ### Other changes in 1.2.0
 
@@ -534,38 +485,45 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 - The scenario format and the answers of `/simulations` stay the same, so a client for 1.1.0 keeps working. `/capabilities` has one new field, `limits.max_lahar_cells`.
 - Before updating the server, read [Upgrade to 1.2](../deploy/README.md#upgrade-to-12).
 
-## 9. Also ready, not in the prototype
+## 9. Also in the API
 
-- **Material map**: bed friction per surface class, Coulomb only. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
-- **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume, frames and a rough run time. Prefer it to the copy in `estimate()`, whose time step is out of date. With `preflight=true` it also checks the terrain, the engine and the CPUs.
+- **Material map**: bed friction per surface class, Coulomb only. The mockup has it. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
+- **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume, frames and a rough run time. With `preflight=true` it also checks the terrain, the engine and the CPUs. Lahars have no estimate; their [preview](#requests) shows what will run.
 - **Defaults**: `/api/v1/scenarios/default`. The API default is Coulomb 24°/34°.
 
 ## 10. Done when
 
-- [ ] Flow model shows two cards. Engine shows two cards, or only Titan3D when the original is not available. Titan2D-compatible is gone.
-- [ ] Two-phase forces the original engine, asks first, and is named on the page.
-- [ ] Two-phase refuses other friction laws, vents, lines, points, initial speed and different solid fractions, and shows the four fixed material values.
-- [ ] A new draft exports YAML that Titan3D 1.1.0 imports, with each friction law in both engines, and in two-phase.
-- [ ] Vent volumes use ¼ for a falling rate and ½ for a constant one.
-- [ ] A draft saved by the current prototype opens with the same released volume, from both storage keys.
-- [ ] Importing a YAML file with an unknown field fails with a message.
-- [ ] Overview, Runs and Results still show the recorded run.
-- [ ] CPUs offers Automatic and 1 to the server's limit, and a `422` shows at the field.
+### Pages for simulations
+
+Ticked: the mockup has it, with recorded data.
+
+- [x] Flow model shows two cards. Engine shows two cards, or only Titan3D when the original is not available. Titan2D-compatible is gone.
+- [x] Two-phase forces the original engine, asks first, and is named on the page.
+- [x] Two-phase refuses other friction laws, vents, lines, points, initial speed and different solid fractions, and shows the four fixed material values.
+- [x] A new draft exports YAML that Titan3D imports, with each friction law in both engines, and in two-phase (checked with 1.3.0).
+- [x] Vent volumes use ¼ for a falling rate and ½ for a constant one.
+- [x] A draft saved by the old prototype opens with the same released volume, from both storage keys.
+- [x] Importing a YAML file with an unknown field fails with a message.
+- [x] Overview, Runs and Results show a recorded run.
+- [x] CPUs offers Automatic and 1 to the server's limit, and a number above it shows at the field.
+- [x] Vents, lines and points return after switching to two-phase and back.
+- [x] Results show "Not reached" and negative discharge correctly.
+- [x] A running, a failed and a cancelled run show the map of their newest state, with a steady colour scale.
+- [ ] Runtime ready and runtime missing are both checked, in light and dark, desktop and phone.
+
+### Connection
+
 - [ ] The Signals backend checks who owns a run, and the browser never receives the token or the address of Titan3D.
 - [ ] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
-- [ ] The grid limit comes from `/capabilities`, and a larger grid shows a message before submitting.
+- [ ] The grid limits come from the server's `/capabilities`, and a larger grid shows a message before submitting.
+- [ ] A `422` from submitting shows in the form, and the draft stays.
 - [ ] Without a token, Signals works with a local Titan3D and shows no token warning.
 - [ ] The token renews itself, also after a lost answer, and an administrator is warned 14 days before it ends.
 - [ ] While Titan3D is stopped, runs keep their last status and are not shown as failed. They continue to update when it is back.
-- [ ] A running, a failed and a cancelled run show the map of their newest state, with a steady colour scale.
 - [ ] Results of a completed run still open in Signals after the run is deleted in Titan3D.
 - [ ] The contract test runs automatically.
-- [ ] Vents, lines and points return after switching to two-phase and back.
-- [ ] A `422` from submitting shows in the form, and the draft stays.
-- [ ] Results show "Not reached" and negative discharge correctly.
-- [ ] Runtime ready and runtime missing are both designed, in light and dark, desktop and phone.
 
-With lahars:
+### Lahars
 
 - [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
 - [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
@@ -573,9 +531,17 @@ With lahars:
 - [ ] A lahar whose answer is lost is sent again with the same `external_ref` and starts one lahar.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
-- [ ] If Signals shows them: a chance map says "if a lahar starts", and a cross-section says that the level is not a flow depth.
+
+If Signals offers the features of 1.3.0:
+
+- [ ] They are hidden or disabled, with the reason, when the server runs an older version.
+- [ ] A chance map says "if a lahar starts", and pyroclastic and custom flows ask for both factors.
+- [ ] A cross-section says that the level is not a flow depth. A lahar from before 1.3.0 offers **Run again** instead.
+- [ ] A file of points that needs a layer or an EPSG code asks for it, and points outside the area are named.
 
 ## 11. Still open
 
 1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
 2. Where lahars go in Signals: a page of their own, or part of the Titan3D pages.
+3. Which features of 1.3.0 Signals offers first.
+4. How long lahars stay in Titan3D, because cross-sections and later combined maps need them there.

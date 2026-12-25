@@ -20,7 +20,7 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Installation](Installation.md) | Install, update, add the original Titan2D engine |
 | [User guide](User-Guide.md) | Prepare terrain, run simulations, read results and output files |
 | [Titan2D model](Titan2D.md) | Understand the equations, engines, parameters, calibration and limits |
-| [Lahar zones](Laharz.md) | Understand the LaharZ method, its coefficients and limits, and how to combine it with a Titan3D run |
+| [Lahar zones](Laharz.md) | Understand the LaharZ method, its coefficients and limits, [chance maps](Laharz.md#chance-maps), [cross-sections](Laharz.md#cross-sections), and how to combine it with a Titan3D run |
 | [Material map](Material-Map.md) | Build a map with one friction angle per surface type, without GIS software |
 | [Colima example](Colima-Example.md) | Try a complete case |
 | [Troubleshooting](Troubleshooting.md) | Fix a problem, or find an answer to a common question |

@@ -76,6 +76,7 @@ They give these limits:
 | Water runs to | `laharz`: lowest neighbour | See [below](#differences-from-laharz-214) |
 | Sea level | 0 m | Lahars stop at ground of this height or lower |
 | Level step | 1 m | How far the level rises at each step while a section fills |
+| Uncertainty | Off | Also makes [chance maps](#chance-maps), from 200 lahars per point and volume |
 
 The [API Reference](API-Reference.md#lahar-fields) has every field with its limits.
 
@@ -101,7 +102,7 @@ We found no published factors for the pyroclastic coefficients, so titan3d asks 
 - **Only the scatter of the two equations counts.** The volume, the DEM, the starting points and the path of the lahar stay fixed, so the real uncertainty is larger.
 - **The edge of the terrain lowers the chance near it.** Large samples run further than the zone, so they need a larger area. titan3d warns when the edge cuts samples off; beyond it, the chance is unknown.
 
-For 270 starting points and 3 volumes on Semeru, titan3d runs 162,000 lahars in 94 s on 18 threads.
+For 270 starting points and 3 volumes on Semeru, titan3d runs 162,000 lahars in 94 s on 18 threads. Chance maps need up to 1 GB of memory on top of that for the zones.
 
 ## Cross-sections
 
@@ -167,7 +168,7 @@ This example shows how the link works. It is not a scenario for Semeru: the coll
 - **Flat ground gives spikes.** Beyond the mouth of a valley, sections reach far along the grid directions. Griswold and Iverson [[4](#references)] report the same in LAHARZ.
 - **The edge of the DEM cuts zones off.** Use a larger area when titan3d warns about it.
 
-A run can have at most 500 starting points. The server accepts 25 million cells by default (`TITAN3D_MAX_LAHAR_CELLS`), which need about 1.6 GB of memory; the command line has no limit.
+A run can have at most 500 starting points. The server accepts 25 million cells by default (`TITAN3D_MAX_LAHAR_CELLS`), which need about 1.6 GB of memory without chance maps; the command line has no limit.
 
 ## Checks
 
