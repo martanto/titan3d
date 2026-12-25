@@ -13,7 +13,7 @@ the API and in YAML. This document was checked against that code and the Signals
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
-- New in 1.2.0: [Lahars](#8-lahars), with or without a Titan3D run.
+- New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
 - New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
 
 This document covers the Setup page, the connection to Titan3D, and lahars. For the requests the Signals backend sends, with every field, default and
@@ -449,6 +449,22 @@ for the method and its limits, and [Lahars](../wiki/API-Reference.md#lahars) for
 **Say on every map, table and file view:** the zones are areas, without depth, speed or arrival time; they are not an official hazard map; and they have not been compared with a real lahar.
 Show all `warnings` of a preview and a result next to the map.
 
+### Separate, or one after the other
+
+Titan3D and Laharz are **independent**: each runs without the other, with its own settings, status and results. Signals must offer all three ways:
+
+| Way | What runs | How |
+|---|---|---|
+| Titan3D only | A flow simulation | `POST /api/v1/simulations`, as in the rest of this document |
+| Laharz only | Lahar zones from a terrain | `POST /api/v1/lahars` with `energy_cone` or `points`. No simulation is needed |
+| **Titan3D, then Laharz** | A simulation, then lahars from its deposit | Submit the simulation, wait until it is `completed`, then submit a lahar with its `id` in `source.simulation_id` |
+
+- **The order is fixed:** the deposit of Titan3D feeds Laharz, never the reverse.
+- **They are always two jobs.** Titan3D does not start the lahar by itself. Offer **Start a lahar from this run** on a completed simulation. To run both in one go, let the Signals backend submit the lahar when the simulation is completed; before that, the API answers `409`.
+- **A failed or cancelled simulation has no deposit to use,** so do not submit its lahar. A failed lahar does not affect the simulation.
+- **Check the preview between the two.** It warns when the flow had not stopped, because its last state is then not yet a deposit.
+- **Results made separately can still share a map:** the combined map takes any completed pair whose areas meet.
+
 ### What the user chooses
 
 | Step | API field | Notes |
@@ -459,7 +475,7 @@ Show all `warnings` of a preview and a result next to the map.
 | Flow type | `flow_type` | `lahar`, `debris`, `pyroclastic` or `custom` with `c1` and `c2` |
 | Advanced | `diagonal`, `flow_directions`, `stream_threshold`, `sea_level_m`, `level_step_m` | Keep the defaults, folded away |
 
-A lahar does not need a simulation. Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `lahar-results.ts` for the rules and texts.
+Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `lahar-results.ts` for the rules and texts.
 
 ### Requests
 
@@ -527,7 +543,8 @@ A lahar does not need a simulation. Titan3D's own page has all of this; see `fro
 With lahars:
 
 - [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
-- [ ] A lahar runs without a simulation, and from the deposit of one.
+- [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
+- [ ] When both run in one go, the lahar is submitted only after the simulation is completed, and not at all if it fails.
 - [ ] A lahar whose submission lost its answer is found by its name and is not started twice.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
