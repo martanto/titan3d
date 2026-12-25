@@ -11,7 +11,7 @@ import { TimeChart } from "./chart";
 import { Folds } from "./section";
 import { h, icon, svg, ICON, toast } from "./dom";
 import { dateTime, duration, lonLat, num, sci } from "./format";
-import { editAsNew, runAgain } from "./run-actions";
+import { editAsNew, runAgain, startLahar } from "./run-actions";
 import type { Stage } from "./stage";
 import { bedFriction, surfaceNote, inFootprint } from "./terrain";
 
@@ -559,6 +559,7 @@ export function mountResults(stage: Stage, panel: HTMLElement, job: Simulation):
           h("button", { type: "button", id: "presenter-mode", class: "btn small", onclick: () => setPresenter(true) }, "Presenter mode"),
           runAgain(job.id, job.scenario.numerics?.engine),
           editAsNew(job),
+          startLahar(job),
         ),
       ),
       h(
@@ -804,6 +805,7 @@ export function mountResults(stage: Stage, panel: HTMLElement, job: Simulation):
     removeEventListener("keydown", onKey);
     if (presenter) setPresenter(false);
     stage.onViewChange = undefined;
+    stage.onSurfaceChange = undefined;
     stage.setProbe(undefined);
     stage.setCaptionActions([]);
     stage.setPlayback();

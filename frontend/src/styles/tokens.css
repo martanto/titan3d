@@ -54,6 +54,28 @@
   --pile: #15181c;
   --vent: #c2410c;
 
+  /* lahar setup, on both themes because the terrain stays grey: Okabe and Ito's
+     colour-blind safe blue and vermilion */
+  --stream: #0072b2;
+  --cone: #d55e00;
+  --start: #15181c;
+
+  /* lahar zones, smallest volume first: one hue in even steps of lightness, also for
+     colour-blind readers, and apart from the red, yellow and brown of the depth envelope. Lighter steps in the dark theme,
+     where the terrain is darker. */
+  --zone-1: #26003d;
+  --zone-2: #520b73;
+  --zone-3: #7d1f9c;
+  --zone-4: #a63dbb;
+  --zone-5: #ca64cf;
+  --zone-6: #e592e3;
+
+  /* a Titan3D run and a lahar on one map: apart for colour-blind readers. The KML file
+     of the server uses the light steps. */
+  --only-flow: #d97a0b;
+  --only-lahar: #8a3fb0;
+  --flow-and-lahar: #a3123a;
+
   /* surface classes of a material map: Paul Tol's "muted" scheme, colour-blind safe */
   --class-1: #88ccee;
   --class-2: #cc6677;
@@ -95,6 +117,15 @@
     --grid-line: rgba(231, 234, 237, 0.34);
     --pile: #e7eaed;
     --vent: #ff8a4c;
+    --zone-1: #8032b0;
+    --zone-2: #9a4ac6;
+    --zone-3: #b465d8;
+    --zone-4: #cc83e2;
+    --zone-5: #e0a4ea;
+    --zone-6: #f3caf3;
+    --only-flow: #d08a1a;
+    --only-lahar: #9a63d6;
+    --flow-and-lahar: #e0405f;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.35);
   }
 }
@@ -124,5 +155,14 @@
   --grid-line: rgba(231, 234, 237, 0.34);
   --pile: #e7eaed;
   --vent: #ff8a4c;
+  --zone-1: #8032b0;
+  --zone-2: #9a4ac6;
+  --zone-3: #b465d8;
+  --zone-4: #cc83e2;
+  --zone-5: #e0a4ea;
+  --zone-6: #f3caf3;
+  --only-flow: #d08a1a;
+  --only-lahar: #9a63d6;
+  --flow-and-lahar: #e0405f;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.35);
 }

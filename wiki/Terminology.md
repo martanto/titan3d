@@ -92,6 +92,25 @@ scheme that titan3d uses, see [numerical method](Titan2D.md#numerical-method-tit
 | Flux source / vent | Material injected over a specified time interval, optionally carrying initial momentum. |
 | Erosion / entrainment | Removal of bed material / incorporation of that material into the moving flow. titan3d has neither. |
 
+## Lahar zones
+
+[Lahar zones](Laharz.md) explains the method behind these terms.
+
+| Term | Meaning in this project |
+|---|---|
+| Lahar | A flow of water and volcanic debris along a valley, often started by rain on a fresh deposit. |
+| LAHARZ / LaharZ | The method and programs of the U.S. Geological Survey (Schilling, 1998) / the newer Python program by Keith Blair, which titan3d follows. |
+| Lahar zone, inundated area | Ground that a lahar of a given volume can cover. It says nothing about depth, speed or arrival time. |
+| Energy cone | A cone that falls from the summit with a constant slope H/L. Where it meets the terrain, lahars start. |
+| Proximal hazard zone | Ground below the energy cone. It is exposed to the eruption itself, and lahars pass through it. |
+| Stream threshold | Number of upstream cells above which a cell counts as a stream. |
+| Upstream area | Ground whose water drains through a point. |
+| D8 | Rule that sends all water of a cell to one of its eight neighbours. |
+| c1, c2 | Section area and covered area of a lahar, each divided by V<sup>2/3</sup>. |
+| Share (fraction) | Part of the deposit upstream of a point that a lahar takes along. |
+| Bulking factor | Lahar volume divided by the volume of deposit in it. Water and eroded ground make it larger than 1. |
+| Flow only, lahar only, both | The classes of a combined map: ground covered by the Titan3D flow, by a lahar, or by both. |
+
 ## Outputs and comparison metrics
 
 | Term | Meaning and interpretation |

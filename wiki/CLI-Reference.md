@@ -9,6 +9,7 @@ Every `titan3d` command, with its arguments, options and defaults. For the HTTP 
 | [`serve`](#titan3d-serve) | Start the web app and the API |
 | [`api serve`](#titan3d-api-serve) | Start only the API |
 | [`run`](#titan3d-run) | Run one simulation without a server |
+| [`lahar run`](#titan3d-lahar-run) | Find lahar zones without a server |
 | [`init-config`](#titan3d-init-config) | Write a scenario template |
 | [`stitch-dem`](#titan3d-stitch-dem) | Join terrain tiles into one file |
 | [`example colima`](#titan3d-example-colima) | Download example terrain and a scenario |
@@ -102,6 +103,33 @@ uv run titan3d run --config scenario.yaml --dem dem.tif --n-jobs 4
 
 The command prints the progress, then a summary as JSON. The folder holds the GeoTIFF, GeoJSON and KML results, the scenario, the log
 and, for a tile folder, the joined terrain (`mosaic.tif`).
+
+### `titan3d lahar run`
+
+Finds the areas that lahars can cover, after LaharZ, and writes them to a folder. It needs a DEM; a simulation is optional. The result has no depth, speed or arrival time; [Lahar zones](Laharz.md) explains the method and its limits.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-c`, `--config` | required | Settings (YAML): your own, or `lahar.yaml` from an earlier run |
+| `--dem` | required | Terrain: one GeoTIFF, or a folder of tiles, which are joined first |
+| `-o`, `--out` | `output/runs/cli-<time>` | Folder for the results |
+| `--flow` | none | Folder of a completed Titan3D run, such as `output/runs/<id>`. Its deposit feeds the lahars of a config with a [`source`](API-Reference.md#source) |
+
+```bash
+uv run titan3d lahar run --config lahar.yaml --dem ../dem/semeru/ -o ../results/semeru-lahar
+```
+
+A small `lahar.yaml` for Semeru. Everything left out gets its [default](API-Reference.md#lahar-fields):
+
+```yaml
+name: Semeru lahar
+dem_id: local          # required, but the command uses --dem
+domain: {west_km: 14, east_km: 14, south_km: 14, north_km: 5}
+energy_cone: {lon: 112.92308, lat: -8.10842, hl: 0.3}
+volumes_m3: [100000, 1000000, 10000000]
+```
+
+The folder holds the zones as GeoTIFF, GeoJSON and KML, the starting points, the streams, a summary, the settings and the log. The API Reference lists [every file](API-Reference.md#download-a-lahar-file). The command has no limit on the grid size: 25 million cells need about 1.6 GB of memory.
 
 ### `titan3d init-config`
 

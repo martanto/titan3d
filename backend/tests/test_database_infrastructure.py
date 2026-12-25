@@ -132,7 +132,7 @@ def test_cli_migration_and_drop(out_path, monkeypatch):
     assert not (root / "titan3d.db").exists()
     assert runner.invoke(main, ["database", "migrate"]).exit_code == 0
     assert runner.invoke(main, ["database", "check"]).exit_code == 0
-    assert "0003_tokens" in runner.invoke(main, ["database", "status"]).output
+    assert "0004_job_kind" in runner.invoke(main, ["database", "status"]).output
     db = Database(settings_for(root, db_connection="sqlite"))
     with db.write() as conn:
         conn.exec_driver_sql("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
@@ -185,6 +185,7 @@ def test_catalog_of_1_0_1_upgrades_with_its_runs(out_path, backend):
         assert_populated(db)
         jobs = JobRepository(db)
         assert jobs.get("z").external_ref is None
+        assert jobs.get("z").kind == "flow"
         assert jobs.create("n", "New", "d1", {}, 1.0, external_ref="r1").id == "n"
         assert jobs.create("m", "New", "d1", {}, 1.0, external_ref="r1") is None
     finally:

@@ -1,6 +1,6 @@
 # titan3d
 
-**titan3d** is a Python re-implementation of the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model. It simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. The package includes a web app, a REST API and a command line.
+**titan3d** is a Python re-implementation of the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model. It simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. It also maps the ground that lahars can cover, with the method of [LaharZ](https://github.com/Keith1815/laharz). The package includes a web app, a REST API and a command line.
 
 ![Setup view with terrain, a collapse pile and the scenario form](https://raw.githubusercontent.com/martanto/titan3d/main/assets/setup.png)
 
@@ -98,11 +98,11 @@ It stops with an error if a step or check fails, and it never publishes. Do not 
 To try the result yourself, run this in an empty folder:
 
 ```bash
-uvx --python 3.14 --from PATH_TO_REPO/backend/dist/titan3d-1.1.0-py3-none-any.whl titan3d serve
+uvx --python 3.14 --from PATH_TO_REPO/backend/dist/titan3d-1.2.0-py3-none-any.whl titan3d serve
 ```
 
 To publish it, follow [Releasing](https://github.com/martanto/titan3d/blob/main/wiki/Releasing.md).
 
 ## Licence
 
-[MIT](https://github.com/martanto/titan3d/blob/main/LICENSE). The calculation follows Titan2D, whose [licence](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-TITAN2D.txt) is included. The licences of the web app's libraries are in the package.
+[MIT](https://github.com/martanto/titan3d/blob/main/LICENSE). The calculation follows Titan2D, whose [licence](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-TITAN2D.txt) is included. The lahar zones follow [LaharZ](https://github.com/Keith1815/laharz) by Keith Blair, under the [Apache License 2.0](https://github.com/martanto/titan3d/blob/main/backend/LICENSE-LAHARZ.txt). The licences of the web app's libraries are in the package.

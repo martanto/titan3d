@@ -2,7 +2,7 @@
 
 How to use Titan3D from another program, such as the Signals backend: upload terrain, submit a simulation, follow it and read the results.
 
-The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
+The examples are real responses from Titan3D 1.0.0 to 1.2.0, with long parts shortened and numbers rounded. The same interface is described in Swagger at `/api/v1/docs` and in [`backend/openapi.json`](../backend/openapi.json).
 
 ## Contents
 
@@ -66,6 +66,22 @@ The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts sh
 | `POST` | `/simulations/{job_id}/duplicate` | [Run a simulation again](#run-a-simulation-again) |
 | `DELETE` | `/simulations/{job_id}` | [Delete a simulation](#delete-a-simulation) |
 
+**[Lahars](#lahars)**
+
+| Method | Path | Action |
+|---|---|---|
+| `POST` | `/lahars/preview` | [Preview a lahar](#preview-a-lahar) |
+| `POST` | `/lahars` | [Submit a lahar](#submit-a-lahar) |
+| `GET` | `/lahars` | [List lahars](#list-lahars) |
+| `GET` | `/lahars/{job_id}` | [Get a lahar](#get-a-lahar) |
+| `GET` | `/lahars/{job_id}/result` | [Get the zones](#get-the-zones) |
+| `GET` | `/lahars/{job_id}/files/{name}` | [Download a lahar file](#download-a-lahar-file) |
+| `GET` | `/lahars/{job_id}/combined/{simulation_id}` | [Combine a lahar with a simulation](#combine-a-lahar-with-a-simulation) |
+| `GET` | `/lahars/{job_id}/combined/{simulation_id}/files/{name}` | [Download a combined map](#download-a-combined-map) |
+| `POST` | `/lahars/{job_id}/cancel` | [Cancel a lahar](#cancel-a-lahar) |
+| `POST` | `/lahars/{job_id}/duplicate` | [Run a lahar again](#run-a-lahar-again) |
+| `DELETE` | `/lahars/{job_id}` | [Delete a lahar](#delete-a-lahar) |
+
 **[System](#system)**
 
 | Method | Path | Action |
@@ -79,7 +95,8 @@ The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts sh
 | Topic | Sections |
 |---|---|
 | [Scenario fields](#scenario-fields) | [scenario](#scenario), [piles](#piles), [flux_sources](#flux_sources), [domain](#domain), [material](#material), [measurements](#measurements), [numerics](#numerics), [request examples](#request-examples) |
-| [Response objects](#response-objects) | [DEM](#dem-object), [simulation](#simulation-object), [progress](#progress), [grid](#grid), [decode grids](#decode-grids) |
+| [Lahar fields](#lahar-fields) | [lahar](#lahar), [energy_cone](#energy_cone), [source](#source) |
+| [Response objects](#response-objects) | [DEM](#dem-object), [simulation](#simulation-object), [lahar](#lahar-object), [progress](#progress), [grid](#grid), [decode grids](#decode-grids) |
 
 ## Connect
 
@@ -92,7 +109,7 @@ The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts sh
 | Allowed host names | `APP_TRUSTED_HOSTS` must contain the host name that the client uses |
 | Browsers | `APP_CORS_ORIGIN` must contain the origin of the web page. Not needed for calls from a backend |
 | Request body | JSON, or `multipart/form-data` for files |
-| Compression | Send `Accept-Encoding: gzip`. The result and preview are **always** gzip-compressed |
+| Compression | Send `Accept-Encoding: gzip`. Results and previews are **always** gzip-compressed |
 
 **Call Titan3D from the Signals backend, not from the browser.** Then the token stays on the server. For HTTPS and a proxy, see [deployment](../deploy/README.md#external-api-access).
 
@@ -101,7 +118,7 @@ Conventions in all requests and responses:
 - Positions are longitude and latitude in degrees (WGS 84). Lengths are in metres, except the `domain` in kilometres. Time is in seconds.
 - Directions are degrees clockwise from north.
 - Dates are ISO 8601 in UTC.
-- Unknown fields in a scenario are an error, not ignored.
+- Unknown fields in a scenario or lahar are an error, not ignored.
 - Old API addresses without a version, such as `/api/health`, and unsupported versions return 404. The API version is separate from the version of Titan3D.
 
 ## Typical workflow
@@ -213,7 +230,7 @@ For a combination that is not allowed, `loc` is only `["body"]`, `msg` starts wi
 |---|---|---|
 | 400 | Wrong kind of file, or host name not allowed (plain text) | Correct the request, or `APP_TRUSTED_HOSTS` |
 | 401 | Token or password missing, wrong, expired or revoked | [Renew the token](#renew-your-token) in time, or create a new one on the server |
-| 404 | This DEM, simulation, file or path does not exist | Check the `id` |
+| 404 | This DEM, simulation, lahar, file or path does not exist | Check the `id` |
 | 409 | Not possible in the current state | Wait, or delete what still uses it |
 | 413 | Upload too large | Use fewer or smaller files |
 | 422 | Invalid input | Show `detail` to the user |
@@ -243,7 +260,7 @@ curl http://127.0.0.1:8000/api/v1/health
 **Response `200`**
 
 ```json
-{"status": "ok", "api_version": "v1", "version": "1.1.0", "commit": "unknown", "max_concurrent_runs": 1}
+{"status": "ok", "api_version": "v1", "version": "1.2.0", "commit": "unknown", "max_concurrent_runs": 1}
 ```
 
 | Field | Type | Description |
@@ -588,7 +605,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/dems/dem-56c
 DELETE /api/v1/dems/{dem_id}
 ```
 
-Deletes a DEM and its files. Delete the simulations that use it first.
+Deletes a DEM and its files. Delete the simulations and lahars that use it first.
 
 | Parameter | In | Type | Default | Description |
 |---|---|---|---|---|
@@ -607,7 +624,7 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/de
 | Status | When |
 |---|---|
 | 404 | The DEM does not exist |
-| 409 | Simulations use this DEM, or it is still being processed: `{"detail": "Simulations use this DEM; delete them first."}` |
+| 409 | Simulations or lahars use this DEM, or it is still being processed: `{"detail": "Simulations or lahars use this DEM; delete them first."}` |
 
 ### Get a terrain preview
 
@@ -1685,6 +1702,486 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/si
 |---|---|
 | 404 | The simulation does not exist |
 
+## Lahars
+
+Areas that lahars can cover, after LaharZ; see [the method and its limits](Laharz.md). A lahar needs a DEM and no simulation, but the deposit of one can [feed it](#source). The result is an area for each volume: **it has no depth, speed or arrival time, and it is not an official hazard map.**
+
+Lahars wait in the same [queue](#queue) as simulations, but they are separate: the `id` of a lahar gives 404 under `/simulations`, and the reverse.
+
+### Preview a lahar
+
+```http
+POST /api/v1/lahars/preview
+```
+
+Shows the streams, the zone inside the energy cone and the starting points before you run a lahar. The first preview of an area takes the longest: about 10 seconds for 8 million cells and 50 seconds for 25 million. The server keeps the streams of the last three areas, so another cone, stream threshold or point takes 2 to 4 seconds. It calculates one preview at a time.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| body | body | [lahar](#lahar) | **required** | JSON. Leave out `energy_cone` and `points` to see only the streams; then set `domain.center_lon` and `domain.center_lat` |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --compressed -d @lahar.json \
+  http://127.0.0.1:8000/api/v1/lahars/preview
+```
+
+**Response `200`**: encoded grids and lists shortened
+
+```jsonc
+{
+  "meta": {
+    "dem_id": "dem-48ebb20b44",
+    "name": "Colima lahar",
+    "grid": {"nx": 560, "ny": 560, "dx": 5.0 /* … */},
+    "stream_threshold_km2": 0.025,
+    "energy_cone": {"hl": 0.6, "area_km2": 3.7891, "apex_lon": -103.6165084, "apex_lat": 19.5116956},
+    "points": [
+      {
+        "name": "1",
+        "lon": -103.6293022,
+        "lat": 19.5143229,
+        "x": 643827.5,
+        "y": 2158312.5,
+        "elevation_m": 3045.3,
+        "upstream_km2": 0.0798,
+        "on_stream": true,
+        "moved_m": 0.0
+      }
+    ],
+    "problem": null,
+    "warnings": ["The energy cone reaches the edge of the area, so starting points may be missing. …"],
+    "stride": 1,
+    "nx": 560,
+    "ny": 560,
+    "dx": 5.0 /* x0, y0, crs, zmin and zmax, as in the terrain preview */
+  },
+  "terrain": "eJzF2fVbk28XAHCs…",
+  "flows": [],
+  "streams": "eJzt1jEOgCAQRFEY…",
+  "proximal": "eJyr/w8G/+pH6RFB…"
+}
+```
+
+| Field | Description |
+|---|---|
+| `meta.grid` | [Grid](#grid) of the calculation. `meta.nx`, `ny` and `dx` describe the display grids, which can be coarser |
+| `meta.stream_threshold_km2` | `stream_threshold` as an area. It depends on the cell size |
+| `meta.energy_cone` | H/L, area and apex of the cone, or null |
+| `meta.source` | With a [source](#source): its settings and the figures below, else null |
+| `meta.source.title`, `dem`, `time_s` | Name of the simulation, name of its DEM, and the time of the state that is used [s] |
+| `meta.source.solids_only`, `moving` | Whether a two-phase flow leaves its fluid out, and the share of the volume that was still faster than 0.1 m/s |
+| `meta.source.deposit_m3`, `deposit_in_area_m3`, `deposit_upstream_m3` | Volume of the deposit, the part inside the area, and the part that drains through the starting points [m³] |
+| `meta.points[]` | Starting points. `moved_m` is the distance to the place you gave. With a source, `deposit_m3` is the deposit that drains through the point |
+| `meta.problem` | Why these settings cannot run and what to change, or null. `points` is then empty |
+| `meta.warnings` | What to know before you use the zones |
+| `terrain` | Elevation, 16-bit; see [Decode grids](#decode-grids) |
+| `streams`, `proximal` | 8-bit, 1 on a stream or inside the energy cone. `proximal` is null without a cone |
+| `flows` | Always empty here; see [Get the zones](#get-the-zones) |
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The DEM or the simulation of `source` does not exist |
+| 409 | The DEM is not ready, or the simulation is not completed |
+| 422 | As for [Submit a lahar](#submit-a-lahar), a point lies in the sea or on the edge of the area, or the deposit lies outside the area |
+| 503 | Another preview took longer than a minute. Try again |
+
+### Submit a lahar
+
+```http
+POST /api/v1/lahars
+```
+
+Checks the settings against the DEM and puts the lahar in the queue. Fields you leave out get their [default](#lahar-fields). Unknown fields are rejected. Sending the same request twice starts two runs.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| body | body | [lahar](#lahar) | **required** | JSON |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @lahar.json http://127.0.0.1:8000/api/v1/lahars
+```
+
+`lahar.json`:
+
+```json
+{
+  "name": "Colima lahar",
+  "dem_id": "dem-48ebb20b44",
+  "domain": {"center_lon": -103.62344, "center_lat": 19.50649, "west_km": 1.4, "east_km": 1.4, "south_km": 1.4, "north_km": 1.4},
+  "energy_cone": {"lon": -103.616508, "lat": 19.511696, "hl": 0.6},
+  "volumes_m3": [1000, 10000]
+}
+```
+
+**Response `202`**
+
+```json
+{"id": "3c60dbb839c6", "status": "queued", "dx": 5.0, "grid_shape": [560, 560], "estimated_cells": 313600}
+```
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The DEM or the simulation of `source` does not exist |
+| 409 | The DEM is not ready, or the simulation is not completed |
+| 422 | A field is invalid, the files of the simulation cannot be used, the DEM does not cover the area, the apex or a point lies outside it, or the grid has more cells than `limits.max_lahar_cells` in the [capabilities](#get-the-capabilities) |
+
+### List lahars
+
+```http
+GET /api/v1/lahars
+```
+
+One page of lahars, the most recent first. Each entry is a short version of the [lahar object](#lahar-object).
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `status` | query | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | all | Only these states. Repeat it for several |
+| `limit` | query | integer, 1–200 | `50` | Most lahars on one page |
+| `offset` | query | integer, from 0 | `0` | How many lahars to skip |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/lahars?limit=1"
+```
+
+**Response `200`**
+
+```jsonc
+{
+  "items": [
+    {
+      "id": "3c60dbb839c6",
+      "name": "Colima lahar",
+      "dem_id": "dem-48ebb20b44",
+      "status": "completed",
+      "progress": {"fraction": 1.0, "elapsed_s": 18.922, "eta_s": 0.0},
+      "flow_type": "lahar",
+      "volumes_m3": [1000.0, 10000.0],
+      "dx": 5.0,
+      "grid_shape": [560, 560] /* … */
+    }
+  ],
+  "total": 1,
+  "limit": 1,
+  "offset": 0
+}
+```
+
+`flow_type` and `volumes_m3` are null when an incompatible version saved the lahar. With a [source](#source), `volumes_m3` is empty, and `fractions` and `simulation_id` are set; without one, both are null. `dx` and `grid_shape` are null until it starts.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 422 | `limit` or `offset` is out of range, or `status` is unknown |
+
+### Get a lahar
+
+```http
+GET /api/v1/lahars/{job_id}
+```
+
+Status, progress, settings and available files. Poll this every 1 to 2 seconds while the status is `queued` or `running`.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6
+```
+
+**Response `200`**: the [lahar object](#lahar-object)
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist |
+| 422 | The lahar was saved by an incompatible version |
+
+### Get the zones
+
+```http
+GET /api/v1/lahars/{job_id}/result
+```
+
+Everything needed to draw the zones in a browser. For GIS, use the [files](#download-a-lahar-file).
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed -o zones.json "http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/result"
+```
+
+**Response `200`**: the grids of the [preview](#preview-a-lahar), and:
+
+| Field | Description |
+|---|---|
+| `meta` | All of `summary.json`, and the size of the display grids |
+| `meta.flows[]` | One entry for each point and volume. With a [source](#source), `fraction` is the share of the deposit |
+| `meta.volumes[]` | Area that all lahars of one volume cover together. With a source, there is one entry for each `fraction`, and `volume_m3` is the sum of its lahars |
+| `flows[]` | The cells of each entry of `meta.flows`, in the same order: 32-bit whole numbers, compressed as in [Decode grids](#decode-grids). Cell `k` is in row `k // nx`, from the south, and column `k % nx` |
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist |
+| 409 | The lahar is not completed |
+
+### Download a lahar file
+
+```http
+GET /api/v1/lahars/{job_id}/files/{name}
+```
+
+Full-resolution results and records. `artifacts` in the [lahar object](#lahar-object) lists the files that exist.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `name` | path | string | **required** | One of the names below |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o zones.tif http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/files/zones.tif
+```
+
+| Name | Content |
+|---|---|
+| `zones.tif` | Smallest volume [m³] that covers each cell, or with a [source](#source) the smallest share of the deposit [%]; 0 for none |
+| `zones.geojson` | One outline for each point and volume, with its area, length and reason to stop |
+| `zones.kml` | The same zones, the starting points and the energy cone for Google Earth |
+| `points.geojson` | Starting points with elevation and upstream area |
+| `proximal_zone.geojson` | Zone inside the energy cone. Only when the lahar has a cone |
+| `streams.tif` | 1 on a stream |
+| `summary.json` | Settings, areas, one entry for each lahar, and warnings |
+| `lahar.yaml` | The settings, for [`titan3d lahar run`](CLI-Reference.md#titan3d-lahar-run) |
+| `run.log` | Log, also for failed runs |
+
+**Response `200`**: the file. One entry of `flows` in `summary.json`:
+
+```json
+{
+  "point": "1",
+  "volume_m3": 1000.0,
+  "area_km2": 0.0062,
+  "area_limit_km2": 0.02,
+  "section_limit_m2": 5.0,
+  "length_km": 0.97,
+  "stop": "edge",
+  "cut_sections": 0,
+  "complete": false
+}
+```
+
+`complete` is false when the edge of the terrain cuts the zone off. The real zone is then larger.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist, or it has no such file |
+| 422 | `name` is not in the list |
+
+### Combine a lahar with a simulation
+
+```http
+GET /api/v1/lahars/{job_id}/combined/{simulation_id}
+```
+
+Shows a completed lahar and a completed simulation on one map, with the areas that only the flow, only the lahar and both cover. The simulation need not feed the lahar, and it can use another DEM, but its flow must reach the area of the lahar. The flow covers a cell where its largest depth is more than 0.1 m; the lahar covers a cell that any of its zones reaches.
+
+**The two areas come from different methods.** Read them side by side, not as one hazard zone. A small overlap is normal: lahars start where streams leave the energy cone or the flow, so `flow_only` does not mean that a place is safe from lahars.
+
+The first request for a pair takes the longest: about 5 seconds for 13 million cells. The server keeps the map until you [clear the caches](#clear-the-caches). If the simulation feeds the lahar, the map still works after you delete the simulation.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `simulation_id` | path | string | **required** | `id` of the simulation |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/combined/7f5416a51f5b"
+```
+
+**Response `200`**
+
+```json
+{
+  "meta": {
+    "lahar": {"id": "3c60dbb839c6", "title": "Semeru link", "dem": "Semeru"},
+    "simulation": {"id": "7f5416a51f5b", "title": "Semeru collapse", "dem": "Semeru", "time_s": 600.0},
+    "feeds_lahar": true,
+    "threshold_m": 0.1,
+    "areas": {"flow_only_km2": 12.7917, "lahar_only_km2": 7.9397, "both_km2": 0.0176},
+    "areas_by_size": [
+      {"fraction": 0.1, "flow_only_km2": 12.8023, "lahar_only_km2": 3.0251, "both_km2": 0.007}
+    ],
+    "warnings": [],
+    "note": "The areas come from different methods. …",
+    "nx": 605,
+    "ny": 605,
+    "stride": 6,
+    "hmax": 60.14
+  },
+  "depth": "eJzt…",
+  "classes": "eJzt…"
+}
+```
+
+| Field | Description |
+|---|---|
+| `meta.feeds_lahar` | Whether the deposit of this simulation feeds the lahar |
+| `meta.areas` | Areas [km²] for all lahars together |
+| `meta.areas_by_size[]` | The same for the lahars of one `volume_m3`, or of one `fraction` when a [source](#source) feeds them |
+| `meta.hmax` | Largest depth of the flow in this area [m] |
+| `depth` | Largest depth of the flow during the simulation, 8-bit: `hmax × (value / 255)²` |
+| `classes` | 8-bit: 0 none, 1 flow only, 2 lahar only, 3 both. A thinned cell shows the highest class in it, so measure areas in the files, not here |
+
+With the same `max_cells`, both grids have the cells of [the zones](#get-the-zones), which also have the terrain. See [Decode grids](#decode-grids).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar or the simulation does not exist |
+| 409 | The lahar or the simulation is not completed |
+| 422 | The flow did not reach the area of the lahar, or the files of the simulation cannot be used |
+
+### Download a combined map
+
+```http
+GET /api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}
+```
+
+The [combined map](#combine-a-lahar-with-a-simulation) at full resolution. The server makes the files on the first request.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `simulation_id` | path | string | **required** | `id` of the simulation |
+| `name` | path | string | **required** | One of the names below |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o combined.tif http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/combined/7f5416a51f5b/files/combined.tif
+```
+
+| Name | Content |
+|---|---|
+| `combined.tif` | Three bands on the grid of the lahar: class (1 flow only, 2 lahar only, 3 both), largest depth of the flow [m], and the band of `zones.tif`; 0 for none |
+| `combined.geojson` | One outline for each class, with its area |
+| `combined.kml` | The same outlines for Google Earth |
+| `combined.json` | `meta` of the combined map, without the display grids |
+
+**Response `200`**: the file
+
+**Errors**: as for [Combine a lahar with a simulation](#combine-a-lahar-with-a-simulation); also 422 when `name` is not in the list
+
+### Cancel a lahar
+
+```http
+POST /api/v1/lahars/{job_id}/cancel
+```
+
+Cancels a waiting lahar at once, or asks a running one to stop. A running lahar finishes its search for streams first, which can take up to a minute. A finished lahar stays as it is.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/cancel
+```
+
+**Response `200`**: the [lahar object](#lahar-object)
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist |
+
+### Run a lahar again
+
+```http
+POST /api/v1/lahars/{job_id}/duplicate
+```
+
+Queues a new lahar with the same settings.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/duplicate
+```
+
+**Response `202`**: as for [Submit a lahar](#submit-a-lahar). The `parent_job_id` of the new lahar is the old `id`
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar or its DEM does not exist |
+| 409 | The DEM is not ready |
+| 422 | This version no longer supports the settings of that lahar |
+
+### Delete a lahar
+
+```http
+DELETE /api/v1/lahars/{job_id}
+```
+
+Deletes a lahar with all its files. A waiting or running one is stopped first. This cannot be undone.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6
+```
+
+**Response `204`**: no body.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist |
+
 ## System
 
 For administrators. In a shared installation, block these two paths for other users (see [deployment](../deploy/README.md#external-api-access)).
@@ -1720,7 +2217,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/capabilities
       "reason": "Docker is not running; start it or run `titan3d titan2d setup`"
     }
   ],
-  "limits": {"max_cells": 5000000, "max_run_hours": 6.0}
+  "limits": {"max_cells": 5000000, "max_lahar_cells": 25000000, "max_run_hours": 6.0}
 }
 ```
 
@@ -1734,6 +2231,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/capabilities
 | `engines[].available` | boolean | Whether the engine can run now |
 | `engines[].reason` | string or null | What is missing when it cannot |
 | `limits.max_cells` | integer | Most grid cells (rows × columns). Larger grids get `422`. Set with `TITAN3D_MAX_CELLS` |
+| `limits.max_lahar_cells` | integer | The same limit for [lahars](#lahars), which need less work per cell. Set with `TITAN3D_MAX_LAHAR_CELLS` |
 | `limits.max_run_hours` | number | After this time a run is stopped and ends as `failed`; waiting in the queue does not count. 0 means no limit. Set with `TITAN3D_MAX_RUN_HOURS` |
 
 ### Get the system status
@@ -1834,7 +2332,7 @@ curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v
 POST /api/v1/system/caches/clear
 ```
 
-Deletes terrain previews and result grids. They are made again when needed. Runs and DEMs are not affected.
+Deletes terrain previews, streams found for lahar previews, combined maps, and result grids. They are made again when needed. Runs and DEMs are not affected.
 
 **Request:** no parameters.
 
@@ -2126,6 +2624,69 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 }
 ```
 
+## Lahar fields
+
+The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `energy_cone`, `points` or both, or set `source` alone.
+
+### Lahar
+
+| Field | Type | Default | Limits | Description |
+|---|---|---|---|---|
+| `schema_version` | integer | `1` | 1 | Version of this format |
+| `name` | string | `"Lahar"` | 1–120 characters | Title |
+| `dem_id` | string | **required** | 1–64 characters | DEM to use |
+| `domain` | [domain](#domain) | see [domain](#domain) | — | Area. Its anchor defaults to the apex, or to the first point without a cone |
+| `dx` | number or null | `null` | ≥ 2.5, ≤ 500 | Grid spacing [m]; null: the resolution of the DEM, but at least 2.5 m. Coarser cells lose channels |
+| `energy_cone` | [energy_cone](#energy_cone) or null | `null` | — | Finds the starting points, unless `points` gives them |
+| `source` | [source](#source) or null | `null` | — | Start from the deposit of a simulation, instead of `energy_cone`, `points` and `volumes_m3` |
+| `points` | array of [points](#measurementspoints) | `[]` | up to 50 | Starting points, each with its own name. They replace those of the cone |
+| `snap_distance_m` | number | `100.0` | ≥ 0, ≤ 5000 | Move each of `points` to the nearest stream within this distance [m] |
+| `volumes_m3` | array of numbers | `[100000.0, 1000000.0, 10000000.0]` | 1–6 different values, > 0, ≤ 10¹⁰ | Volumes that every starting point releases [m³]. Empty with `source` |
+| `flow_type` | `lahar` / `debris` / `pyroclastic` / `custom` | `"lahar"` | — | Sets `c1` and `c2`: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35. See [their sources and ranges](Laharz.md#coefficients) |
+| `c1` | number or null | `null` | > 0, ≤ 10 | Cross-section area divided by V^(2/3). Only for `custom`, which needs it |
+| `c2` | number or null | `null` | > 0, ≤ 10000 | Planimetric area divided by V^(2/3). Only for `custom`, which needs it |
+| `diagonal` | `corrected` / `laharz` | `"corrected"` | — | Cross-sections of diagonal channels. `corrected`: across the valley, with true cell widths. `laharz`: as in LaharZ 2.1.4 |
+| `flow_directions` | `laharz` / `steepest` | `"laharz"` | — | `laharz`: water runs to the lowest neighbour, as in LaharZ 2.1.4. `steepest`: down the steepest slope |
+| `stream_threshold` | integer | `1000` | ≥ 1, ≤ 10000000 | A stream has more cells than this upstream. The same number is a smaller area when the cells are smaller |
+| `sea_level_m` | number | `0.0` | ≥ -500, ≤ 9000 | Ground at or below this height is sea, where lahars stop [m] |
+| `level_step_m` | number | `1.0` | ≥ 0.01, ≤ 100 | Step in which the level rises while a cross-section fills [m] |
+
+A lahar can have at most 500 starting points.
+
+### energy_cone
+
+A cone from the summit. Lahars start where streams leave it.
+
+| Field | Type | Default | Limits | Description |
+|---|---|---|---|---|
+| `lon` | number | **required** | ≥ -180, ≤ 180 | Longitude of the apex |
+| `lat` | number | **required** | ≥ -90, ≤ 90 | Latitude of the apex |
+| `search_radius_m` | number | `0.0` | ≥ 0, ≤ 5000 | Move the apex to the highest ground within this distance north, south, east and west [m]; 0 keeps it in place |
+| `extra_height_m` | number | `0.0` | ≥ 0, ≤ 5000 | Height of the cone above the apex [m] |
+| `hl` | number | `0.2` | > 0, ≤ 2 | Slope of the cone, H/L. A smaller value gives a wider cone |
+
+### source
+
+The deposit of a completed simulation. Lahars start where streams leave the area that the flow covered (deeper than 0.1 m). A stream that meets the flow again further down starts a lahar only at its last exit, so no deposit counts twice. The volume of a lahar is the deposit that drains through its starting point × fraction × `bulking_factor`.
+
+| Field | Type | Default | Limits | Description |
+|---|---|---|---|---|
+| `simulation_id` | string | **required** | 1–64 characters | Completed simulation. It may use another DEM of the same area |
+| `fractions` | array of numbers | `[0.1, 0.25, 0.5]` | 1–6 different values, > 0, ≤ 1 | Shares of the deposit that become a lahar. **The defaults are examples, not measured values** |
+| `bulking_factor` | number | `1.0` | ≥ 1, ≤ 10 | Lahar volume divided by the volume of deposit in it. Water and eroded ground make it larger |
+| `min_volume_m3` | number | `10000.0` | ≥ 0, ≤ 10¹⁰ | Leave out lahars smaller than this [m³] |
+| `add_deposit_to_terrain` | boolean | `false` | — | Lay the deposit on the DEM before the search for streams, which it can then block or turn |
+
+`source` needs `domain.center_lon` and `domain.center_lat`. The lahar keeps a copy of the deposit when you submit it, so you can delete the simulation and still run the lahar again.
+
+```json
+{
+  "dem_id": "dem-f77af7d37d",
+  "domain": {"center_lon": 112.9225, "center_lat": -8.16, "west_km": 15, "east_km": 15, "south_km": 15, "north_km": 15},
+  "source": {"simulation_id": "7f5416a51f5b", "fractions": [0.1, 0.5], "bulking_factor": 1.5}
+}
+```
+
 ## Response objects
 
 ### DEM object
@@ -2141,7 +2702,7 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 | `error` | string or null | Why processing failed, else null |
 | `created_at` | string | Time, UTC |
 | `updated_at` | string | Time of the last change, UTC |
-| `jobs` | integer | Number of simulations that used this DEM |
+| `jobs` | integer | Number of simulations and lahars that used this DEM |
 | `material_jobs` | integer | Simulations that used its material map, which locks the map |
 
 ### DEM info
@@ -2181,6 +2742,26 @@ Each is a complete body. Replace `dem_id` with a DEM that covers the location.
 | `finished_at` | string or null | Ended, UTC, or null |
 | `error` | string or null | Why the run failed, else null |
 | `cancel_requested` | boolean | True after a cancel request |
+| `artifacts` | array of strings | Downloadable artifact names |
+
+### Lahar object
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | Identifier |
+| `name` | string | Name from the settings |
+| `dem_id` | string | DEM of the lahar |
+| `status` | `queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` | State of the run |
+| `progress` | object | `fraction`: finished share of the work, 0 to 1. `elapsed_s`: calculation time so far [s]. `eta_s`: rough remaining time [s], or null |
+| `parent_job_id` | string or null | The lahar this one repeats, else null |
+| `created_at` | string | Submitted, UTC |
+| `started_at` | string or null | Started, UTC, or null |
+| `finished_at` | string or null | Ended, UTC, or null |
+| `error` | string or null | Why the lahar failed, else null |
+| `cancel_requested` | boolean | True after a cancel request |
+| `request` | [lahar](#lahar) | The settings, with all defaults filled in |
+| `provenance` | object or null | Versions, method and DEM checksum; null until the run starts |
+| `grid` | [grid](#grid) or null | Grid of the calculation; null until the run starts |
 | `artifacts` | array of strings | Downloadable artifact names |
 
 ### progress

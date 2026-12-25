@@ -5,6 +5,7 @@ branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 202
 
 **This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
 the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
+**[Lahars](#8-lahars) need Titan3D 1.2.0.**
 
 **Corrected in this update**
 
@@ -12,9 +13,10 @@ the API and in YAML. This document was checked against that code and the Signals
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
+- New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
 - New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
 
-This document covers the Setup page and the connection to Titan3D. For the requests the Signals backend sends, with every field, default and
+This document covers the Setup page, the connection to Titan3D, and lahars. For the requests the Signals backend sends, with every field, default and
 response, use the **[API Reference](../wiki/API-Reference.md)**.
 
 ## 1. The decision
@@ -329,7 +331,7 @@ Read `GET /api/v1/capabilities` when Setup opens and when the window gets focus.
     {"key": "titan2d-method", "name": "Titan3D", "available": true, "reason": null},
     {"key": "titan2d", "name": "Original Titan2D 4.2.0", "available": false, "reason": "Docker is not running; …"}
   ],
-  "limits": {"max_cells": 5000000, "max_run_hours": 6.0}
+  "limits": {"max_cells": 5000000, "max_lahar_cells": 25000000, "max_run_hours": 6.0}
 }
 ```
 
@@ -439,13 +441,81 @@ Signals depends on this API, so test it automatically:
 - **Arrival can be null.** Show "Not reached", not 0 s.
 - **Discharge can be negative or near zero.** Flow to the left of A to B is negative, and flow both ways cancels. Keep the sign, and call the total "net volume".
 
-## 8. Also ready, not in the prototype
+## 8. Lahars
+
+New in **Titan3D 1.2.0**; optional for Signals. Titan3D maps the ground that lahars of given volumes can cover, after LaharZ. Read [Lahar zones](../wiki/Laharz.md)
+for the method and its limits, and [Lahars](../wiki/API-Reference.md#lahars) for every request, field and answer. Everything in [Connecting to Titan3D](#6-connecting-to-titan3d) applies, except where this section says otherwise.
+
+**Say on every map, table and file view:** the zones are areas, without depth, speed or arrival time; they are not an official hazard map; and they have not been compared with a real lahar.
+Show all `warnings` of a preview and a result next to the map.
+
+### Separate, or one after the other
+
+Titan3D and Laharz are **independent**: each runs without the other, with its own settings, status and results. Signals must offer all three ways:
+
+| Way | What runs | How |
+|---|---|---|
+| Titan3D only | A flow simulation | `POST /api/v1/simulations`, as in the rest of this document |
+| Laharz only | Lahar zones from a terrain | `POST /api/v1/lahars` with `energy_cone` or `points`. No simulation is needed |
+| **Titan3D, then Laharz** | A simulation, then lahars from its deposit | Submit the simulation, wait until it is `completed`, then submit a lahar with its `id` in `source.simulation_id` |
+
+- **The order is fixed:** the deposit of Titan3D feeds Laharz, never the reverse.
+- **They are always two jobs.** Titan3D does not start the lahar by itself. Offer **Start a lahar from this run** on a completed simulation. To run both in one go, let the Signals backend submit the lahar when the simulation is completed; before that, the API answers `409`.
+- **A failed or cancelled simulation has no deposit to use,** so do not submit its lahar. A failed lahar does not affect the simulation.
+- **Check the preview between the two.** It warns when the flow had not stopped, because its last state is then not yet a deposit.
+- **Results made separately can still share a map:** the combined map takes any completed pair whose areas meet.
+
+### What the user chooses
+
+| Step | API field | Notes |
+|---|---|---|
+| Terrain and area | `dem_id`, `domain`, `dx` | `dx: null` uses the resolution of the DEM. Larger cells lose channels |
+| Where lahars start | `energy_cone`, `points` or `source` | A cone from the summit, up to 50 clicked points, or the deposit of a completed Titan3D run. `source` excludes the other two and `volumes_m3`, and needs `domain.center_lon` and `center_lat` |
+| How large they are | `volumes_m3`, or `source.fractions` and `bulking_factor` | 1 to 6. The default fractions (10, 25, 50%) and factor (1.0) are **examples, not measured values**: say so beside the fields |
+| Flow type | `flow_type` | `lahar`, `debris`, `pyroclastic` or `custom` with `c1` and `c2` |
+| Advanced | `diagonal`, `flow_directions`, `stream_threshold`, `sea_level_m`, `level_step_m` | Keep the defaults, folded away |
+
+Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `lahar-results.ts` for the rules and texts.
+
+### Requests
+
+| Step | Request | Note |
+|---|---|---|
+| Preview | `POST /api/v1/lahars/preview` | Streams and starting points before a run. The first one of an area can take a minute, and may wait another minute for a different preview: give it a timeout of at least 3 minutes. `503` means busy, so try again. Start the first one with a button, not while the user types; later ones take seconds |
+| Submit | `POST /api/v1/lahars` | `202` with `id` |
+| Follow | `GET /api/v1/lahars/{id}` | `progress.fraction` runs from 0 to 1. There is no simulated time, and there are no maps during the run |
+| Show | `GET /api/v1/lahars/{id}/result` | `409` until completed. `meta.flows` describes each lahar; `flows` has its cells |
+| Combine | `GET /api/v1/lahars/{id}/combined/{simulation_id}` | A lahar and any completed run whose flow reaches its area on one map: flow only, lahar only, both |
+
+- **Settings that cannot run** still give a preview, with the reason in `meta.problem`. Show it and block **Run**.
+- **`stop: edge` or `complete: false`** means that the edge of the terrain cut the zone off. Mark these lahars.
+- **The limit is separate:** `limits.max_lahar_cells` in `/capabilities`, 25 million by default. A `422` above it says how large the grid is.
+- **Lahars share the queue with simulations.** Behind a long run, a lahar waits. `/simulations` never lists lahars, and an `id` of one kind gives `404` under the other, so save the kind with the ID.
+- **Combined map:** the two areas come from different methods. Say so, and say that ground that only the flow covers is not safe from lahars, because lahars start where streams leave the flow or the cone.
+
+### What differs from simulations
+
+- **Lahars have no `external_ref`, so a retry can start a second one.** Put the Signals ID at the end of `name` (at most 120 characters). When an answer is lost, look for that name in `GET /api/v1/lahars`, newest first, and send the request again only when it is not there. Check the last pages after downtime in the same way.
+- **Check permission for the simulation too.** `source.simulation_id` and the combined map read another run. Titan3D does not know the users, so Signals must check that this user may see that run as well as the lahar.
+- **Keep a simulation in Titan3D while someone may still start a lahar from it,** or combine it with one. Copying its files to Signals is not enough. Once submitted, a lahar has its own copy of the deposit, so deleting the simulation then does no harm. For that pair the combined map keeps working too.
+- **Cancelling can take up to a minute,** because a running lahar finishes its search for streams first.
+- **A DEM with lahars cannot be deleted** (`409`), as with simulations.
+- **Copy the results** when a lahar is completed: `artifacts`, `/result`, and the combined map with its four files if the user made one.
+
+### Other changes in 1.2.0
+
+- **DEM files are checked more strictly.** Titan3D now refuses files with more than one band, a rotation, no map position or another format than GeoTIFF. Values below -1000 m or above 9000 m count as missing. This follows the rules that Signals already uses.
+- DEMs that are already stored keep their joined file. Upload the tiles again to apply the new rules.
+- The scenario format and the answers of `/simulations` stay the same, so a client for 1.1.0 keeps working. `/capabilities` has one new field, `limits.max_lahar_cells`.
+- Before updating the server, read [Upgrade to 1.2](../deploy/README.md#upgrade-to-12).
+
+## 9. Also ready, not in the prototype
 
 - **Material map**: bed friction per surface class, Coulomb only. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
 - **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume, frames and a rough run time. Prefer it to the copy in `estimate()`, whose time step is out of date. With `preflight=true` it also checks the terrain, the engine and the CPUs.
 - **Defaults**: `/api/v1/scenarios/default`. The API default is Coulomb 24°/34°.
 
-## 9. Done when
+## 10. Done when
 
 - [ ] Flow model shows two cards. Engine shows two cards, or only Titan3D when the original is not available. Titan2D-compatible is gone.
 - [ ] Two-phase forces the original engine, asks first, and is named on the page.
@@ -470,6 +540,17 @@ Signals depends on this API, so test it automatically:
 - [ ] Results show "Not reached" and negative discharge correctly.
 - [ ] Runtime ready and runtime missing are both designed, in light and dark, desktop and phone.
 
-## 10. Still open
+With lahars:
+
+- [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
+- [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
+- [ ] When both run in one go, the lahar is submitted only after the simulation is completed, and not at all if it fails.
+- [ ] A lahar whose submission lost its answer is found by its name and is not started twice.
+- [ ] A user cannot use or combine a simulation that they may not see.
+- [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
+
+## 11. Still open
 
 1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
+2. Where lahars go in Signals: a page of their own, or part of the Titan3D pages.
+3. Whether Titan3D should accept `external_ref` for lahars. It would remove the search by name.

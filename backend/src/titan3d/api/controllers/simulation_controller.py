@@ -4,17 +4,15 @@ import gzip
 import json
 import math
 import uuid
-import shutil
 from typing import Any
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from titan3d.config import Settings
-from titan3d.core.dem import DemError, load_domain, lonlat_to_xy
+from titan3d.core.dem import DemError, lonlat_to_xy
 from titan3d.api.errors import Conflict, NotFound, Unprocessable
 from titan3d.core.params import FlowModel
-from titan3d.db.repositories import DemRecord, JobRecord, JobRepository
+from titan3d.db.repositories import DemRecord, JobRecord
 from titan3d.api.workers.runner import run_cpus, frame_map, build_bundle, build_scenario
 from titan3d.api.schemas.scenario import Engine, StoredScenario, ScenarioRequest
 from titan3d.api.schemas.simulation import (
@@ -29,13 +27,12 @@ from titan3d.api.schemas.simulation import (
     SimulationCreated,
     SimulationSummary,
 )
-from titan3d.api.workers.dispatcher import Dispatcher
 from titan3d.api.workers.native_titan2d import (
     native_dem_region,
     native_request_region,
     native_runtime_problem,
 )
-from titan3d.api.controllers.dem_controller import DemController
+from titan3d.api.controllers.job_controller import JobController
 
 
 ARTIFACTS = {
@@ -119,20 +116,14 @@ def estimate(req: ScenarioRequest) -> ScenarioEstimate:
     )
 
 
-class SimulationController:
+class SimulationController(JobController):
     """Business logic for simulation endpoints."""
 
-    def __init__(self, settings: Settings, dems: DemController, dispatcher: Dispatcher):
-        self.settings = settings
-        self.dems = dems
-        self.dispatcher = dispatcher
-        self.repo = JobRepository(dems.repo.database)
+    kind = "flow"
+    noun = "Simulation"
+    artifacts = ARTIFACTS
 
     # ------------------------------------------------------------ mapping
-    def run_dir(self, job_id: str) -> Path:
-        """Artifact directory of a job."""
-        return self.settings.runs_dir / job_id
-
     @staticmethod
     def scenario_of(rec: JobRecord) -> StoredScenario:
         """Scenario of a job, or :class:`Unprocessable` if this version cannot read it."""
@@ -146,10 +137,6 @@ class SimulationController:
 
     def to_out(self, rec: JobRecord) -> SimulationOut:
         """Response model for a job record."""
-        d = self.run_dir(rec.id)
-        artifacts = (
-            [n for n in ARTIFACTS if (d / n).exists()] if rec.status != "queued" else []
-        )
         scenario = self.scenario_of(rec)
         latest = (
             self.repo.latest_frame(rec.id)
@@ -172,7 +159,7 @@ class SimulationController:
             finished_at=rec.finished_at,
             error=rec.error,
             cancel_requested=rec.cancel_requested,
-            artifacts=artifacts,
+            artifacts=self.files(rec),
         )
 
     @staticmethod
@@ -221,13 +208,6 @@ class SimulationController:
             error=rec.error,
             cancel_requested=rec.cancel_requested,
         )
-
-    def record(self, job_id: str) -> JobRecord:
-        """Job or :class:`NotFound`."""
-        rec = self.repo.get(job_id)
-        if rec is None:
-            raise NotFound(f"Simulation '{job_id}' not found.")
-        return rec
 
     # ------------------------------------------------------------ queries
     def page(
@@ -292,7 +272,7 @@ class SimulationController:
             problem = native_runtime_problem(self.settings, refresh=not preflight)
             if problem:
                 raise Unprocessable(problem)
-            mosaic = self.settings.resolve_path(rec.mosaic_path or "")
+            mosaic = self.mosaic(rec)
             try:
                 native_request_region(mosaic, req)
                 if not preflight:
@@ -303,19 +283,7 @@ class SimulationController:
             except (DemError, OSError) as exc:
                 raise Unprocessable(str(exc)) from exc
             return
-        d = req.domain
-        coarse = max(
-            (d.west_km + d.east_km) * 1000 / 96, (d.south_km + d.north_km) * 1000 / 96
-        )
-        try:
-            grid = load_domain(
-                self.settings.resolve_path(rec.mosaic_path or ""),
-                req.anchor,
-                (d.west_km, d.east_km, d.south_km, d.north_km),
-                max(coarse, req.numerics.dx),
-            )
-        except DemError as exc:
-            raise Unprocessable(str(exc)) from exc
+        grid = self.coarse_grid(rec, req.anchor, req.domain, req.numerics.dx)
         sources = [("Pile", p.lon, p.lat) for p in req.piles]
         sources += [("Flux source", f.lon, f.lat) for f in req.flux_sources]
         sources += [("Point", p.lon, p.lat) for p in req.measurements.points]
@@ -404,29 +372,12 @@ class SimulationController:
 
     def cancel(self, job_id: str) -> SimulationOut:
         """Cancel a queued job or ask a running one to stop."""
-        self.record(job_id)
-        self.repo.request_cancel(job_id)
-        return self.get(job_id)
-
-    def delete(self, job_id: str) -> None:
-        """Delete a job and its artifacts (stopping it first if running)."""
-        rec = self.record(job_id)
-        if rec.status in ("queued", "running"):
-            self.repo.request_cancel(job_id)
-            self.dispatcher.kill(job_id)
-            self.repo.finish(job_id, "cancelled", "Deleted while running")
-        self.repo.delete(job_id)
-        shutil.rmtree(self.run_dir(job_id), ignore_errors=True)
+        return self.to_out(self.request_cancel(job_id))
 
     # ----------------------------------------------------------- downloads
     def result_path(self, job_id: str, max_cells: int) -> Path:
         """Viewer bundle of a completed run (built on demand per detail level)."""
-        rec = self.record(job_id)
-        if rec.status != "completed":
-            raise Conflict(
-                f"Simulation is {rec.status}; results exist only when completed."
-            )
-        return build_bundle(self.run_dir(job_id), max_cells)
+        return build_bundle(self.completed_dir(job_id), max_cells)
 
     def frame_map(self, job_id: str, k: int, max_cells: int) -> bytes:
         """Gzipped viewer bundle with one saved state of a run in any status."""
@@ -446,13 +397,3 @@ class SimulationController:
                 "terrain for its maps."
             ) from exc
         return gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 6)
-
-    def artifact_path(self, job_id: str, name: str) -> tuple[Path, str]:
-        """Path and media type of a downloadable artifact."""
-        self.record(job_id)
-        if name not in ARTIFACTS:
-            raise NotFound(f"Unknown artifact '{name}'.")
-        p = self.run_dir(job_id) / name
-        if not p.exists():
-            raise NotFound(f"'{name}' is not available for this simulation.")
-        return p, ARTIFACTS[name]

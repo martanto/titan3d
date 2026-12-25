@@ -605,7 +605,11 @@ def test_grid_limit(
 ) -> None:
     settings = client.app.state.settings
     limits = client.get("/api/v1/capabilities").json()["limits"]
-    assert limits == {"max_cells": 5_000_000, "max_run_hours": 6}
+    assert limits == {
+        "max_cells": 5_000_000,
+        "max_lahar_cells": 25_000_000,
+        "max_run_hours": 6,
+    }
     request = scenario(uploaded)  # 60 x 60 cells
     preflight = "/api/v1/scenarios/estimate?preflight=true"
     monkeypatch.setattr(settings, "max_cells", 3600)

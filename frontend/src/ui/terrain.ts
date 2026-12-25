@@ -50,15 +50,54 @@ export async function ensurePreview(stage: Stage, demId: string, signal?: AbortS
   return p;
 }
 
-export function anchorOf(s: SavedScenario): [number, number] {
+/** What places the domain of a scenario or a lahar. */
+type Anchored = Pick<SavedScenario, "domain" | "piles" | "flux_sources">;
+
+export function anchorOf(s: Anchored): [number, number] {
   const d: Partial<NonNullable<Scenario["domain"]>> = s.domain ?? {};
   if (d.center_lon != null && d.center_lat != null) return [d.center_lon, d.center_lat];
   const src = s.piles?.[0] ?? s.flux_sources?.[0];
   return src ? [src.lon ?? 0, src.lat ?? 0] : [0, 0];
 }
 
+/** Distances [km] from the anchor of an area to its sides. */
+export type Extents = Record<"west_km" | "east_km" | "south_km" | "north_km", number>;
+
+/** Distances [km] from a place to the terrain's edges, or null when unknown. */
+export function terrainReach(p: Preview, lon: number, lat: number): Extents | null {
+  const b = p.meta.bounds_lonlat;
+  if (!b) return null;
+  const crs = utmCrsFor(lon, lat);
+  const [x, y] = toUtm(crs, lon, lat);
+  // The rectangle inside the DEM's four corners, which can be tilted in UTM.
+  const [sw, se, nw, ne] = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(([a, c]) => toUtm(crs, a, c));
+  let [west, east, south, north] = [Math.max(sw[0], nw[0]), Math.min(se[0], ne[0]), Math.max(sw[1], se[1]), Math.min(nw[1], ne[1])];
+  if (crs === p.meta.crs) {
+    const { x0, y0, dx, nx, ny } = p.meta;
+    west = Math.max(west, x0 - dx / 2);
+    south = Math.max(south, y0 - dx / 2);
+    east = Math.min(east, x0 + (nx - 0.5) * dx);
+    north = Math.min(north, y0 + (ny - 0.5) * dx);
+  }
+  const km = (d: number) => Math.floor((d - 50) / 100) / 10; // a little inside, in steps of 0.1 km
+  return { west_km: km(x - west), east_km: km(east - x), south_km: km(y - south), north_km: km(north - y) };
+}
+
+/** Pull the sides of an area inside the terrain. Returns whether a side moved. */
+export function fitArea(area: Partial<Extents>, reach: Extents | null): boolean {
+  if (!reach) return false;
+  let moved = false;
+  for (const side of ["west_km", "east_km", "south_km", "north_km"] as const) {
+    const limit = Math.max(reach[side], 0.5);
+    if ((area[side] ?? Infinity) <= limit) continue;
+    area[side] = limit;
+    moved = true;
+  }
+  return moved;
+}
+
 /** Domain rectangle in the preview CRS (the run uses the anchor's UTM zone). */
-export function domainBox(s: SavedScenario, crs: string): DomainBox {
+export function domainBox(s: Anchored, crs: string): DomainBox {
   const [lon, lat] = anchorOf(s);
   const runCrs = utmCrsFor(lon, lat);
   const d: Partial<NonNullable<Scenario["domain"]>> = s.domain ?? {};

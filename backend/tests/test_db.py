@@ -179,3 +179,14 @@ def test_time_limit_stops_a_stuck_run_and_starts_the_next(db, out_path, monkeypa
     finally:
         for proc in runs.procs.values():
             proc.kill()
+
+
+def test_flows_and_lahars_share_the_queue_but_not_the_lists(db):
+    jobs = JobRepository(db)
+    jobs.create("f", "flow", "d1", {}, 10.0)
+    jobs.create("l", "lahar", "d1", {}, 1.0, kind="lahar")
+    assert jobs.queued() == ["f", "l"]
+    assert [r.id for r in jobs.page()[0]] == ["f"]
+    records, total = jobs.page(kind="lahar")
+    assert ([r.id for r in records], total) == (["l"], 1)
+    assert records[0].kind == "lahar"

@@ -19,6 +19,37 @@ export function sci(v: number | null | undefined, digits = 2): string {
   return `${m.toFixed(digits)} × 10${sup}`;
 }
 
+/** An area with enough decimals for small ones: 0.034, 2.35, 566.3 km². */
+export const km2 = (v: number): string => `${num(v, v === 0 ? 0 : v < 0.1 ? 3 : v < 100 ? 2 : 1)} km²`;
+
+export const volumeText = (v: number): string => (v >= 1e5 ? `${v / 1e6} million m³` : `${num(v)} m³`);
+
+/** Three digits are enough for a volume that was calculated. */
+export const rounded = (v: number): number => Number(v.toPrecision(3));
+
+/** Every volume: 0.1, 1 and 10 million m³. */
+export function volumeList(volumes: number[]): string {
+  const large = volumes.length > 1 && volumes.every((v) => v >= 1e5);
+  const texts = volumes.map((v) => (large ? String(v / 1e6) : volumeText(v)));
+  const last = texts.pop() ?? "";
+  return `${texts.length ? `${texts.join(", ")} and ` : ""}${last}${large ? " million m³" : ""}`;
+}
+
+/** A few volumes, or the range of many. */
+export function volumesText(volumes: number[]): string {
+  const sorted = [...volumes].sort((a, b) => a - b);
+  if (sorted.length === 1) return volumeText(sorted[0]);
+  if (sorted.length <= 3 && sorted[0] >= 1e5) return `${sorted.map((v) => v / 1e6).join(", ")} million m³`;
+  return `${volumeText(sorted[0])} to ${volumeText(sorted[sorted.length - 1])}`;
+}
+
+/** Shares of a deposit: 10, 25 and 50%. */
+export function sharesText(fractions: number[]): string {
+  const texts = fractions.map((f) => String(Number((100 * f).toFixed(2))));
+  const last = texts.pop() ?? "";
+  return `${texts.length ? `${texts.join(", ")} and ` : ""}${last}%`;
+}
+
 export function duration(s: number | null | undefined): string {
   if (s === null || s === undefined || !Number.isFinite(s)) return "—";
   if (s < 60) return `${Math.round(s)} s`;

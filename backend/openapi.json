@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "titan3d",
-    "description": "\nTitan2D-style depth-averaged granular-flow simulations (block-and-ash flows,\ndebris avalanches) on uploaded DEMs.\n\nTypical flow: upload or pick a DEM (`/dems`), submit a scenario\n(`POST /simulations`), poll its progress (`GET /simulations/{id}`), then load\nthe viewer bundle (`/simulations/{id}/result`) and GIS artifacts.\n",
+    "description": "\nTitan2D-style depth-averaged granular-flow simulations (block-and-ash flows,\ndebris avalanches) on uploaded DEMs.\n\nTypical flow: upload or pick a DEM (`/dems`), submit a scenario\n(`POST /simulations`), poll its progress (`GET /simulations/{id}`), then load\nthe viewer bundle (`/simulations/{id}/result`) and GIS artifacts.\n\nLahar zones after LaharZ (`/lahars`) work the same way and need only a DEM.\n",
     "version": "v1"
   },
   "paths": {
@@ -1010,6 +1010,579 @@
         }
       }
     },
+    "/api/v1/lahars/preview": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Streams and starting points before a run (gzipped JSON)",
+        "description": "Terrain, streams, proximal zone and starting points, without running a lahar.\n\nThe first preview of an area can take up to a minute; later ones reuse its\nstreams. Without an energy cone and points, it shows the streams only.",
+        "operationId": "preview_lahar_api_v1_lahars_preview_post",
+        "parameters": [
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaharPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "DEM or simulation not found"
+          },
+          "409": {
+            "description": "DEM not ready, or simulation not completed"
+          },
+          "422": {
+            "description": "Invalid"
+          },
+          "503": {
+            "description": "Another preview is still being calculated"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Queue a lahar",
+        "description": "Check the settings against the DEM and queue the lahar. It needs no simulation;\nwith source, the deposit of one feeds it.",
+        "operationId": "create_lahar_api_v1_lahars_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaharRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharCreated"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "DEM or simulation not found"
+          },
+          "409": {
+            "description": "DEM not ready, or simulation not completed"
+          },
+          "422": {
+            "description": "Invalid"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "List lahars",
+        "description": "Most recent lahars first, one page at a time.",
+        "operationId": "list_lahars_api_v1_lahars_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "queued",
+                      "running",
+                      "completed",
+                      "failed",
+                      "cancelled",
+                      "interrupted"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these states; repeat the parameter for several",
+              "title": "Status"
+            },
+            "description": "Only these states; repeat the parameter for several"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483648,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Lahar status and progress",
+        "description": "Status, live progress, settings, provenance and available artifacts.",
+        "operationId": "get_lahar_api_v1_lahars__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Delete a lahar",
+        "description": "Delete a lahar and its artifacts (stops it if running).",
+        "operationId": "delete_lahar_api_v1_lahars__job_id__delete",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Cancel a lahar",
+        "description": "Cancel a queued lahar, or ask a running one to stop after its current step.",
+        "operationId": "cancel_lahar_api_v1_lahars__job_id__cancel_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/duplicate": {
+      "post": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Run the same lahar again",
+        "description": "Queue a new lahar with identical settings.",
+        "operationId": "duplicate_lahar_api_v1_lahars__job_id__duplicate_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharCreated"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "DEM or simulation not found"
+          },
+          "409": {
+            "description": "DEM not ready, or simulation not completed"
+          },
+          "422": {
+            "description": "Invalid"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/result": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Viewer bundle (gzipped JSON)",
+        "description": "Terrain and the zone of every lahar (full resolution is in the GeoTIFFs).",
+        "operationId": "get_lahar_result_api_v1_lahars__job_id__result_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/files/{name}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Download an artifact",
+        "description": "Zones, starting points, energy cone, streams, settings, summary or log.",
+        "operationId": "get_lahar_artifact_api_v1_lahars__job_id__files__name__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "zones.tif",
+                "zones.geojson",
+                "zones.kml",
+                "points.geojson",
+                "proximal_zone.geojson",
+                "streams.tif",
+                "summary.json",
+                "lahar.yaml",
+                "run.log"
+              ],
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Lahar and simulation on one map (gzipped JSON)",
+        "description": "Largest depth of a simulation on the grid of a lahar, and the areas that only\nthe flow, only the lahar and both cover. The first request takes the longest.",
+        "operationId": "get_combined_api_v1_lahars__job_id__combined__simulation_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Simulation Id"
+            }
+          },
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "Lahar or simulation not found"
+          },
+          "409": {
+            "description": "Lahar or simulation not completed"
+          },
+          "422": {
+            "description": "The flow did not reach the area of the lahar"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Download the map of a lahar and a simulation",
+        "description": "The combined map for GIS and Google Earth, or its areas.",
+        "operationId": "get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Simulation Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "combined.tif",
+                "combined.geojson",
+                "combined.kml",
+                "combined.json"
+              ],
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Lahar or simulation not found"
+          },
+          "409": {
+            "description": "Lahar or simulation not completed"
+          },
+          "422": {
+            "description": "The flow did not reach the area of the lahar"
+          }
+        }
+      }
+    },
     "/api/v1/scenarios/default": {
       "get": {
         "tags": [
@@ -1582,6 +2155,59 @@
         "title": "DemOut",
         "description": "A registered DEM."
       },
+      "DepositIn": {
+        "properties": {
+          "simulation_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Simulation Id",
+            "description": "Completed Titan3D run; its DEM can be another one"
+          },
+          "fractions": {
+            "items": {
+              "type": "number",
+              "maximum": 1.0,
+              "exclusiveMinimum": 0.0,
+              "description": "Share of the deposit that a lahar takes along"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Fractions",
+            "description": "Shares of the deposit upstream that become a lahar. The defaults are examples, not measured values"
+          },
+          "bulking_factor": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Bulking Factor",
+            "description": "Lahar volume divided by the volume of deposit in it: water and eroded ground make it larger",
+            "default": 1.0
+          },
+          "min_volume_m3": {
+            "type": "number",
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Min Volume M3",
+            "description": "Leave out lahars smaller than this [m³]",
+            "default": 10000.0
+          },
+          "add_deposit_to_terrain": {
+            "type": "boolean",
+            "title": "Add Deposit To Terrain",
+            "description": "Lay the deposit on the DEM before the search for streams, which it can then block or turn",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "simulation_id"
+        ],
+        "title": "DepositIn",
+        "description": "Deposit of a Titan3D run that feeds the lahars.\n\nLahars start where streams leave the flow for the last time."
+      },
       "DepthGradient": {
         "type": "string",
         "enum": [
@@ -1669,6 +2295,56 @@
         ],
         "title": "EarthPressure",
         "description": "Earth-pressure coefficient model."
+      },
+      "EnergyConeIn": {
+        "properties": {
+          "lon": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "description": "Longitude [deg]"
+          },
+          "lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "description": "Latitude [deg]"
+          },
+          "search_radius_m": {
+            "type": "number",
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Search Radius M",
+            "description": "Move the apex to the highest ground within this distance north, south, east and west [m]; 0 keeps it in place",
+            "default": 0.0
+          },
+          "extra_height_m": {
+            "type": "number",
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Extra Height M",
+            "description": "Height of the cone above the apex [m]",
+            "default": 0.0
+          },
+          "hl": {
+            "type": "number",
+            "maximum": 2.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Hl",
+            "description": "Slope of the cone, H/L: a smaller value gives a wider cone",
+            "default": 0.2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lon",
+          "lat"
+        ],
+        "title": "EnergyConeIn",
+        "description": "Cone from the summit; lahars start where streams leave it."
       },
       "Engine": {
         "type": "string",
@@ -2055,12 +2731,839 @@
         "title": "ImportErrorItem",
         "description": "One field-level validation problem in an imported config."
       },
+      "LaharCreated": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "dx": {
+            "type": "number",
+            "title": "Dx",
+            "description": "Grid spacing [m]"
+          },
+          "grid_shape": {
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Grid Shape",
+            "description": "Rows and columns"
+          },
+          "estimated_cells": {
+            "type": "integer",
+            "title": "Estimated Cells"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "dx",
+          "grid_shape",
+          "estimated_cells"
+        ],
+        "title": "LaharCreated",
+        "description": "Response to a submitted lahar."
+      },
+      "LaharOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dem_id": {
+            "type": "string",
+            "title": "Dem Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/LaharProgressOut"
+          },
+          "parent_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Job Id",
+            "description": "The run this one repeats"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested",
+            "default": false
+          },
+          "request": {
+            "$ref": "#/components/schemas/LaharRequest",
+            "description": "The settings, with all defaults"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provenance",
+            "description": "Versions and DEM checksum; null until the run starts"
+          },
+          "grid": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GridOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the run starts"
+          },
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Artifacts",
+            "description": "Downloadable artifact names"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dem_id",
+          "status",
+          "progress",
+          "created_at",
+          "request"
+        ],
+        "title": "LaharOut",
+        "description": "A lahar run."
+      },
+      "LaharPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LaharSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Lahars that match the filter, on all pages"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "LaharPage",
+        "description": "One page of the list of lahars, newest first."
+      },
+      "LaharPreviewRequest": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "default": "Lahar"
+          },
+          "dem_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Dem Id"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/DomainIn"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 2.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx",
+            "description": "Grid spacing [m]; null: the resolution of the DEM. Coarser cells lose channels"
+          },
+          "energy_cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnergyConeIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Finds the starting points, unless points gives them"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepositIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Points",
+            "description": "Starting points; they replace those of the energy cone"
+          },
+          "snap_distance_m": {
+            "type": "number",
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Snap Distance M",
+            "description": "Move each point of points to the nearest stream within this distance [m]",
+            "default": 100.0
+          },
+          "volumes_m3": {
+            "items": {
+              "type": "number",
+              "maximum": 10000000000.0,
+              "exclusiveMinimum": 0.0,
+              "description": "Lahar volume [m³]"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Volumes M3",
+            "description": "Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source"
+          },
+          "flow_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "lahar",
+                  "debris",
+                  "pyroclastic"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "custom"
+              }
+            ],
+            "title": "Flow Type",
+            "description": "Sets c1 and c2: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35; custom needs both",
+            "default": "lahar"
+          },
+          "c1": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "C1",
+            "description": "Custom flow type: cross-section area divided by V^(2/3)"
+          },
+          "c2": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "C2",
+            "description": "Custom flow type: planimetric area divided by V^(2/3)"
+          },
+          "diagonal": {
+            "type": "string",
+            "enum": [
+              "corrected",
+              "laharz"
+            ],
+            "title": "Diagonal",
+            "description": "Cross-sections of diagonal channels. corrected: across the valley, with true cell widths; laharz: as in LaharZ 2.1.4",
+            "default": "corrected"
+          },
+          "flow_directions": {
+            "type": "string",
+            "enum": [
+              "laharz",
+              "steepest"
+            ],
+            "title": "Flow Directions",
+            "description": "laharz: water runs to the lowest neighbour, as in LaharZ 2.1.4; steepest: down the steepest slope",
+            "default": "laharz"
+          },
+          "stream_threshold": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Stream Threshold",
+            "description": "A stream has more cells than this upstream",
+            "default": 1000
+          },
+          "sea_level_m": {
+            "type": "number",
+            "maximum": 9000.0,
+            "minimum": -500.0,
+            "title": "Sea Level M",
+            "description": "Ground at or below this height is sea, where lahars stop [m]",
+            "default": 0.0
+          },
+          "level_step_m": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.01,
+            "title": "Level Step M",
+            "description": "Step in which the level rises while a cross-section fills [m]",
+            "default": 1.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dem_id"
+        ],
+        "title": "LaharPreviewRequest",
+        "description": "Settings of lahar zones. A preview shows the streams before any point is set."
+      },
+      "LaharProgressOut": {
+        "properties": {
+          "fraction": {
+            "type": "number",
+            "title": "Fraction",
+            "description": "Finished share of the work, 0 to 1"
+          },
+          "elapsed_s": {
+            "type": "number",
+            "title": "Elapsed S",
+            "description": "Calculation time so far [s]"
+          },
+          "eta_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta S",
+            "description": "Rough remaining time [s], or null"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fraction",
+          "elapsed_s",
+          "eta_s"
+        ],
+        "title": "LaharProgressOut",
+        "description": "Live progress of a lahar run."
+      },
+      "LaharRequest": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "default": "Lahar"
+          },
+          "dem_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Dem Id"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/DomainIn"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 2.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx",
+            "description": "Grid spacing [m]; null: the resolution of the DEM. Coarser cells lose channels"
+          },
+          "energy_cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnergyConeIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Finds the starting points, unless points gives them"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepositIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Points",
+            "description": "Starting points; they replace those of the energy cone"
+          },
+          "snap_distance_m": {
+            "type": "number",
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Snap Distance M",
+            "description": "Move each point of points to the nearest stream within this distance [m]",
+            "default": 100.0
+          },
+          "volumes_m3": {
+            "items": {
+              "type": "number",
+              "maximum": 10000000000.0,
+              "exclusiveMinimum": 0.0,
+              "description": "Lahar volume [m³]"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Volumes M3",
+            "description": "Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source"
+          },
+          "flow_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "lahar",
+                  "debris",
+                  "pyroclastic"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "custom"
+              }
+            ],
+            "title": "Flow Type",
+            "description": "Sets c1 and c2: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35; custom needs both",
+            "default": "lahar"
+          },
+          "c1": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "C1",
+            "description": "Custom flow type: cross-section area divided by V^(2/3)"
+          },
+          "c2": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "C2",
+            "description": "Custom flow type: planimetric area divided by V^(2/3)"
+          },
+          "diagonal": {
+            "type": "string",
+            "enum": [
+              "corrected",
+              "laharz"
+            ],
+            "title": "Diagonal",
+            "description": "Cross-sections of diagonal channels. corrected: across the valley, with true cell widths; laharz: as in LaharZ 2.1.4",
+            "default": "corrected"
+          },
+          "flow_directions": {
+            "type": "string",
+            "enum": [
+              "laharz",
+              "steepest"
+            ],
+            "title": "Flow Directions",
+            "description": "laharz: water runs to the lowest neighbour, as in LaharZ 2.1.4; steepest: down the steepest slope",
+            "default": "laharz"
+          },
+          "stream_threshold": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Stream Threshold",
+            "description": "A stream has more cells than this upstream",
+            "default": 1000
+          },
+          "sea_level_m": {
+            "type": "number",
+            "maximum": 9000.0,
+            "minimum": -500.0,
+            "title": "Sea Level M",
+            "description": "Ground at or below this height is sea, where lahars stop [m]",
+            "default": 0.0
+          },
+          "level_step_m": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.01,
+            "title": "Level Step M",
+            "description": "Step in which the level rises while a cross-section fills [m]",
+            "default": 1.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dem_id"
+        ],
+        "title": "LaharRequest",
+        "description": "A complete configuration of lahar zones."
+      },
+      "LaharSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dem_id": {
+            "type": "string",
+            "title": "Dem Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/LaharProgressOut"
+          },
+          "parent_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Job Id",
+            "description": "The run this one repeats"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested",
+            "default": false
+          },
+          "flow_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Type",
+            "description": "Flow type; null when unreadable"
+          },
+          "volumes_m3": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volumes M3",
+            "description": "Volumes; null when unreadable, empty when a deposit sets them"
+          },
+          "fractions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fractions",
+            "description": "Shares of the deposit; null without a Titan3D run"
+          },
+          "simulation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Id",
+            "description": "Titan3D run whose deposit feeds the lahars, or null"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx",
+            "description": "Grid spacing [m]; null until the run starts"
+          },
+          "grid_shape": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Shape",
+            "description": "Rows and columns; null until the run starts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dem_id",
+          "status",
+          "progress",
+          "created_at",
+          "flow_type",
+          "volumes_m3",
+          "fractions",
+          "simulation_id",
+          "dx",
+          "grid_shape"
+        ],
+        "title": "LaharSummary",
+        "description": "A lahar run in the list; get the run itself for its settings and files."
+      },
       "LimitsOut": {
         "properties": {
           "max_cells": {
             "type": "integer",
             "title": "Max Cells",
             "description": "Grid cells; larger grids are refused"
+          },
+          "max_lahar_cells": {
+            "type": "integer",
+            "title": "Max Lahar Cells",
+            "description": "Grid cells of a lahar run"
           },
           "max_run_hours": {
             "type": "number",
@@ -2071,6 +3574,7 @@
         "type": "object",
         "required": [
           "max_cells",
+          "max_lahar_cells",
           "max_run_hours"
         ],
         "title": "LimitsOut",

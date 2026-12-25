@@ -3,7 +3,7 @@
 import { FlowScene, type PickInfo, type SurfaceKind, type ViewKind } from "../scene/engine";
 import { drawFurniture } from "../scene/furniture";
 import { type FlowMode, RAMP_CITATION, RAMP_NAME, rampBytes, rampCss, depthMode } from "../scene/ramps";
-import { download, h } from "./dom";
+import { download, h, svg } from "./dom";
 import { num } from "./format";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,12 +15,27 @@ export interface ColourbarSpec {
   plain?: boolean; // presenter wording
   note?: string;
   title?: string;
+  /** The field is drawn as texels: shallow flow is always left out, without an outline. */
+  noOutline?: boolean;
 }
 
 export type ProbeRows = [string, string][];
 
 /** Key to the surface classes of a material map. */
 export type ClassLegend = { colour: string; text: string }[];
+/** Symbols on the map and what they mean. */
+export type MapKey = { symbol: "fill" | "line" | "area" | "point" | "apex"; colour: string; text: string }[];
+const SHAPES: Partial<Record<MapKey[number]["symbol"], string>> = {
+  point: '<circle cx="8" cy="8" r="5"/>',
+  apex: '<path d="M8 2 14.5 13.5h-13z"/>',
+};
+function keySymbol(symbol: MapKey[number]["symbol"], colour: string): Element {
+  const shape = SHAPES[symbol];
+  const el = shape ? svg(`<svg viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`) : h("span", { "aria-hidden": "true" });
+  el.setAttribute("class", `key-symbol ${symbol}`);
+  el.setAttribute("style", `--key:${colour}`);
+  return el;
+}
 const LEGEND_ROWS = 12; // in the exported figure
 
 const TITLES: Record<FlowMode, [string, string]> = {
@@ -48,6 +63,8 @@ export class Stage {
   private probeProvider?: (p: PickInfo) => ProbeRows | null;
   private cb?: ColourbarSpec;
   private classLegend: ClassLegend = [];
+  private mapKey: MapKey = [];
+  private mapKeyTitle = "";
   private captionText = "";
   private captionLine = h("p", { id: "captionText" });
   private captionFixed = h("strong", { class: "caption-fixed" });
@@ -267,11 +284,23 @@ export class Stage {
     if (!this.cb) this.drawClassLegend();
   }
 
+  /** Explain the symbols of a view that draws no data field; an empty key removes it. */
+  setMapKey(items: MapKey, title = ""): void {
+    this.mapKey = items;
+    this.mapKeyTitle = title;
+    this.setColourbar(this.cb ?? null);
+  }
+
   /** The legend takes the colourbar's place, because classes are never drawn under data. */
   private drawClassLegend(): void {
     const shown = this.scene.surface === "classes" && this.classLegend.length > 0;
-    this.colourbar.hidden = !shown;
-    if (!shown) return;
+    this.colourbar.hidden = !shown && !this.mapKey.length;
+    this.colourbar.classList.toggle("map-key", !shown);
+    if (!shown) {
+      if (this.mapKey.length)
+        this.colourbar.replaceChildren(...this.keyNodes());
+      return;
+    }
     this.colourbar.replaceChildren(
       h("div", { class: "cb-title" }, "Surface class"),
       h("ul", { class: "class-legend", tabindex: this.classLegend.length > 8 ? 0 : undefined, "aria-label": "Surface classes" },
@@ -279,6 +308,15 @@ export class Stage {
     );
   }
 
+  private keyNodes(): HTMLElement[] {
+    return [
+      ...(this.mapKeyTitle ? [h("div", { class: "cb-title" }, this.mapKeyTitle)] : []),
+      h("ul", { class: "class-legend", "aria-label": this.mapKeyTitle || "Map key" },
+        this.mapKey.map((k) => h("li", {}, keySymbol(k.symbol, k.colour), k.text))),
+    ];
+  }
+
+  /** Scale of a data field. A map key, if there is one, stays above it. */
   setColourbar(spec: ColourbarSpec | null): void {
     this.cb = spec ?? undefined;
     if (!spec) {
@@ -289,7 +327,9 @@ export class Stage {
     const value = (q: number) => (sqrtScale ? q * q : q) * spec.vmax;
     const qs = [0, 0.25, 0.5, 0.75, 1];
     const digits = spec.vmax < 10 ? 1 : 0;
+    this.colourbar.classList.remove("map-key");
     this.colourbar.replaceChildren(
+      ...(this.mapKey.length ? [h("div", { class: "key-above" }, ...this.keyNodes())] : []),
       h("div", { class: "cb-title" }, spec.title ?? TITLES[spec.mode][spec.plain ? 1 : 0]),
       h("div", { class: "cb-bar", style: `background:${rampCss(spec.mode)}` }),
       h(
@@ -302,7 +342,7 @@ export class Stage {
         { class: "cb-note" },
         spec.plain
           ? "Left of the scale: little; right: a lot."
-          : `${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]} (Crameri 2018)${spec.mode === "speed" ? "" : (this.scene.view === "plan" ? " · outlined" : " · hidden") + " below " + (spec.mode === "max" ? "0.1" : "0.05") + " m"}${spec.note ? " · " + spec.note : ""}`,
+          : `${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]} (Crameri 2018)${spec.mode === "speed" ? "" : (this.scene.view === "plan" && !spec.noOutline ? " · outlined" : " · hidden") + " below " + (spec.mode === "max" ? "0.1" : "0.05") + " m"}${spec.note ? " · " + spec.note : ""}`,
       ),
     );
     this.colourbar.hidden = false;
@@ -354,7 +394,7 @@ export class Stage {
     ctx.drawImage(src, 0, 0);
     ctx.drawImage(this.furniture, 0, 0, W, H);
     if (this.cb) this.drawColourbar(ctx, W - 290 * s, H - 98 * s, 270 * s, s, ink, paper, muted, font);
-    else if (!this.colourbar.hidden) this.exportClassLegend(ctx, W, H, s, ink, paper, font);
+    if (this.cb ? this.mapKey.length : !this.colourbar.hidden) this.exportLegend(ctx, W, this.cb ? H - 122 * s : H, s, ink, paper, font);
     ctx.fillStyle = ink;
     ctx.font = `${13 * s}px ${font}`;
     ctx.textBaseline = "top";
@@ -363,13 +403,20 @@ export class Stage {
     if (blob) download(blob, filename);
   }
 
-  private exportClassLegend(ctx: CanvasRenderingContext2D, W: number, H: number, s: number, ink: string, paper: string, font: string): void {
-    const rows = this.classLegend.slice(0, LEGEND_ROWS);
-    const more = this.classLegend.length - rows.length;
+  /** The surface classes or the map key, whichever the page shows. */
+  private exportLegend(ctx: CanvasRenderingContext2D, W: number, H: number, s: number, ink: string, paper: string, font: string): void {
+    const classes = !this.cb && !this.colourbar.classList.contains("map-key");
+    const all: MapKey = classes ? this.classLegend.map((c) => ({ ...c, symbol: "fill" })) : this.mapKey;
+    const title = classes ? "Surface class" : this.mapKeyTitle;
+    const rows = all.slice(0, LEGEND_ROWS);
+    const more = all.length - rows.length;
     const texts = [...rows.map((r) => r.text), ...(more ? [`and ${more} more`] : [])];
+    const head = title ? 22 : 0;
+    ctx.font = `600 ${12 * s}px ${font}`;
+    const titleWidth = ctx.measureText(title).width;
     ctx.font = `${12 * s}px ${font}`;
-    const w = Math.max(90 * s, ...texts.map((t) => ctx.measureText(t).width + 22 * s));
-    const hh = (22 + 18 * texts.length) * s;
+    const w = Math.max(90 * s, titleWidth, ...texts.map((t) => ctx.measureText(t).width + 22 * s));
+    const hh = (head + 18 * texts.length) * s;
     const x = W - w - 24 * s;
     const y = H - hh - 24 * s;
     ctx.fillStyle = paper;
@@ -377,14 +424,11 @@ export class Stage {
     ctx.textBaseline = "top";
     ctx.fillStyle = ink;
     ctx.font = `600 ${12 * s}px ${font}`;
-    ctx.fillText("Surface class", x, y);
+    ctx.fillText(title, x, y);
     ctx.font = `${12 * s}px ${font}`;
     texts.forEach((text, i) => {
-      const top = y + (22 + 18 * i) * s;
-      if (i < rows.length) {
-        ctx.fillStyle = rows[i].colour;
-        ctx.fillRect(x, top, 12 * s, 12 * s);
-      }
+      const top = y + (head + 18 * i) * s;
+      if (i < rows.length) exportSymbol(ctx, rows[i].symbol, rows[i].colour, x, top, s);
       ctx.fillStyle = ink;
       ctx.fillText(text, x + 22 * s, top);
     });
@@ -431,6 +475,31 @@ export class Stage {
     ctx.fillStyle = muted;
     ctx.fillText(`${sqrtScale ? "Square-root scale" : "Linear scale"} · ${RAMP_NAME[spec.mode]}`, x, y + 34 * s);
     ctx.fillText(RAMP_CITATION.replace("Colour maps: ", "").replace(" Scientific colour maps,", ""), x, y + 49 * s);
+  }
+}
+
+/** Draw a key symbol in a 12 px box, as `keySymbol` shows it on the page. */
+function exportSymbol(ctx: CanvasRenderingContext2D, symbol: MapKey[number]["symbol"], colour: string, x: number, y: number, s: number): void {
+  const c = colour.startsWith("var(") ? css(colour.slice(4, -1)) : colour;
+  ctx.fillStyle = ctx.strokeStyle = c;
+  ctx.lineWidth = 1.5 * s;
+  if (symbol === "fill") ctx.fillRect(x, y, 12 * s, 12 * s);
+  else if (symbol === "line") ctx.fillRect(x, y + 4.5 * s, 12 * s, 3 * s);
+  else if (symbol === "area") {
+    ctx.globalAlpha = 0.24;
+    ctx.fillRect(x, y, 12 * s, 12 * s);
+    ctx.globalAlpha = 1;
+    ctx.strokeRect(x + 0.75 * s, y + 0.75 * s, 10.5 * s, 10.5 * s);
+  } else {
+    ctx.beginPath();
+    if (symbol === "point") ctx.arc(x + 6 * s, y + 6 * s, 4 * s, 0, 2 * Math.PI);
+    else {
+      ctx.moveTo(x + 6 * s, y + 0.5 * s);
+      ctx.lineTo(x + 11.5 * s, y + 11 * s);
+      ctx.lineTo(x + 0.5 * s, y + 11 * s);
+      ctx.closePath();
+    }
+    ctx.fill();
   }
 }
 

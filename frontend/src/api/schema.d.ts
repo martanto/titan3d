@@ -369,6 +369,199 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Streams and starting points before a run (gzipped JSON)
+         * @description Terrain, streams, proximal zone and starting points, without running a lahar.
+         *
+         *     The first preview of an area can take up to a minute; later ones reuse its
+         *     streams. Without an energy cone and points, it shows the streams only.
+         */
+        post: operations["preview_lahar_api_v1_lahars_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List lahars
+         * @description Most recent lahars first, one page at a time.
+         */
+        get: operations["list_lahars_api_v1_lahars_get"];
+        put?: never;
+        /**
+         * Queue a lahar
+         * @description Check the settings against the DEM and queue the lahar. It needs no simulation;
+         *     with source, the deposit of one feeds it.
+         */
+        post: operations["create_lahar_api_v1_lahars_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lahar status and progress
+         * @description Status, live progress, settings, provenance and available artifacts.
+         */
+        get: operations["get_lahar_api_v1_lahars__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a lahar
+         * @description Delete a lahar and its artifacts (stops it if running).
+         */
+        delete: operations["delete_lahar_api_v1_lahars__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a lahar
+         * @description Cancel a queued lahar, or ask a running one to stop after its current step.
+         */
+        post: operations["cancel_lahar_api_v1_lahars__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the same lahar again
+         * @description Queue a new lahar with identical settings.
+         */
+        post: operations["duplicate_lahar_api_v1_lahars__job_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Viewer bundle (gzipped JSON)
+         * @description Terrain and the zone of every lahar (full resolution is in the GeoTIFFs).
+         */
+        get: operations["get_lahar_result_api_v1_lahars__job_id__result_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an artifact
+         * @description Zones, starting points, energy cone, streams, settings, summary or log.
+         */
+        get: operations["get_lahar_artifact_api_v1_lahars__job_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lahar and simulation on one map (gzipped JSON)
+         * @description Largest depth of a simulation on the grid of a lahar, and the areas that only
+         *     the flow, only the lahar and both cover. The first request takes the longest.
+         */
+        get: operations["get_combined_api_v1_lahars__job_id__combined__simulation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the map of a lahar and a simulation
+         * @description The combined map for GIS and Google Earth, or its areas.
+         */
+        get: operations["get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenarios/default": {
         parameters: {
             query?: never;
@@ -696,6 +889,42 @@ export interface components {
             material_jobs: number;
         };
         /**
+         * DepositIn
+         * @description Deposit of a Titan3D run that feeds the lahars.
+         *
+         *     Lahars start where streams leave the flow for the last time.
+         */
+        DepositIn: {
+            /**
+             * Simulation Id
+             * @description Completed Titan3D run; its DEM can be another one
+             */
+            simulation_id: string;
+            /**
+             * Fractions
+             * @description Shares of the deposit upstream that become a lahar. The defaults are examples, not measured values
+             */
+            fractions?: number[];
+            /**
+             * Bulking Factor
+             * @description Lahar volume divided by the volume of deposit in it: water and eroded ground make it larger
+             * @default 1
+             */
+            bulking_factor: number;
+            /**
+             * Min Volume M3
+             * @description Leave out lahars smaller than this [m³]
+             * @default 10000
+             */
+            min_volume_m3: number;
+            /**
+             * Add Deposit To Terrain
+             * @description Lay the deposit on the DEM before the search for streams, which it can then block or turn
+             * @default false
+             */
+            add_deposit_to_terrain: boolean;
+        };
+        /**
          * DepthGradient
          * @description How Pouliquen–Forterre flow counts the push of the depth gradient.
          * @enum {string}
@@ -747,6 +976,40 @@ export interface components {
          * @enum {string}
          */
         EarthPressure: "hydrostatic" | "savage-hutter";
+        /**
+         * EnergyConeIn
+         * @description Cone from the summit; lahars start where streams leave it.
+         */
+        EnergyConeIn: {
+            /**
+             * Lon
+             * @description Longitude [deg]
+             */
+            lon: number;
+            /**
+             * Lat
+             * @description Latitude [deg]
+             */
+            lat: number;
+            /**
+             * Search Radius M
+             * @description Move the apex to the highest ground within this distance north, south, east and west [m]; 0 keeps it in place
+             * @default 0
+             */
+            search_radius_m: number;
+            /**
+             * Extra Height M
+             * @description Height of the cone above the apex [m]
+             * @default 0
+             */
+            extra_height_m: number;
+            /**
+             * Hl
+             * @description Slope of the cone, H/L: a smaller value gives a wider cone
+             * @default 0.2
+             */
+            hl: number;
+        };
         /**
          * Engine
          * @description Solver engine.
@@ -937,6 +1200,379 @@ export interface components {
             msg: string;
         };
         /**
+         * LaharCreated
+         * @description Response to a submitted lahar.
+         */
+        LaharCreated: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            /**
+             * Dx
+             * @description Grid spacing [m]
+             */
+            dx: number;
+            /**
+             * Grid Shape
+             * @description Rows and columns
+             */
+            grid_shape: [
+                number,
+                number
+            ];
+            /** Estimated Cells */
+            estimated_cells: number;
+        };
+        /**
+         * LaharOut
+         * @description A lahar run.
+         */
+        LaharOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            progress: components["schemas"]["LaharProgressOut"];
+            /**
+             * Parent Job Id
+             * @description The run this one repeats
+             */
+            parent_job_id?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+            /** @description The settings, with all defaults */
+            request: components["schemas"]["LaharRequest"];
+            /**
+             * Provenance
+             * @description Versions and DEM checksum; null until the run starts
+             */
+            provenance?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Null until the run starts */
+            grid?: components["schemas"]["GridOut"] | null;
+            /**
+             * Artifacts
+             * @description Downloadable artifact names
+             */
+            artifacts?: string[];
+        };
+        /**
+         * LaharPage
+         * @description One page of the list of lahars, newest first.
+         */
+        LaharPage: {
+            /** Items */
+            items: components["schemas"]["LaharSummary"][];
+            /**
+             * Total
+             * @description Lahars that match the filter, on all pages
+             */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * LaharPreviewRequest
+         * @description Settings of lahar zones. A preview shows the streams before any point is set.
+         */
+        LaharPreviewRequest: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Name
+             * @default Lahar
+             */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            domain?: components["schemas"]["DomainIn"];
+            /**
+             * Dx
+             * @description Grid spacing [m]; null: the resolution of the DEM. Coarser cells lose channels
+             */
+            dx?: number | null;
+            /** @description Finds the starting points, unless points gives them */
+            energy_cone?: components["schemas"]["EnergyConeIn"] | null;
+            /** @description Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat */
+            source?: components["schemas"]["DepositIn"] | null;
+            /**
+             * Points
+             * @description Starting points; they replace those of the energy cone
+             */
+            points?: components["schemas"]["PointIn"][];
+            /**
+             * Snap Distance M
+             * @description Move each point of points to the nearest stream within this distance [m]
+             * @default 100
+             */
+            snap_distance_m: number;
+            /**
+             * Volumes M3
+             * @description Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source
+             */
+            volumes_m3?: number[];
+            /**
+             * Flow Type
+             * @description Sets c1 and c2: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35; custom needs both
+             * @default lahar
+             */
+            flow_type: ("lahar" | "debris" | "pyroclastic") | "custom";
+            /**
+             * C1
+             * @description Custom flow type: cross-section area divided by V^(2/3)
+             */
+            c1?: number | null;
+            /**
+             * C2
+             * @description Custom flow type: planimetric area divided by V^(2/3)
+             */
+            c2?: number | null;
+            /**
+             * Diagonal
+             * @description Cross-sections of diagonal channels. corrected: across the valley, with true cell widths; laharz: as in LaharZ 2.1.4
+             * @default corrected
+             * @enum {string}
+             */
+            diagonal: "corrected" | "laharz";
+            /**
+             * Flow Directions
+             * @description laharz: water runs to the lowest neighbour, as in LaharZ 2.1.4; steepest: down the steepest slope
+             * @default laharz
+             * @enum {string}
+             */
+            flow_directions: "laharz" | "steepest";
+            /**
+             * Stream Threshold
+             * @description A stream has more cells than this upstream
+             * @default 1000
+             */
+            stream_threshold: number;
+            /**
+             * Sea Level M
+             * @description Ground at or below this height is sea, where lahars stop [m]
+             * @default 0
+             */
+            sea_level_m: number;
+            /**
+             * Level Step M
+             * @description Step in which the level rises while a cross-section fills [m]
+             * @default 1
+             */
+            level_step_m: number;
+        };
+        /**
+         * LaharProgressOut
+         * @description Live progress of a lahar run.
+         */
+        LaharProgressOut: {
+            /**
+             * Fraction
+             * @description Finished share of the work, 0 to 1
+             */
+            fraction: number;
+            /**
+             * Elapsed S
+             * @description Calculation time so far [s]
+             */
+            elapsed_s: number;
+            /**
+             * Eta S
+             * @description Rough remaining time [s], or null
+             */
+            eta_s: number | null;
+        };
+        /**
+         * LaharRequest
+         * @description A complete configuration of lahar zones.
+         */
+        LaharRequest: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Name
+             * @default Lahar
+             */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            domain?: components["schemas"]["DomainIn"];
+            /**
+             * Dx
+             * @description Grid spacing [m]; null: the resolution of the DEM. Coarser cells lose channels
+             */
+            dx?: number | null;
+            /** @description Finds the starting points, unless points gives them */
+            energy_cone?: components["schemas"]["EnergyConeIn"] | null;
+            /** @description Start from the deposit of a Titan3D run, instead of energy_cone, points and volumes_m3; needs domain.center_lon and domain.center_lat */
+            source?: components["schemas"]["DepositIn"] | null;
+            /**
+             * Points
+             * @description Starting points; they replace those of the energy cone
+             */
+            points?: components["schemas"]["PointIn"][];
+            /**
+             * Snap Distance M
+             * @description Move each point of points to the nearest stream within this distance [m]
+             * @default 100
+             */
+            snap_distance_m: number;
+            /**
+             * Volumes M3
+             * @description Volumes that every starting point releases [m³]: 100,000, 1 million and 10 million by default; empty with source
+             */
+            volumes_m3?: number[];
+            /**
+             * Flow Type
+             * @description Sets c1 and c2: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35; custom needs both
+             * @default lahar
+             */
+            flow_type: ("lahar" | "debris" | "pyroclastic") | "custom";
+            /**
+             * C1
+             * @description Custom flow type: cross-section area divided by V^(2/3)
+             */
+            c1?: number | null;
+            /**
+             * C2
+             * @description Custom flow type: planimetric area divided by V^(2/3)
+             */
+            c2?: number | null;
+            /**
+             * Diagonal
+             * @description Cross-sections of diagonal channels. corrected: across the valley, with true cell widths; laharz: as in LaharZ 2.1.4
+             * @default corrected
+             * @enum {string}
+             */
+            diagonal: "corrected" | "laharz";
+            /**
+             * Flow Directions
+             * @description laharz: water runs to the lowest neighbour, as in LaharZ 2.1.4; steepest: down the steepest slope
+             * @default laharz
+             * @enum {string}
+             */
+            flow_directions: "laharz" | "steepest";
+            /**
+             * Stream Threshold
+             * @description A stream has more cells than this upstream
+             * @default 1000
+             */
+            stream_threshold: number;
+            /**
+             * Sea Level M
+             * @description Ground at or below this height is sea, where lahars stop [m]
+             * @default 0
+             */
+            sea_level_m: number;
+            /**
+             * Level Step M
+             * @description Step in which the level rises while a cross-section fills [m]
+             * @default 1
+             */
+            level_step_m: number;
+        };
+        /**
+         * LaharSummary
+         * @description A lahar run in the list; get the run itself for its settings and files.
+         */
+        LaharSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Dem Id */
+            dem_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            progress: components["schemas"]["LaharProgressOut"];
+            /**
+             * Parent Job Id
+             * @description The run this one repeats
+             */
+            parent_job_id?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+            /**
+             * Flow Type
+             * @description Flow type; null when unreadable
+             */
+            flow_type: string | null;
+            /**
+             * Volumes M3
+             * @description Volumes; null when unreadable, empty when a deposit sets them
+             */
+            volumes_m3: number[] | null;
+            /**
+             * Fractions
+             * @description Shares of the deposit; null without a Titan3D run
+             */
+            fractions: number[] | null;
+            /**
+             * Simulation Id
+             * @description Titan3D run whose deposit feeds the lahars, or null
+             */
+            simulation_id: string | null;
+            /**
+             * Dx
+             * @description Grid spacing [m]; null until the run starts
+             */
+            dx: number | null;
+            /**
+             * Grid Shape
+             * @description Rows and columns; null until the run starts
+             */
+            grid_shape: [
+                number,
+                number
+            ] | null;
+        };
+        /**
          * LimitsOut
          * @description Largest run this server accepts.
          */
@@ -946,6 +1582,11 @@ export interface components {
              * @description Grid cells; larger grids are refused
              */
             max_cells: number;
+            /**
+             * Max Lahar Cells
+             * @description Grid cells of a lahar run
+             */
+            max_lahar_cells: number;
             /**
              * Max Run Hours
              * @description A run is stopped as failed after this time [h]; 0 means no limit
@@ -2838,6 +3479,428 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    preview_lahar_api_v1_lahars_preview_post: {
+        parameters: {
+            query?: {
+                /** @description Detail: max cells per side */
+                max_cells?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaharPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description DEM or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DEM not ready, or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another preview is still being calculated */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_lahars_api_v1_lahars_get: {
+        parameters: {
+            query?: {
+                /** @description Only these states; repeat the parameter for several */
+                status?: ("queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted")[] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_lahar_api_v1_lahars_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaharRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharCreated"];
+                };
+            };
+            /** @description DEM or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DEM not ready, or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_lahar_api_v1_lahars__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_lahar_api_v1_lahars__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_lahar_api_v1_lahars__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_lahar_api_v1_lahars__job_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharCreated"];
+                };
+            };
+            /** @description DEM or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DEM not ready, or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_lahar_result_api_v1_lahars__job_id__result_get: {
+        parameters: {
+            query?: {
+                /** @description Detail: max cells per side */
+                max_cells?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lahar_artifact_api_v1_lahars__job_id__files__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                name: "zones.tif" | "zones.geojson" | "zones.kml" | "points.geojson" | "proximal_zone.geojson" | "streams.tif" | "summary.json" | "lahar.yaml" | "run.log";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_combined_api_v1_lahars__job_id__combined__simulation_id__get: {
+        parameters: {
+            query?: {
+                /** @description Detail: max cells per side */
+                max_cells?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Lahar or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The flow did not reach the area of the lahar */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                simulation_id: string;
+                name: "combined.tif" | "combined.geojson" | "combined.kml" | "combined.json";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The flow did not reach the area of the lahar */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

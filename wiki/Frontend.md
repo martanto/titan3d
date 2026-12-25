@@ -43,19 +43,26 @@ After a change to API paths or schemas, run `uv run titan3d openapi -o openapi.j
 
 ```
 src/
-  main.ts              hash router (#/setup, #/runs, #/run/<id>, #/system, #/examples, #/visual-guideline), theme toggle, WebGL fallback
+  main.ts              hash router (#/setup, #/lahar, #/lahar/<id>, #/runs, #/runs/lahar, #/run/<id>, #/system, #/examples, #/visual-guideline), theme toggle, WebGL fallback
   api/client.ts        versioned typed client (schema.d.ts); XHR upload with progress
   app/store.ts         shared state: DEMs, preview, draft scenario (localStorage), last run
+  app/lahar.ts         lahar draft (localStorage), request, coefficients, cell count
   app/server.ts        connection state, usable engines and CPU limit
   data/bundle.ts       decode terrain previews and playback bundles (native DecompressionStream)
   geo/utm.ts           lon/lat ↔ UTM (proj4), zone choice matching the backend
   scene/engine.ts      FlowScene: terrain + flow meshes, shaders, plan/3D cameras, picking, overlays
-  scene/furniture.ts   graticule, scale bar, north arrow, labelled index contours (2D canvas)
+  scene/lahar.ts       streams, energy cone and lahar zones as an overlay texture
+  scene/furniture.ts   graticule, scale bar, north arrow, labelled index contours, point names (2D canvas)
   scene/ramps.ts       colour-map textures and CSS gradients; cmaps.ts = Crameri data (generated)
   ui/stage.ts          stage controller: furniture, colourbar, caption, probe, messages, PNG export
   ui/section.ts        folding sections with a summary line; help buttons
-  ui/run-actions.ts    Run again, Edit as new
+  ui/run-actions.ts    Run again, Edit as new, Start a lahar from this run
+  ui/fields.ts         number fields with units and checks, option buttons
+  ui/dem-picker.ts     terrain list and upload
   ui/setup.ts          Setup view
+  ui/lahar-setup.ts    Lahar view
+  ui/lahar-run.ts      progress of one lahar
+  ui/lahar-results.ts  zones, table and files of a completed lahar
   ui/running.ts        Running view (progress, phases, live charts)
   ui/results.ts        Results view (envelope masking, playback, readouts, downloads, presenter)
   ui/runs.ts           Runs list
@@ -75,9 +82,11 @@ src/
 | View | Route | Highlights |
 |---|---|---|
 | Setup | `#/setup` | DEM list and multi-file upload; click-to-place piles and vents; pile volume entry; domain, material, resolution presets; live estimate; YAML load/download; Run |
+| Lahar | `#/lahar` | Terrain and area; starting points from an energy cone, clicks or the deposit of a Titan3D run; **Find streams** previews streams, cone and points; volumes, or shares of the deposit, with their limits; offers when there are too many cells; Run |
+| Lahar run | `#/lahar/<id>` | Progress and cancel; once completed, nested zones with filters by volume and point, a Titan3D run on the same map, a table of every lahar, probe, downloads, Export figure / Copy caption |
 | Running | `#/run/<id>` (queued or running) | Phases inferred from the job record; hatched and indeterminate progress (with reduced-motion variants); ETA; live readouts and charts; cancel |
 | Results | `#/run/<id>` (completed) | Max-depth envelope in plan view, including the release area unless you clear it; depth/speed playback; H/L; charts; downloads; Export figure / Copy caption; display controls; presenter mode |
-| Runs | `#/runs` | History with live progress, 50 runs at a time; open, run again, delete with confirm; terrain on the stage |
+| Runs | `#/runs`, `#/runs/lahar` | Titan3D runs or lahars; history with live progress, 50 runs at a time; open, run again, delete with confirm; terrain on the stage |
 | System | `#/system` | Full-width health page (the map workspace is hidden and 3D rendering paused): summary strip, Server table with usage bars and limit marks, Services table, checklist of the original Titan2D engine (Docker, engine, image, toolchain, with fixes), Storage with Clear caches (two-step confirm). Not realtime: it loads the cached reading, and Re-measure forces a new one. |
 | Examples | `#/examples` | Colima reference scenarios, DEM loading and engine-specific presets |
 | Model guide | `#/visual-guideline` | Interactive model and equations for scenario parameters |
@@ -99,7 +108,23 @@ The Examples and Model guide routes are lazy-loaded. The Model guide uses React 
   - Colour comes from a 256-entry ramp texture. In plan view a threshold line (paper colour) outlines the flow; edges get soft alpha.
 - **Cameras:** plan view is orthographic and north-up, with pan, wheel/pinch zoom and `focus()` on the domain. 3D uses a perspective camera with OrbitControls.
 - **Picking:** the camera ray is marched over the CPU bed (heights live on the GPU) and refined by bisection.
-- **Overlays:** draped `Line2` rings for piles and vents, and a dashed domain box.
+- **Overlays:** draped `Line2` rings for piles and vents, and a dashed domain box. `setOverlay()` blends an RGBA texture over either surface (streams, energy cone, lahar zones). Cells more opaque than its `rim` get a 1 px outline, once a cell is large enough on screen, and labels avoid them. `setPoints()` draws starting points and the apex at a fixed size on screen.
+
+## Lahar preview (`ui/lahar-setup.ts`)
+
+- The first search of an area is slow, so it starts only with **Find streams**. Later changes to the cone, points or threshold request a new preview 900 ms after the last valid one. Only one request runs at a time.
+- The area has its own centre: moving the apex or a point does not search the streams again.
+- A changed area returns the map to the whole terrain, because the old streams no longer apply.
+- **Deposit** (`start: "deposit"` in the draft) sends `source` in place of the cone, points and volumes. The preview returns the deposit upstream of each point; the view multiplies it by the shares and the bulking factor, so changing those needs no request. *Start a lahar from this run* in Results fills the draft (`startLahar()` in `ui/run-actions.ts`).
+
+## Lahar results (`ui/lahar-results.ts`)
+
+- The bundle lists the cells of every lahar, so the filters need no request. `smallestSize()` reduces the shown lahars to one size per cell, and `zoneTexels()` colours it.
+- `zoneTokens()` spreads the volumes over `--zone-1…6`. A volume keeps its colour when others are hidden. `COLOURS` in `core/lahar_export.py` has the light steps for the KML file; keep both the same.
+- `sizeOf()` gives what sets a lahar apart: its volume, or its share of the deposit when a Titan3D run feeds it. The volumes of a linked lahar differ from point to point, so the filters, table and key use the share.
+- **Titan3D run** puts any completed run on the map (`loadCombined()`, on the cells of the result). *Depth, zones* draws the largest flow depth below the zones; its scale ends at the depth that 1% of the cells exceed. *Combined* draws `--only-flow`, `--only-lahar` and `--flow-and-lahar`. Both leave out the energy cone, whose colour is close to theirs. `CLASSES` in `core/lahar_combined.py` has the light steps for the KML file; keep both the same.
+- When a colour scale and a map key are both set, `Stage` draws the key above the scale, on the page and in the exported figure.
+- The texture holds colours, so the view draws it again after a theme change (`onThemeChange`).
 
 ## Figure furniture and export
 
@@ -108,7 +133,7 @@ The Examples and Model guide routes are lazy-loaded. The Model guide uses React 
   - an alternating scale bar with the north arrow above it;
   - labelled index contours that avoid flow cells and other labels;
   - a projection, grid and contour note; in 3D, "perspective, not to scale, vertical exaggeration N×".
-- `Stage.exportFigure()` composites the WebGL snapshot, the furniture canvas, a redrawn colourbar and the wrapped caption into a PNG.
+- `Stage.exportFigure()` composites the WebGL snapshot, the furniture canvas, a redrawn colourbar or map key and the wrapped caption into a PNG.
 
 ## Colour maps
 

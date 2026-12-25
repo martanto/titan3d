@@ -474,6 +474,72 @@ p {
   height: 12px;
   border: 1px solid var(--control);
 }
+/* key to the symbols of a map without a data field */
+.colourbar.map-key {
+  width: auto;
+  max-width: 260px;
+}
+.map-key .class-legend {
+  margin-top: 0;
+}
+.key-above {
+  margin-bottom: var(--s2);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.key-above .class-legend {
+  margin-top: 0;
+}
+.key-symbol {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.key-symbol.line {
+  height: 3px;
+  background: var(--key);
+}
+.key-symbol.area {
+  border: 1.5px solid var(--key);
+  background: color-mix(in srgb, var(--key) 24%, transparent);
+}
+.key-symbol.fill {
+  background: var(--key);
+}
+/* the white rim that these symbols have on the map */
+svg.key-symbol {
+  fill: var(--key);
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.volume-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 66px var(--row-btn, 28px);
+  gap: var(--s2);
+  align-items: center;
+}
+.share-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) var(--row-btn, 28px);
+  gap: var(--s2);
+  align-items: center;
+}
+.share-row.class-head {
+  grid-template-columns: 1fr 1fr var(--row-btn, 28px);
+}
+.volume-row .btn,
+.share-row .btn {
+  padding: 0;
+}
+.volume-row .error-text,
+.share-row .error-text {
+  grid-column: 1 / -1;
+}
+.volume-row .error-text:empty,
+.share-row .error-text:empty {
+  display: none;
+}
 .class-table ul {
   list-style: none;
   margin: 0;
@@ -647,6 +713,7 @@ p {
 .panel-body {
   padding: 0 var(--s3) var(--s3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long name must not widen the panel */
   gap: 0;
 }
 .section {
@@ -1182,6 +1249,10 @@ details.more > div {
   border-style: dashed;
   background: transparent;
 }
+.source-head .swatch.start {
+  border-color: var(--control);
+  background: var(--start);
+}
 .source-head .swatch.gauge {
   border-color: var(--accent);
   border-radius: 0;
@@ -1208,6 +1279,48 @@ details.more > div {
 .measure-table thead th {
   font-size: var(--t-xs);
   color: var(--muted);
+}
+.lahar-table {
+  font-size: var(--t-xs);
+}
+.combined-table .class-swatch {
+  display: inline-block;
+  margin-right: var(--s1);
+  vertical-align: -1px;
+}
+.lahar-table td {
+  white-space: nowrap;
+}
+.lahar-table td:last-child,
+.lahar-table th:last-child {
+  padding-right: 0;
+}
+/* a table row that filters the map */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zone-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: 28px;
+}
+.zone-area {
+  font-variant-numeric: tabular-nums;
 }
 .estimate {
   display: grid;
@@ -1257,6 +1370,13 @@ details.more > div {
 }
 .alert strong {
   color: var(--err);
+}
+.alert.warn {
+  border-color: var(--warn);
+  background: var(--panel-2);
+}
+.alert.warn strong {
+  color: var(--warn);
 }
 .note {
   font-size: var(--t-sm);
@@ -1470,6 +1590,7 @@ dl.params dd {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
 }
 .run {
@@ -1477,6 +1598,7 @@ dl.params dd {
   border-radius: var(--radius);
   padding: var(--s3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
 }
 .run:hover {
@@ -2030,6 +2152,8 @@ dl.params dd {
     min-height: 44px;
   }
   .panel .btn, .panel .iconbtn, .presenter-bar .iconbtn { min-width: 44px; }
+  .volume-row,
+  .share-row { --row-btn: 44px; }
   .transport .iconbtn {
     position: relative;
     width: 36px;
@@ -2044,6 +2168,7 @@ dl.params dd {
     inset: -5px;
   }
   .panel .option, .panel .check, .panel summary, .panel .source-pick { min-height: 44px; }
+  .lahar-table .link { min-height: 44px; min-width: 44px; }
   .info::after { inset: -14px; }
   .caption {
     font-size: var(--t-xs);

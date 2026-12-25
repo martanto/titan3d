@@ -143,6 +143,17 @@ class DomainIn(_Model):
     south_km: float = Field(14.0, gt=0, le=100, description="Extent south [km]")
     north_km: float = Field(6.0, gt=0, le=100, description="Extent north [km]")
 
+    @property
+    def extents_km(self) -> tuple[float, float, float, float]:
+        """Distances from the anchor to the west, east, south and north."""
+        return self.west_km, self.east_km, self.south_km, self.north_km
+
+    def grid_shape(self, dx: float) -> tuple[int, int]:
+        """``(ny, nx)`` of the grid with cells of ``dx`` metres."""
+        nx = max(round((self.west_km + self.east_km) * 1000 / dx), 8)
+        ny = max(round((self.south_km + self.north_km) * 1000 / dx), 8)
+        return ny, nx
+
 
 class TwoPhaseIn(_Model):
     """Original Pitman–Le closure settings in SI units."""
@@ -603,10 +614,7 @@ class ScenarioRequest(_Model):
 
     def grid_shape(self) -> tuple[int, int]:
         """Estimated ``(ny, nx)`` of the computational grid."""
-        d, dx = self.domain, self.numerics.dx
-        nx = max(round((d.west_km + d.east_km) * 1000 / dx), 8)
-        ny = max(round((d.south_km + d.north_km) * 1000 / dx), 8)
-        return ny, nx
+        return self.domain.grid_shape(self.numerics.dx)
 
     def released_volume_m3(self) -> float:
         """Analytic released volume of all piles and sources [m³]."""

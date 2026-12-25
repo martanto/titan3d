@@ -1,4 +1,4 @@
-"""YAML import/export of :class:`ScenarioRequest`.
+"""YAML import/export of :class:`ScenarioRequest` and :class:`LaharRequest`.
 
 The file carries a ``schema_version`` and a commented header listing every field
 with its unit, so a downloaded config is self-describing and can be edited by
@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from titan3d.config import COMMAND
 from titan3d.version import package_version
+from titan3d.api.schemas.lahar import LaharRequest
 from titan3d.api.schemas.scenario import ScenarioRequest
 
 
@@ -24,7 +25,9 @@ def _field_docs(model: type[BaseModel], prefix: str = "") -> list[str]:
     lines = []
     for name, f in model.model_fields.items():
         ann = f.annotation
-        sub = getattr(ann, "__args__", (ann,))[0] if name in _LISTS else ann
+        # The model of a list, or of an optional section
+        parts = getattr(ann, "__args__", (ann,))
+        sub = parts[0] if name in _LISTS or type(None) in parts else ann
         if isinstance(sub, type) and issubclass(sub, BaseModel):
             label = f"{prefix}{name}[]" if name in _LISTS else f"{prefix}{name}"
             lines.append(f"#   {label}:")
@@ -38,22 +41,39 @@ def _field_docs(model: type[BaseModel], prefix: str = "") -> list[str]:
     return lines
 
 
-def scenario_to_yaml(req: ScenarioRequest) -> str:
-    """Serialise a scenario to commented YAML."""
+def _to_yaml(req: BaseModel, title: str, usage: list[str]) -> str:
     header = [
-        "# titan3d scenario configuration",
+        f"# titan3d {title} configuration",
         f"# written by titan3d {package_version()}",
         "#",
-        "# Load it in the web app (Setup → Load config) or run it headless:",
-        f"#   {COMMAND} run --config this-file.yaml",
+        *usage,
         "#",
         "# Fields:",
-        *_field_docs(ScenarioRequest),
+        *_field_docs(type(req)),
         "",
     ]
     data: dict[str, Any] = req.model_dump(mode="json")
     body = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=88)
     return "\n".join(header) + body
+
+
+def _mapping(text: str, what: str) -> dict[str, Any]:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"not valid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"the YAML document must be a mapping of {what} fields")
+    return data
+
+
+def scenario_to_yaml(req: ScenarioRequest) -> str:
+    """Serialise a scenario to commented YAML."""
+    usage = [
+        "# Load it in the web app (Setup → Load config) or run it headless:",
+        f"#   {COMMAND} run --config this-file.yaml",
+    ]
+    return _to_yaml(req, "scenario", usage)
 
 
 def scenario_from_yaml(text: str) -> ScenarioRequest:
@@ -63,13 +83,24 @@ def scenario_from_yaml(text: str) -> ScenarioRequest:
         ValueError: If the text is not a YAML mapping.
         pydantic.ValidationError: If fields are invalid.
     """
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise ValueError(f"not valid YAML: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ValueError("the YAML document must be a mapping of scenario fields")
-    return ScenarioRequest.model_validate(data)
+    return ScenarioRequest.model_validate(_mapping(text, "scenario"))
+
+
+def lahar_to_yaml(req: LaharRequest) -> str:
+    """Serialise the settings of a lahar to commented YAML."""
+    usage = [
+        "# Settings of lahar zones, after LaharZ: area only, no depth or speed.",
+        "# Run them again:",
+        f"#   {COMMAND} lahar run --config this-file.yaml --dem PATH",
+    ]
+    if req.source is not None:
+        usage[-1] += " --flow RUN_FOLDER"
+    return _to_yaml(req, "lahar", usage)
+
+
+def lahar_from_yaml(text: str) -> LaharRequest:
+    """Parse and validate YAML text; raises as :func:`scenario_from_yaml` does."""
+    return LaharRequest.model_validate(_mapping(text, "lahar"))
 
 
 def override_numerics(

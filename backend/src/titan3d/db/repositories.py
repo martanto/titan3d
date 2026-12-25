@@ -22,6 +22,7 @@ DemStatus = Literal["processing", "ready", "failed"]
 JobStatus = Literal[
     "queued", "running", "completed", "failed", "cancelled", "interrupted"
 ]
+JobKind = Literal["flow", "lahar"]
 ACTIVE = ("queued", "running")
 FINISHED = ("completed", "failed", "cancelled", "interrupted")
 
@@ -208,7 +209,7 @@ class DemRepository:
 
 @dataclass(frozen=True)
 class JobRecord:
-    """A simulation job and its latest progress."""
+    """A simulation or lahar job and its latest progress."""
 
     id: str
     name: str
@@ -239,6 +240,7 @@ class JobRecord:
     error: str | None
     cancel_requested: bool
     external_ref: str | None
+    kind: JobKind
 
     @classmethod
     def from_row(cls, r: Mapping[str, Any]) -> "JobRecord":
@@ -294,6 +296,7 @@ class JobRepository:
         t_end: float,
         parent_job_id: str | None = None,
         external_ref: str | None = None,
+        kind: JobKind = "flow",
     ) -> JobRecord | None:
         """Queue a job, or return ``None`` when another job has this ``external_ref``."""
         values = {
@@ -305,6 +308,7 @@ class JobRepository:
             "t_end": t_end,
             "parent_job_id": parent_job_id,
             "external_ref": external_ref,
+            "kind": kind,
             "created_at": now_iso(),
         }
         try:
@@ -336,9 +340,10 @@ class JobRepository:
         offset: int = 0,
         statuses: Collection[str] = (),
         external_ref: str | None = None,
+        kind: JobKind = "flow",
     ) -> tuple[list[JobRecord], int]:
-        """Newest jobs first, and how many match in total."""
-        where = []
+        """Newest jobs of one kind first, and how many match in total."""
+        where = [jobs.c.kind == kind]
         if statuses:
             where.append(jobs.c.status.in_(statuses))
         if external_ref is not None:

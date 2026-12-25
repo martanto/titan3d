@@ -20,7 +20,7 @@ All three groups are primary (confirmed by the owner):
 
 ## Product Purpose
 
-titan3d re-implements the Titan2D depth-averaged granular-flow model in Python, with a browser app around it. A user picks or uploads a DEM, places collapse piles or vent sources, chooses material and grid parameters, and starts a run. They can follow its progress, which may take minutes to hours, then play the flow back in 3D and download GIS products. Success means a correct, reproducible simulation whose results an analyst can interpret and hand on.
+titan3d re-implements the Titan2D depth-averaged granular-flow model in Python, with a browser app around it. A user picks or uploads a DEM, places collapse piles or vent sources, chooses material and grid parameters, and starts a run. They can follow its progress, which may take minutes to hours, then play the flow back in 3D and download GIS products. In the Lahar tab, they map the ground that lahars of given volumes can cover, from a DEM alone or from the deposit of a run. Success means a correct, reproducible simulation whose results an analyst can interpret and hand on.
 
 ## Positioning
 
@@ -40,6 +40,7 @@ The same physics as Titan2D: Savage–Hutter depth averaging, Coulomb or Voellmy
 - Material: Coulomb or Voellmy, Savage–Hutter or hydrostatic earth pressure, curvature on/off.
 - Resolution: 10–500 m (presets 40 / 20 / 10 m). A separate viewer-detail setting affects only playback.
 - Outputs: 3D playback bundle, per-frame statistics (runout, H/L, area, max depth and speed, mass in domain and outflow), GeoTIFFs, GeoJSON/KML, YAML config, run log.
+- Lahar zones after LaharZ 2.1.4 (Blair, after Schilling, 1998): starting points from an energy cone, clicks or a Titan3D deposit; up to 6 volumes or shares; any overlapping Titan3D run on the same map; GeoTIFF, GeoJSON and KML. They are areas only, without depth, speed or arrival time, and have not been compared with an observed lahar; see `wiki/Laharz.md`.
 - Run control: queue, cancel, duplicate, delete; one run at a time by default. External clients can submit through the versioned API, check job status and query dispatcher readiness and worker capacity.
 - Titan2D's multilevel adaptive mesh is available as an option; see `wiki/Titan2D-Sources-Comparison.md` for its accuracy.
 - Experimental Pitman–Le two-phase flow includes solid/fluid material inputs, per-source volume fractions, phase-specific playback and GIS exports. Software, short Colima and mesh checks pass; refined 150 s scientific acceptance remains deferred.
@@ -50,13 +51,14 @@ The same physics as Titan2D: Savage–Hutter depth averaging, Coulomb or Voellmy
 
 ## Brand Commitments
 
-- Name: **titan3d**. It credits Titan2D (Patra et al., 2005) as the model it follows.
+- Name: **titan3d**. It credits Titan2D (Patra et al., 2005) as the model it follows, and LaharZ (Schilling, 1998; Blair, 2024) for its lahar zones.
 - The Vite application supersedes the original single-file viewer. The visual identity is defined in `DESIGN.md`.
 
 ## Evidence on Hand
 
 - Semeru DEMNAS tiles (`dem/`).
 - Verification test suite (lake at rest, slope at rest, symmetry, mass balance, Numba parity) and benchmark figures in the changelog.
+- Saved results of LaharZ 2.1.4 on Colima and Semeru, which titan3d reproduces cell by cell.
 - No field-validation data, case studies, testimonials or institutional endorsements are on hand. Do not fabricate them.
 
 ## Product Principles
