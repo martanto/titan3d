@@ -4,7 +4,6 @@ import gzip
 import json
 import math
 import uuid
-from typing import Any
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -311,7 +310,7 @@ class SimulationController(JobController):
         of its first request, so it can safely retry after a lost answer.
         """
         scenario = req.model_dump(mode="json")
-        if rec := self._submitted(external_ref, scenario, parent_job_id):
+        if rec := self.submitted(external_ref, scenario, parent_job_id):
             return self._created(rec, req), False
         self.validate_domain(req)
         rec = self.repo.create(
@@ -324,27 +323,12 @@ class SimulationController(JobController):
             external_ref,
         )
         if rec is None:  # the same request arrived twice at the same moment
-            rec = self._submitted(external_ref, scenario, parent_job_id)
+            rec = self.submitted(external_ref, scenario, parent_job_id)
             if rec is None:
                 raise Conflict("The run with this external_ref was just deleted.")
             return self._created(rec, req), False
         self.dispatcher.wake()
         return self._created(rec, req), True
-
-    def _submitted(
-        self,
-        external_ref: str | None,
-        scenario: dict[str, Any],
-        parent_job_id: str | None,
-    ) -> JobRecord | None:
-        """Run already submitted under this reference; it must be the same request."""
-        rec = self.repo.by_external_ref(external_ref) if external_ref else None
-        if rec and (rec.scenario, rec.parent_job_id) != (scenario, parent_job_id):
-            raise Conflict(
-                f"external_ref '{external_ref}' already belongs to simulation "
-                f"'{rec.id}', which is a different request. Use a new external_ref."
-            )
-        return rec
 
     @staticmethod
     def _created(rec: JobRecord, req: ScenarioRequest) -> SimulationCreated:

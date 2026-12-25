@@ -5,7 +5,7 @@ branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 202
 
 **This needs [Titan3D 1.1.0](https://github.com/martanto/titan3d/releases/tag/v1.1.0) or later**, released on 25 December 2026 (`uv tool install --python 3.14 titan3d`). It accepts everything below, in
 the API and in YAML. This document was checked against that code and the Signals prototype at `d7fcccb2` (R7), which has none of these changes yet.
-**[Lahars](#8-lahars) need Titan3D 1.2.0.**
+**[Lahars](#8-lahars) need Titan3D 1.2.1.** 1.2.0 has them too, but without safe retries.
 
 **Corrected in this update**
 
@@ -13,6 +13,7 @@ the API and in YAML. This document was checked against that code and the Signals
 - Two-phase flow needs Coulomb friction, so choosing it can change the friction law too.
 - The Numerics section stays for both engines.
 - New: [saved scenarios and sample data](#saved-scenarios-and-sample-data). Without these steps, old vents lose half their volume and the demo stops loading.
+- New in 1.2.1: `external_ref` for lahars, so a lost answer never starts a second one.
 - New in 1.2.0: [Lahars](#8-lahars). Titan3D and Laharz run separately, or one after the other.
 - New in 1.1.0, for the Signals backend: [Connecting to Titan3D](#6-connecting-to-titan3d) with access tokens, safe retries, limits and maps during a run.
 
@@ -495,7 +496,7 @@ Titan3D's own page has all of this; see `frontend/src/ui/lahar-setup.ts` and `la
 
 ### What differs from simulations
 
-- **Lahars have no `external_ref`, so a retry can start a second one.** Put the Signals ID at the end of `name` (at most 120 characters). When an answer is lost, look for that name in `GET /api/v1/lahars`, newest first, and send the request again only when it is not there. Check the last pages after downtime in the same way.
+- **Safe retries need Titan3D 1.2.1.** Send `external_ref` with a lahar and act on the answers as in [Connecting to Titan3D](#6-connecting-to-titan3d): after a lost answer, send the same request with the same `external_ref` again. Simulations and lahars share these IDs, so a lahar needs its own, never the one of its simulation. To compare lists after downtime, use `GET /api/v1/lahars`. **1.2.0 ignores `external_ref` on lahars** and starts a second one, so require 1.2.1 (`version` in `GET /api/v1/health`).
 - **Check permission for the simulation too.** `source.simulation_id` and the combined map read another run. Titan3D does not know the users, so Signals must check that this user may see that run as well as the lahar.
 - **Keep a simulation in Titan3D while someone may still start a lahar from it,** or combine it with one. Copying its files to Signals is not enough. Once submitted, a lahar has its own copy of the deposit, so deleting the simulation then does no harm. For that pair the combined map keeps working too.
 - **Cancelling can take up to a minute,** because a running lahar finishes its search for streams first.
@@ -545,7 +546,7 @@ With lahars:
 - [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
 - [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
 - [ ] When both run in one go, the lahar is submitted only after the simulation is completed, and not at all if it fails.
-- [ ] A lahar whose submission lost its answer is found by its name and is not started twice.
+- [ ] A lahar whose answer is lost is sent again with the same `external_ref` and starts one lahar.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
 
@@ -553,4 +554,3 @@ With lahars:
 
 1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
 2. Where lahars go in Signals: a page of their own, or part of the Titan3D pages.
-3. Whether Titan3D should accept `external_ref` for lahars. It would remove the search by name.

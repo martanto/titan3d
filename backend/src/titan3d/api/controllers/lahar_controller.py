@@ -95,6 +95,7 @@ class LaharController(JobController):
             status=rec.status,
             progress=self._progress(rec),
             parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
             created_at=rec.created_at,
             started_at=rec.started_at,
             finished_at=rec.finished_at,
@@ -120,6 +121,7 @@ class LaharController(JobController):
             status=rec.status,
             progress=self._progress(rec),
             parent_job_id=rec.parent_job_id,
+            external_ref=rec.external_ref,
             created_at=rec.created_at,
             started_at=rec.started_at,
             finished_at=rec.finished_at,
@@ -134,9 +136,17 @@ class LaharController(JobController):
         )
 
     # ------------------------------------------------------------ queries
-    def page(self, limit: int, offset: int, statuses: list[JobStatus]) -> LaharPage:
+    def page(
+        self,
+        limit: int,
+        offset: int,
+        statuses: list[JobStatus],
+        external_ref: str | None = None,
+    ) -> LaharPage:
         """One page of lahars, newest first."""
-        records, total = self.repo.page(limit, offset, statuses, kind=self.kind)
+        records, total = self.repo.page(
+            limit, offset, statuses, external_ref, self.kind
+        )
         return LaharPage(
             items=[self._summary(rec) for rec in records],
             total=total,
@@ -149,13 +159,19 @@ class LaharController(JobController):
         return self.to_out(self.record(job_id))
 
     # ------------------------------------------------------------ commands
+    def _size(
+        self, req: LaharPreviewRequest
+    ) -> tuple[DemRecord, float, tuple[int, int]]:
+        """DEM, spacing and grid of a request."""
+        dem = self.dems.ready(req.dem_id)
+        dx = lahar_spacing(req, self.mosaic(dem))
+        return dem, dx, req.domain.grid_shape(dx)
+
     def _check(
         self, req: LaharPreviewRequest
     ) -> tuple[DemRecord, float, tuple[int, int]]:
-        """DEM, spacing and grid of a request that this server accepts."""
-        dem = self.dems.ready(req.dem_id)
-        dx = lahar_spacing(req, self.mosaic(dem))
-        ny, nx = req.domain.grid_shape(dx)
+        """The same, for a request that this server accepts."""
+        dem, dx, (ny, nx) = self._size(req)
         limit = self.settings.max_lahar_cells
         if ny * nx > limit:
             raise Unprocessable(
@@ -210,13 +226,20 @@ class LaharController(JobController):
         return gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 6)
 
     def create(
-        self, req: LaharRequest, parent_job_id: str | None = None
-    ) -> LaharCreated:
-        """Validate and queue a lahar.
+        self,
+        req: LaharRequest,
+        parent_job_id: str | None = None,
+        external_ref: str | None = None,
+    ) -> tuple[LaharCreated, bool]:
+        """Validate and queue a lahar; return it and whether it is new.
 
         A lahar keeps its own copy of the Titan3D result, so it can wait, run and run
-        again after that run is deleted.
+        again after that run is deleted. A client that repeats a request with the same
+        ``external_ref`` gets the lahar of its first request, also after that.
         """
+        request = req.model_dump(mode="json")
+        if rec := self.submitted(external_ref, request, parent_job_id):
+            return self._created(rec, *self._size(req)[1:]), False
         _, dx, shape = self._check(req)
         job_id = uuid.uuid4().hex[:12]
         folder = self.run_dir(job_id)
@@ -232,16 +255,26 @@ class LaharController(JobController):
                 job_id,
                 req.name,
                 req.dem_id,
-                req.model_dump(mode="json"),
+                request,
                 t_end=1.0,  # a lahar has no simulated time: sim_t is the finished share
                 parent_job_id=parent_job_id,
+                external_ref=external_ref,
                 kind=self.kind,
             )
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        assert rec is not None  # only an external_ref can be taken
+        if rec is None:  # the same request arrived twice at the same moment
+            shutil.rmtree(folder, ignore_errors=True)
+            rec = self.submitted(external_ref, request, parent_job_id)
+            if rec is None:
+                raise Conflict("The lahar with this external_ref was just deleted.")
+            return self._created(rec, dx, shape), False
         self.dispatcher.wake()
+        return self._created(rec, dx, shape), True
+
+    @staticmethod
+    def _created(rec: JobRecord, dx: float, shape: tuple[int, int]) -> LaharCreated:
         return LaharCreated(
             id=rec.id,
             status=rec.status,
@@ -250,10 +283,12 @@ class LaharController(JobController):
             estimated_cells=shape[0] * shape[1],
         )
 
-    def duplicate(self, job_id: str) -> LaharCreated:
-        """Queue a new lahar with the same settings."""
+    def duplicate(
+        self, job_id: str, external_ref: str | None = None
+    ) -> tuple[LaharCreated, bool]:
+        """Queue a new lahar with the same settings; see :meth:`create`."""
         rec = self.record(job_id)
-        return self.create(self.request_of(rec), rec.id)
+        return self.create(self.request_of(rec), rec.id, external_ref)
 
     def cancel(self, job_id: str) -> LaharOut:
         """Cancel a queued lahar or ask a running one to stop."""

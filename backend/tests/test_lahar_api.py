@@ -7,6 +7,7 @@ import base64
 from typing import Any, get_args
 from pathlib import Path
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -114,6 +115,83 @@ def test_kinds_do_not_mix(client: TestClient, run: dict[str, Any]) -> None:
         assert client.request(method, f"{API}/flowjob{path}").status_code == 404, path
     assert client.get(API).json()["total"] == 1
     jobs.delete("flowjob")
+
+
+def test_repeated_submission_returns_the_same_lahar(
+    client: TestClient, dem: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref, data = {"external_ref": "signals-1"}, body(dem, name="Retry")
+    first = client.post(API, json=data, params=ref)
+    assert first.status_code == 202, first.text
+    job_id = first.json()["id"]
+    assert client.get(f"{API}/{job_id}").json()["external_ref"] == "signals-1"
+    page = client.get(API, params=ref).json()
+    assert [(i["id"], i["external_ref"]) for i in page["items"]] == [
+        (job_id, "signals-1")
+    ]
+    assert client.get(API, params={"external_ref": "none"}).json()["total"] == 0
+
+    # A retry must work even when the server would now refuse the request.
+    with monkeypatch.context() as patch:
+        patch.setattr(client.app.state.settings, "max_lahar_cells", 1)
+        again = client.post(API, json=data, params=ref)
+        assert again.status_code == 200, again.text
+        same = ("id", "dx", "grid_shape", "estimated_cells")
+        assert [again.json()[k] for k in same] == [first.json()[k] for k in same]
+        assert client.post(API, json=data).status_code == 422
+
+    other = client.post(API, json=data | {"volumes_m3": [2000.0]}, params=ref)
+    assert other.status_code == 409 and f"lahar '{job_id}'" in other.text
+    duplicate = f"{API}/{job_id}/duplicate"
+    assert client.post(duplicate, params=ref).status_code == 409
+    ref2 = {"external_ref": "signals-2"}
+    created = client.post(duplicate, params=ref2)
+    repeated = client.post(duplicate, params=ref2)
+    assert (created.status_code, repeated.status_code) == (202, 200)
+    assert created.json()["id"] == repeated.json()["id"]
+    for bad in ("", "a b", "a/b", "x" * 129):
+        params = {"external_ref": bad}
+        assert client.post(API, json=data, params=params).status_code == 422
+
+    for lahar in (job_id, created.json()["id"]):
+        finished(client, lahar)
+        assert client.delete(f"{API}/{lahar}").status_code == 204
+    freed = client.post(API, json=data, params=ref)
+    assert freed.status_code == 202 and freed.json()["id"] != job_id
+    finished(client, freed.json()["id"])
+    client.delete(f"{API}/{freed.json()['id']}")
+
+
+def test_reference_serves_one_job_of_either_kind(client: TestClient, dem: str) -> None:
+    ref = {"external_ref": "shared"}
+    jobs = client.app.state.dispatcher.jobs
+    jobs.create("flowref", "Flow", dem, {}, 1.0, external_ref="shared")
+    jobs.request_cancel("flowref")
+    r = client.post(API, json=body(dem), params=ref)
+    assert r.status_code == 409 and "simulation 'flowref'" in r.text
+    assert client.get(API, params=ref).json()["total"] == 0
+    jobs.delete("flowref")
+
+
+def test_parallel_submissions_create_one_lahar(client: TestClient, dem: str) -> None:
+    settings, data = client.app.state.settings, body(dem, name="Parallel")
+    with ThreadPoolExecutor(8) as pool:
+        answers = list(
+            pool.map(
+                lambda _: client.post(
+                    API, json=data, params={"external_ref": "parallel"}
+                ),
+                range(8),
+            )
+        )
+    assert sorted(r.status_code for r in answers) == [200] * 7 + [202]
+    ids = {r.json()["id"] for r in answers}
+    assert len(ids) == 1
+    job_id = ids.pop()
+    finished(client, job_id)
+    known = {i["id"] for i in client.get(API).json()["items"]}
+    assert {p.name for p in settings.runs_dir.iterdir()} <= known
+    client.delete(f"{API}/{job_id}")
 
 
 def test_duplicate_cancel_and_delete(client: TestClient, run: dict[str, Any]) -> None:

@@ -5,7 +5,7 @@ from typing import Any, Literal, Annotated
 from fastapi import Query, Response, APIRouter, status
 from fastapi.responses import FileResponse
 
-from titan3d.api.deps import LaharsDep
+from titan3d.api.deps import LaharsDep, ExternalRef
 from titan3d.api.schemas.lahar import (
     LaharOut,
     LaharPage,
@@ -26,6 +26,16 @@ SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
     404: {"description": "DEM or simulation not found"},
     409: {"description": "DEM not ready, or simulation not completed"},
     422: {"description": "Invalid"},
+}
+CREATE_RESPONSES = SUBMIT_RESPONSES | {
+    200: {
+        "model": LaharCreated,
+        "description": "This `external_ref` was submitted before: the existing lahar",
+    },
+    409: {
+        "description": "DEM not ready, simulation not completed, or `external_ref` "
+        "belongs to another request"
+    },
 }
 
 
@@ -55,12 +65,20 @@ def preview_lahar(
     "",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Queue a lahar",
-    responses=SUBMIT_RESPONSES,
+    responses=CREATE_RESPONSES,
 )
-def create_lahar(req: LaharRequest, lahars: LaharsDep) -> LaharCreated:
+def create_lahar(
+    req: LaharRequest,
+    lahars: LaharsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> LaharCreated:
     """Check the settings against the DEM and queue the lahar. It needs no simulation;
     with source, the deposit of one feeds it."""
-    return lahars.create(req)
+    created, new = lahars.create(req, external_ref=external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.get("", summary="List lahars")
@@ -70,11 +88,14 @@ def list_lahars(
         list[JobStatus] | None,
         Query(description="Only these states; repeat the parameter for several"),
     ] = None,
+    external_ref: Annotated[
+        str | None, Query(description="Only the lahar with your own ID")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=2**31)] = 0,
 ) -> LaharPage:
     """Most recent lahars first, one page at a time."""
-    return lahars.page(limit, offset, status or [])
+    return lahars.page(limit, offset, status or [], external_ref)
 
 
 @router.get("/{job_id}", summary="Lahar status and progress")
@@ -93,11 +114,19 @@ def cancel_lahar(job_id: str, lahars: LaharsDep) -> LaharOut:
     "/{job_id}/duplicate",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Run the same lahar again",
-    responses=SUBMIT_RESPONSES,
+    responses=CREATE_RESPONSES,
 )
-def duplicate_lahar(job_id: str, lahars: LaharsDep) -> LaharCreated:
+def duplicate_lahar(
+    job_id: str,
+    lahars: LaharsDep,
+    response: Response,
+    external_ref: ExternalRef = None,
+) -> LaharCreated:
     """Queue a new lahar with identical settings."""
-    return lahars.duplicate(job_id)
+    created, new = lahars.duplicate(job_id, external_ref)
+    if not new:
+        response.status_code = status.HTTP_200_OK
+    return created
 
 
 @router.delete(

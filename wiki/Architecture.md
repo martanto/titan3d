@@ -90,7 +90,7 @@ sequenceDiagram
 ```
 
 - **Cancel** sets `cancel_requested`. The worker polls it every second and stops with status `cancelled`.
-- **Safe retries:** a client can send its own ID as `external_ref`. A unique index makes sure that the same request starts one run, even when it arrives twice at once.
+- **Safe retries:** a client can send its own ID as `external_ref`. This works for simulations and lahars. A unique index makes sure that the same request starts one run, even when it arrives twice at once.
 - **Time limit:** the dispatcher stops a run after `TITAN3D_MAX_RUN_HOURS` (default 6) and marks it `failed`, so a stuck run cannot block the queue.
 - **Maps before the end:** the terrain is saved before the solver starts, and each state as soon as it is reached. `/api/v1/simulations/{id}/frames/{k}/map` can therefore draw any saved state, also of a run that stopped early.
 - **Access:** outside `APP_ENV=local`, every request needs an [access token](API-Reference.md#token) or the Basic Auth password. Titan3D has no user accounts; a client such as Signals manages its own.

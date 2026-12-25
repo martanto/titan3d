@@ -5,7 +5,7 @@ from typing import Any, Literal, Annotated
 from fastapi import Path as PathParam, Query, Response, APIRouter, status
 from fastapi.responses import FileResponse
 
-from titan3d.api.deps import SimulationsDep
+from titan3d.api.deps import ExternalRef, SimulationsDep
 from titan3d.api.schemas.scenario import ScenarioRequest
 from titan3d.api.schemas.simulation import (
     JobStatus,
@@ -18,17 +18,6 @@ from titan3d.api.schemas.simulation import (
 
 router = APIRouter(prefix="/simulations", tags=["simulations"])
 
-
-ExternalRef = Annotated[
-    str | None,
-    Query(
-        min_length=1,
-        max_length=128,
-        pattern=r"^[A-Za-z0-9._-]+$",
-        description="Your own ID for this run, accepted once. Sending the same request "
-        "with the same ID again returns the existing run, so retries are safe",
-    ),
-]
 SUBMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {
         "model": SimulationCreated,

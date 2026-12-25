@@ -1074,6 +1074,29 @@
         "summary": "Queue a lahar",
         "description": "Check the settings against the DEM and queue the lahar. It needs no simulation;\nwith source, the deposit of one feeds it.",
         "operationId": "create_lahar_api_v1_lahars_post",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1099,10 +1122,20 @@
             "description": "DEM or simulation not found"
           },
           "409": {
-            "description": "DEM not ready, or simulation not completed"
+            "description": "DEM not ready, simulation not completed, or `external_ref` belongs to another request"
           },
           "422": {
             "description": "Invalid"
+          },
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing lahar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharCreated"
+                }
+              }
+            }
           }
         }
       },
@@ -1142,6 +1175,24 @@
               "title": "Status"
             },
             "description": "Only these states; repeat the parameter for several"
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the lahar with your own ID",
+              "title": "External Ref"
+            },
+            "description": "Only the lahar with your own ID"
           },
           {
             "name": "limit",
@@ -1329,6 +1380,27 @@
               "type": "string",
               "title": "Job Id"
             }
+          },
+          {
+            "name": "external_ref",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe",
+              "title": "External Ref"
+            },
+            "description": "Your own ID for this run, accepted once. Sending the same request with the same ID again returns the existing run, so retries are safe"
           }
         ],
         "responses": {
@@ -1346,10 +1418,20 @@
             "description": "DEM or simulation not found"
           },
           "409": {
-            "description": "DEM not ready, or simulation not completed"
+            "description": "DEM not ready, simulation not completed, or `external_ref` belongs to another request"
           },
           "422": {
             "description": "Invalid"
+          },
+          "200": {
+            "description": "This `external_ref` was submitted before: the existing lahar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaharCreated"
+                }
+              }
+            }
           }
         }
       }
@@ -2826,6 +2908,18 @@
             "title": "Parent Job Id",
             "description": "The run this one repeats"
           },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref",
+            "description": "The client's own ID, given when the lahar was submitted"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -3403,6 +3497,18 @@
             ],
             "title": "Parent Job Id",
             "description": "The run this one repeats"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref",
+            "description": "The client's own ID, given when the lahar was submitted"
           },
           "created_at": {
             "type": "string",
