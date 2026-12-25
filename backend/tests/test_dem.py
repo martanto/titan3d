@@ -289,6 +289,7 @@ def test_a_tile_that_was_cut_off(tmp_path) -> None:
     whole.write_bytes(whole.read_bytes()[:200_000])
     with pytest.raises(DemError, match="not a readable|damaged or incomplete"):
         stitch_tiles([whole], tmp_path / "mosaic.tif")
+    assert not (tmp_path / "mosaic.tif").exists()
 
 
 # ------------------------------------------------------------------ missing data
@@ -337,6 +338,32 @@ def test_tiles_on_one_grid_are_copied_exactly(tmp_path) -> None:
     info = stitch_tiles(paths[::-1], tmp_path / "mosaic.tif")
     with rasterio.open(info.path) as src:
         np.testing.assert_array_equal(src.read(1), np.hstack(parts))
+
+
+@pytest.mark.parametrize("size", [512, 4096])
+def test_parts_give_the_whole_mosaic(tmp_path, monkeypatch, size) -> None:
+    """Parts that cross tiles, lie in a gap, or hold a second highest pixel."""
+    monkeypatch.setattr("titan3d.core.dem.PART_PIXELS", size)
+    z = np.random.default_rng(3).random((1100, 1400), np.float32) * 100
+    z[:600, 700:] = np.nan  # no tile here
+    z[600, 3] = z[520, 690] = z[1090, 1390] = 200.0
+    tiles = [(slice(0, 600), slice(0, 700)), (slice(600, 1100), slice(0, 1400))]
+    paths = [
+        write_raster(
+            tmp_path / f"{k}.tif",
+            z[j, i],
+            transform=from_origin(5e5 + 10 * i.start, 9e6 - 10 * j.start, 10, 10),
+            crs="EPSG:32749",
+        )
+        for k, (j, i) in enumerate(tiles)
+    ]
+    info = stitch_tiles(paths, tmp_path / "mosaic.tif")
+    with rasterio.open(info.path) as src:
+        np.testing.assert_array_equal(src.read(1), z)
+    x, y = lonlat_to_xy("EPSG:32749", *info.summit[:2])
+    assert (x, y) == pytest.approx((5e5 + 6905, 9e6 - 5205), abs=0.01)
+    assert info.zmin == np.nanmin(z) and info.summit[2] == 200.0
+    assert info.nan_fraction == pytest.approx(600 * 700 / z.size)
 
 
 def test_tiles_between_the_pixels_are_interpolated(tmp_path) -> None:

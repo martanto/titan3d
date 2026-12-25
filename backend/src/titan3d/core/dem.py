@@ -12,7 +12,7 @@ import hashlib
 from typing import Any
 from pathlib import Path
 from dataclasses import asdict, replace, dataclass
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 import rasterio
@@ -22,7 +22,7 @@ from rasterio.fill import fillnodata
 from rasterio.warp import transform as warp_transform, transform_bounds
 from rasterio.enums import Resampling
 from rasterio.merge import merge
-from rasterio.windows import Window
+from rasterio.windows import Window, bounds as window_bounds
 from rasterio.transform import from_origin
 
 from titan3d.core.grid import Grid, level_count
@@ -39,6 +39,9 @@ ELEVATION_RANGE = (-1000.0, 9000.0)
 """Values outside [m] mark missing data (-9999, -32767, 32767) that was not declared."""
 ALIGNMENT_TOLERANCE = 0.01
 """Tiles whose edges are this close [pixels] to one pixel grid are copied unchanged."""
+
+PART_PIXELS = 2048
+"""Side of the parts in which tiles are joined; a whole number of 512-pixel blocks."""
 
 MAX_CLASS = 100
 """Largest material map code; ESA WorldCover uses codes up to 100."""
@@ -236,19 +239,50 @@ def _on_one_grid(datasets: Sequence[Any]) -> bool:
     return True
 
 
-def _check_mosaic_size(datasets: Sequence[Any]) -> None:
-    """Reject tiles whose common bounding box is too large to hold in memory."""
+def _mosaic_frame(datasets: Sequence[Any]) -> tuple[int, int, Any]:
+    """Rows, columns and transform of the mosaic, as merge() sets them.
+
+    Raises:
+        DemError: If the common bounding box of the tiles is too large.
+    """
     xres, yres = datasets[0].res  # merge() uses the first dataset's resolution
     bounds = [d.bounds for d in datasets]
-    width = max(b.right for b in bounds) - min(b.left for b in bounds)
-    height = max(b.top for b in bounds) - min(b.bottom for b in bounds)
-    cols, rows = math.ceil(width / xres), math.ceil(height / yres)
+    west, north = min(b.left for b in bounds), max(b.top for b in bounds)
+    cols = round((max(b.right for b in bounds) - west) / xres)
+    rows = round((north - min(b.bottom for b in bounds)) / yres)
     if rows * cols > MAX_MOSAIC_PIXELS:
         raise DemError(
             f"The stitched DEM would be {cols:,} × {rows:,} pixels "
             f"({rows * cols * 4 / 1e9:,.0f} GB). The tiles are probably too far "
             "apart: upload each area as a separate DEM."
         )
+    return rows, cols, from_origin(west, north, xres, yres)
+
+
+def _merged_parts(
+    datasets: Sequence[Any], rows: int, cols: int, transform: Any
+) -> Iterator[tuple[Window, np.ndarray]]:
+    """The mosaic in parts, which need less memory than the whole.
+
+    Tiles that must be interpolated come as one part: the parts would not fit exactly.
+    """
+    aligned = _on_one_grid(datasets)
+    size = PART_PIXELS if aligned else max(rows, cols)
+    for j in range(0, rows, size):
+        for i in range(0, cols, size):
+            window = Window.from_slices(
+                (j, min(j + size, rows)), (i, min(i + size, cols))
+            )
+            part, _ = merge(
+                datasets,
+                bounds=window_bounds(window, transform) if aligned else None,
+                nodata=np.nan,
+                dtype="float32",
+                # Interpolating pixels that already fit would move the edge of the nodata
+                resampling=Resampling.nearest if aligned else Resampling.bilinear,
+                method=_copy_first_valid,
+            )
+            yield window, part[0]
 
 
 def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
@@ -288,18 +322,40 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
                     dtype="float32",
                 )
             )
-        _check_mosaic_size(datasets)
-        arr, transform = merge(
-            datasets,
-            nodata=np.nan,
+        rows, cols, transform = _mosaic_frame(datasets)
+        valid, zmin, top, summit = 0, math.inf, -math.inf, (0, 0)
+        with rasterio.open(
+            out_path,
+            "w",
+            driver="GTiff",
+            height=rows,
+            width=cols,
+            count=1,
             dtype="float32",
-            # Interpolating pixels that already fit would move the edge of the nodata
-            resampling=(
-                Resampling.nearest if _on_one_grid(datasets) else Resampling.bilinear
-            ),
-            method=_copy_first_valid,
-        )
+            crs=target,
+            transform=transform,
+            nodata=np.nan,
+            compress="deflate",
+            predictor=3,
+            tiled=True,
+            blockxsize=512,
+            blockysize=512,
+            BIGTIFF="IF_SAFER",
+            NUM_THREADS="ALL_CPUS",
+        ) as dst:
+            for window, part in _merged_parts(datasets, rows, cols, transform):
+                dst.write(part, 1, window=window)
+                if np.isnan(part).all():
+                    continue
+                valid += int(np.count_nonzero(~np.isnan(part)))
+                zmin = min(zmin, float(np.nanmin(part)))
+                r, c = divmod(int(np.nanargmax(part)), part.shape[1])
+                z, at = float(part[r, c]), (r + window.row_off, c + window.col_off)
+                # Of equally high pixels, take the first from the north-west
+                if z > top or (z == top and at < summit):
+                    top, summit = z, at
     except rasterio.errors.RasterioIOError as exc:
+        out_path.unlink(missing_ok=True)  # it holds the parts before the damaged one
         raise DemError("A tile is damaged or incomplete; export it again.") from exc
     finally:
         for d in datasets:
@@ -308,34 +364,9 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
         for s in srcs:
             s.close()
 
-    band = arr[0].astype(np.float32)
-    rows, cols = band.shape
-    with rasterio.open(
-        out_path,
-        "w",
-        driver="GTiff",
-        height=rows,
-        width=cols,
-        count=1,
-        dtype="float32",
-        crs=target,
-        transform=transform,
-        nodata=np.nan,
-        compress="deflate",
-        predictor=3,
-        tiled=True,
-        blockxsize=512,
-        blockysize=512,
-        BIGTIFF="IF_SAFER",
-    ) as dst:
-        dst.write(band, 1)
-
-    valid = ~np.isnan(band)
-    if not valid.any():
+    if not valid:
         raise DemError("The stitched DEM contains no valid elevations.")
-    k = int(np.nanargmax(band))
-    r, c = divmod(k, cols)
-    sx, sy = rasterio.transform.xy(transform, r, c)
+    sx, sy = rasterio.transform.xy(transform, *summit)
     bounds = rasterio.transform.array_bounds(rows, cols, transform)
     w, s, e, n = bounds[0], bounds[1], bounds[2], bounds[3]
     bounds_ll = transform_bounds(target, ASSUMED_CRS, w, s, e, n)
@@ -354,9 +385,9 @@ def stitch_tiles(paths: Sequence[Path], out_path: Path) -> MosaicInfo:
         res=res,
         res_m=_approx_res_m(target, res, (bounds_ll[1] + bounds_ll[3]) / 2),
         shape=(rows, cols),
-        nan_fraction=float(1.0 - valid.mean()),
-        summit=(float(lon[0]), float(lat[0]), float(band[r, c])),
-        zmin=float(np.nanmin(band)),
+        nan_fraction=1.0 - valid / (rows * cols),
+        summit=(float(lon[0]), float(lat[0]), top),
+        zmin=zmin,
         sha256=_sha256(out_path),
         tiles=len(infos),
         crs_assumed=any(i.crs_assumed for i in infos),
