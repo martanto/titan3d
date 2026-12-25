@@ -118,19 +118,20 @@ A finished run opens on the maximum flow depth of the whole run, in plan view on
 - **Display:** vertical exaggeration (3D) and thin-flow exaggeration, both always stated on the map; contours in metres above sea level; and playback detail of 320, 640 or 1024 cells per side. Downloads keep the full resolution.
 - **Parameters, Provenance, Model notes:** the exact inputs; the titan3d version and git commit, DEM SHA-256, NumPy and Numba versions and CPUs used; and the limits of the model.
 
-**Run again** repeats the scenario. **Edit as new** copies it to Setup.
+**Run again** repeats the scenario. **Edit as new** copies it to Setup. **Start a lahar from this run** opens the [Lahar tab](#lahar) with the deposit of this run.
 
 ## Lahar
 
-The **Lahar** tab maps the area that lahars of given volumes can cover, after [LaharZ](https://github.com/Keith1815/laharz). It needs only a terrain, not a simulation. **The result is an area: it has no depth, speed or arrival time.**
+The **Lahar** tab maps the area that lahars of given volumes can cover, after [LaharZ](https://github.com/Keith1815/laharz). It needs only a terrain; the deposit of a Titan3D run can feed it. **The result is an area: it has no depth, speed or arrival time.** [Lahar zones](Laharz.md) explains the method, its coefficients and its limits; read the limits before you use a zone.
 
 1. **Terrain.** Choose or upload a DEM, as in Setup. The area and the apex start at its highest point.
 2. **Area.** Set the centre, the distances west, east, south and north, and the cell size. Cells start at the DEM's own resolution, because larger cells lose channels. Make the area large enough for the longest lahar. If it has more cells than the server allows, choose one of the two offers: larger cells or a smaller area.
 3. **Starting points.** Choose where lahars start:
-   - **At an energy cone:** one lahar starts wherever a stream leaves the cone. Set the apex and **Slope H/L**, the drop height over the distance; a smaller value gives a wider cone.
-   - **At my points:** press **Add points on the map** and click. Each point moves to the nearest stream within the snap distance, and the panel says how far. **Edit as my points** copies the points of a cone, at most the 50 with the largest upstream area.
+   - **Energy cone:** one lahar starts wherever a stream leaves the cone. Set the apex and **Slope H/L**, the drop height over the distance; a smaller value gives a wider cone.
+   - **My points:** press **Add points on the map** and click. Each point moves to the nearest stream within the snap distance, and the panel says how far. **Edit as my points** copies the points of a cone, at most the 50 with the largest upstream area.
+   - **Deposit:** one lahar starts wherever a stream leaves the flow of a completed Titan3D run for the last time. Choose the run and the smallest lahar to keep. **Lay the deposit on the terrain** lets it block or turn streams.
 4. **Find streams.** Shows the streams, the cone and the starting points before you run. The first search of an area can take up to a minute. After that, the map follows changes of the cone, the points and the stream threshold within seconds.
-5. **Volumes.** Choose the flow type and 1 to 6 volumes (`1e6`, `500 000`). The table shows the limits of each volume: the cross-section that it fills and the area that it covers.
+5. **Volumes.** Choose the flow type and 1 to 6 volumes (`1e6`, `500 000`). The table shows the limits of each volume: the cross-section that it fills and the area that it covers. With a deposit, enter 1 to 6 shares of it and a bulking factor instead; the table shows the volumes at each point. **The default shares and factor are examples, not measured values.**
 6. **Method.** Choose how sections cross diagonal channels and where water runs, and set the sea level and the level step. The defaults suit most cases; **As in LaharZ 2.1.4** is for comparison with the original program.
 7. **Run lahar.** The page shows the progress, then the [results](#lahar-results). You can close it: **Last run** at the top of the Lahar tab opens it again, and **Runs** lists every lahar. **Cancel lahar** takes effect when the current step ends.
 
@@ -140,7 +141,7 @@ The browser keeps your draft between visits.
 
 ### Lahar results
 
-The map shows the zones of all volumes at once. **The colour gives the smallest volume that covers the ground**, darkest for the smallest. Point at the map to read that volume and the starting points that reach the place.
+The map shows the zones of all volumes at once. **The colour gives the smallest volume that covers the ground**, darkest for the smallest. When a deposit feeds the lahars, it gives the smallest share of the deposit. Point at the map to read that volume and the starting points that reach the place.
 
 - **Before you use these zones** lists the warnings of this lahar. A zone that is cut off by the edge of the terrain is too small: use a larger area or DEM.
 - **Zones** gives the area of each volume. Clear a volume to hide it. **Starting at** shows the lahars of one point and frames them on the map.
@@ -153,6 +154,7 @@ The map shows the zones of all volumes at once. **The colour gives the smallest 
   | Terrain edge | It left the terrain, so its zone is too short |
   | Side cut off | Part of its width lies outside the terrain |
 
+- **Titan3D run** puts any completed run whose flow reaches this area on the same map. Choose **Zones**, **Depth, zones** (the largest flow depth below the zones) or **Combined** (ground that only the flow, only the lahar or both cover). A table gives the areas, and four files hold the combined map. The two areas come from different methods, and [ground that only the flow covers is not safe from lahars](Laharz.md#one-map).
 - **Files** has the zones as GeoTIFF, GeoJSON and KML, the starting points, cone, streams, summary, settings and log.
 - **Display** adds the streams, hides the cone or the points, and sets the vertical exaggeration and the map detail. The map uses larger cells than the calculation, and colours a cell when any part of it is covered. The numbers and files use the full grid.
 - **Export figure** saves the map with its key and caption. Hidden volumes and the chosen point apply to the figure, and its caption says so.
@@ -161,7 +163,7 @@ With several starting points, the area of a volume counts shared ground once. It
 
 ## Runs, presenter mode and themes
 
-- **Runs** lists the newest 50 runs with their status, progress, grid and solver time; **Load more runs** adds older ones. Open, repeat or delete a run there. A failed or interrupted run shows the error and a link to the solver log.
+- **Runs** shows **Titan3D runs** or **Lahars**. It lists the newest 50 with their status, progress, grid and solver time; **Load more runs** adds older ones. Open, repeat or delete a run there. A failed or interrupted run shows the error and a link to the solver log.
 - **Presenter mode**, in Results, hides the panel and switches to 3D with a vertical exaggeration of 1.5×, stated on the map. It uses plain labels ("Flow thickness", "Deepest flow reached") and plays at real time, 2× or 5×. **Esc** leaves it.
 - **Theme:** the top-right button switches between system, light and dark.
 
@@ -179,7 +181,7 @@ With several starting points, the area of a volume counts shared ground once. It
 - **Server:** disk (the partition of the output folder), memory (without reclaimable cache) and CPU. Disk and memory warn from 80 % and are critical from 90 %; CPU warns from 80 % and is critical from 95 %.
 - **Services:** the database, the queue (running, queued, worker processes, failed or interrupted in the last 24 h), the Numba kernels and the DEM store.
 - **Original Titan2D engine (optional):** a checklist of Docker, its engine, the runtime image and the toolchain, with a fix for each missing item. It does not change the overall condition.
-- **Storage:** the size of runs, DEMs, SQLite files, logs, backups and caches. **Clear caches** removes only terrain previews, streams and playback bundles, which titan3d rebuilds when needed.
+- **Storage:** the size of runs, DEMs, SQLite files, logs, backups and caches. **Clear caches** removes only terrain previews, streams, combined maps and playback bundles, which titan3d rebuilds when needed.
 
 Programs can read [readiness and the queue](API-Reference.md#health) from the API.
 
@@ -205,6 +207,8 @@ Each run has a folder `output/runs/<run id>/` in the [project folder](Backend.md
 | `stats.json`, `meta.json` | Statistics of each frame; sources, parameters and provenance | Python, web app |
 | `bundle_<N>.json.gz` | Playback data for the browser, built on demand | Web app |
 
+The folder of a lahar has [other files](API-Reference.md#download-a-lahar-file), and [those of the combined maps](API-Reference.md#download-a-combined-map) in `combined/<simulation id>/`.
+
 Download the GIS files, scenario, summary and logs from Results or [through the API](API-Reference.md#download-a-file). A two-phase run in the original engine needs about 2 GB while it runs (150 s Colima example); titan3d deletes the mesh files when it succeeds.
 
 ## Without the web app
@@ -214,6 +218,7 @@ From `backend/`:
 ```bash
 uv run titan3d init-config -o scenario.yaml     # commented template
 uv run titan3d run --config scenario.yaml --dem PATH --dx 20 --n-jobs 4
+uv run titan3d lahar run --config lahar.yaml --dem PATH
 ```
 
-The [CLI Reference](CLI-Reference.md#titan3d-run) explains every option. To upload DEMs and submit scenarios from another program, follow the API's [typical workflow](API-Reference.md#typical-workflow).
+The [CLI Reference](CLI-Reference.md#titan3d-run) explains every option and has a small [`lahar.yaml`](CLI-Reference.md#titan3d-lahar-run). To upload DEMs and submit scenarios from another program, follow the API's [typical workflow](API-Reference.md#typical-workflow).

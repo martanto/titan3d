@@ -106,7 +106,7 @@ and, for a tile folder, the joined terrain (`mosaic.tif`).
 
 ### `titan3d lahar run`
 
-Finds the areas that lahars can cover, after LaharZ, and writes them to a folder. It needs a DEM; a simulation is optional. The result has no depth, speed or arrival time.
+Finds the areas that lahars can cover, after LaharZ, and writes them to a folder. It needs a DEM; a simulation is optional. The result has no depth, speed or arrival time; [Lahar zones](Laharz.md) explains the method and its limits.
 
 | Option | Default | Meaning |
 |---|---|---|

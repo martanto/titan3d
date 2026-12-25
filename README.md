@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/titan3d)](https://pypi.org/project/titan3d/)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**titan3d** simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. It re-implements the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model in Python and adds a web app, a REST API and a command line.
+**titan3d** simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. It re-implements the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model in Python and adds a web app, a REST API and a command line. It also maps the ground that lahars can cover, with the method of [LaharZ](https://github.com/Keith1815/laharz).
 
 <table>
   <tr>
@@ -48,6 +48,7 @@ Upload a digital elevation model (DEM), place a collapse pile or a vent, and run
 - **Friction laws:** Coulomb, Voellmy and Pouliquen–Forterre, with one bed friction or a [material map](wiki/Material-Map.md) of surface types.
 - **Sources:** paraboloid, cylinder and elliptical piles, and vents that release material over time.
 - **Measurements:** discharge across a line, and depth and speed at a point.
+- **Lahar zones:** the ground that lahars of given volumes can cover, on its own or fed by the deposit of a simulation, with both on one map. The zones have [no depth, speed or arrival time](wiki/Laharz.md).
 - **Figures for briefings:** UTM grid, scale bar, colourbar and a caption with every parameter; 3D playback and a presenter mode with plain labels.
 - **Reproducible runs:** YAML scenarios, and the code version and DEM hash stored with every result.
 
@@ -85,6 +86,7 @@ Run a scenario without the server:
 titan3d example colima -o colima                     # terrain, material map and scenario (2 MB)
 titan3d init-config -o scenario.yaml                 # or start from a commented template
 titan3d run --config scenario.yaml --dem dem.tif
+titan3d lahar run --config lahar.yaml --dem dem.tif  # lahar zones; no simulation needed
 ```
 
 `titan3d serve` also provides a versioned REST API, documented at http://127.0.0.1:8000/api/v1/docs. `titan3d api serve` starts the API alone. See the [CLI Reference](wiki/CLI-Reference.md) and the [API Reference](wiki/API-Reference.md).
@@ -100,7 +102,7 @@ On the Colima example at 150 s, with 5 m cells:
 | Overlap of the maximum-depth footprint | 100 % | 91 % |
 | Overlap of the final-depth footprint | 100 % | 82 % |
 
-With Titan2D's adaptive mesh, a 60 s Colima flow overlaps the original by 99 %. These figures compare two solvers; they do not validate the model against real flows. [Verification](wiki/Verification.md) has the known differences, the test suite and the detailed reports.
+With Titan2D's adaptive mesh, a 60 s Colima flow overlaps the original by 99 %. These figures compare two solvers; they do not validate the model against real flows. With the original's settings, the lahar zones cover the same cells as LaharZ 2.1.4. [Verification](wiki/Verification.md) has the known differences, the test suite and the detailed reports.
 
 ## Documentation
 
@@ -111,6 +113,7 @@ The [wiki](wiki/Home.md) holds the full documentation.
 | [Installation](wiki/Installation.md) | Install, update, add the original Titan2D engine |
 | [User guide](wiki/User-Guide.md) | Prepare terrain, run simulations, read results and output files |
 | [Titan2D model](wiki/Titan2D.md) | Understand the equations, parameters, calibration and limits |
+| [Lahar zones](wiki/Laharz.md) | Understand the LaharZ method, its coefficients and limits |
 | [Material map](wiki/Material-Map.md) | Give each surface type its own friction |
 | [Troubleshooting](wiki/Troubleshooting.md) | Fix a problem |
 | [Deployment](deploy/README.md) | Run titan3d on a shared server, with nginx, MySQL or Docker |
@@ -138,4 +141,4 @@ CI runs these checks on every pull request to `main`, with SQLite and MySQL. To 
 
 ## Credits and licence
 
-titan3d is released under the [MIT licence](LICENSE). Its calculation follows Titan2D, developed by the Geophysical Mass Flow Group at the University at Buffalo, whose [licence](backend/LICENSE-TITAN2D.txt) is included. Its lahar zones follow [LaharZ](https://github.com/Keith1815/laharz) by Keith Blair, under the [Apache License 2.0](backend/LICENSE-LAHARZ.txt). Colour maps are by [Fabio Crameri](https://doi.org/10.5281/zenodo.1243862). [Titan2D and the titan3d model](wiki/Titan2D.md#references) lists the scientific references.
+titan3d is released under the [MIT licence](LICENSE). Its calculation follows Titan2D, developed by the Geophysical Mass Flow Group at the University at Buffalo, whose [licence](backend/LICENSE-TITAN2D.txt) is included. Its lahar zones follow [LaharZ](https://github.com/Keith1815/laharz) by Keith Blair, under the [Apache License 2.0](backend/LICENSE-LAHARZ.txt). Colour maps are by [Fabio Crameri](https://doi.org/10.5281/zenodo.1243862). [Titan2D and the titan3d model](wiki/Titan2D.md#references) and [Lahar zones](wiki/Laharz.md#references) list the scientific references.

@@ -1,8 +1,9 @@
 # Verification
 
-How closely titan3d reproduces Titan2D, and what its test suite checks. These tests compare solvers with each other and with exact solutions. They do not validate the model against real flows; that needs independent field observations.
+How closely titan3d reproduces Titan2D and LaharZ, and what its test suite checks. These tests compare programs with each other and with exact solutions. They do not validate the models against real flows; that needs independent field observations.
 
 - [Comparison with the original Titan2D](#comparison-with-the-original-titan2d)
+- [Comparison with LaharZ](#comparison-with-laharz)
 - [Automated tests](#automated-tests)
 - [Run the tests](#run-the-tests)
 - [Detailed reports](#detailed-reports)
@@ -57,6 +58,12 @@ titan3d's own two-phase (Pitman–Le) solver has **not** passed its comparison o
 - With 5 m cells, all six pass up to 58 s on the uniform grid and 43 s on the adaptive mesh, where the runs were stopped.
 - The equations lose hyperbolicity in some states, in the original as well.
 
+## Comparison with LaharZ
+
+With the settings of LaharZ 2.1.4, titan3d marks the same cells as the original program in all 368 lahars of 9 cases: 203 on small DEMs of Colima and Semeru, and 165 on DEMNAS tiles of Semeru. The energy cones, starting points, flow directions and streams are also the same.
+
+By default, titan3d corrects how LaharZ fills the sections of diagonal channels, so its zones differ: on Semeru, the two share 78 to 91% of their ground. [Lahar zones](Laharz.md#differences-from-laharz-214) explains why, and lists the [other checks](Laharz.md#checks). No zone has been compared with an observed lahar.
+
 ## Automated tests
 
 | Test | Result |
@@ -71,6 +78,9 @@ titan3d's own two-phase (Pitman–Le) solver has **not** passed its comparison o
 | Curvature on a plane and in a channel | 0, and 1/R across the axis |
 | Two-phase vent volume | Exact to 1e-12 |
 | Titan2D method against [saved Titan2D results](../backend/tests/titan2d_reference/README.md) | Colima and Semeru, without Docker |
+| Lahar streams, cones, starting points and zones against [saved LaharZ results](../backend/tests/laharz_reference/README.md) | The same cells on Colima and Semeru |
+| Corrected lahar sections in a V-shaped valley | Within 5% of the exact width in every direction |
+| Deposit of a run on the grid of a lahar | Volume within 1%, and no deposit counts twice |
 | Titan2D's source and flux operators | Match independent calculations and the original's restart data |
 | DEM stitching, CRS handling, coverage checks | Pass on synthetic tiles |
 | Runs in the database (lifecycle, concurrency, recovery), YAML round trip | Pass on SQLite and MySQL |
@@ -86,6 +96,7 @@ uv run pytest
 
 - **MySQL tests** need a disposable [test database](../deploy/README.md#mysql-integration-tests).
 - **The real-terrain test** needs Semeru tiles in `dem/` and `TITAN3D_REAL_DEM=1`.
+- **The LaharZ comparison on full Semeru tiles** also needs `TITAN3D_REAL_DEM=1`, and the results of the original program: set `TITAN3D_DEMNAS_DIR` to the folder of the tiles and run `uv run python tests/build_laharz_reference.py --demnas` once.
 
 CI runs the suite with SQLite and MySQL 8.4 on every pull request to `main`. It also checks lint, formatting and types, checks that the committed API types are current, and builds the web app. On 24 December 2026, 624 tests passed and 1 was skipped.
 

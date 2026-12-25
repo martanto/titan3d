@@ -216,7 +216,7 @@ def energy_cone(
     hl: float = 0.2,
     extra_height: float = 0.0,
 ) -> EnergyCone:
-    """Where the terrain rises through a cone of slope H/L from above the apex.
+    """Ground below a cone that falls from above the apex with slope H/L.
 
     LaharZ uses the filled terrain here when it makes the streams itself.
     """

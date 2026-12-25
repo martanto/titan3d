@@ -1,6 +1,6 @@
 # titan3d
 
-**titan3d** is a Python re-implementation of the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model. It simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. The package includes a web app, a REST API and a command line.
+**titan3d** is a Python re-implementation of the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model. It simulates volcanic mass flows, such as block-and-ash flows and debris avalanches, over real terrain. It also maps the ground that lahars can cover, with the method of [LaharZ](https://github.com/Keith1815/laharz). The package includes a web app, a REST API and a command line.
 
 ![Setup view with terrain, a collapse pile and the scenario form](https://raw.githubusercontent.com/martanto/titan3d/main/assets/setup.png)
 

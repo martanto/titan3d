@@ -1,6 +1,6 @@
 # titan3d wiki
 
-titan3d simulates volcanic mass flows over real terrain. It re-implements the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model in Python, with a web app, a REST API and a command line.
+titan3d simulates volcanic mass flows over real terrain, and maps the ground that lahars can cover. It re-implements the [Titan2D](https://github.com/titan2d/titan2d) depth-averaged granular-flow model and the lahar zones of [LaharZ](https://github.com/Keith1815/laharz) in Python, with a web app, a REST API and a command line.
 
 Results are model output, not official hazard maps.
 
@@ -20,6 +20,7 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 | [Installation](Installation.md) | Install, update, add the original Titan2D engine |
 | [User guide](User-Guide.md) | Prepare terrain, run simulations, read results and output files |
 | [Titan2D model](Titan2D.md) | Understand the equations, engines, parameters, calibration and limits |
+| [Lahar zones](Laharz.md) | Understand the LaharZ method, its coefficients and limits, and how to combine it with a Titan3D run |
 | [Material map](Material-Map.md) | Build a map with one friction angle per surface type, without GIS software |
 | [Colima example](Colima-Example.md) | Try a complete case |
 | [Troubleshooting](Troubleshooting.md) | Fix a problem, or find an answer to a common question |
@@ -41,7 +42,7 @@ Open http://127.0.0.1:8000 and upload a GeoTIFF elevation model in Setup → **T
 
 | Page | Read it to |
 |---|---|
-| [Verification](Verification.md) | See how closely titan3d reproduces Titan2D, and what the tests check |
+| [Verification](Verification.md) | See how closely titan3d reproduces Titan2D and LaharZ, and what the tests check |
 | [Coulomb verification](Titan2D-Coulomb-Parity.md) | Follow the derivation and checks of the default engine |
 | [Comparison with Titan2D](Titan2D-Sources-Comparison.md) | Compare vents, Voellmy, second order and the adaptive mesh |
 | [Original Titan2D engine](Titan2D-Native-Engine.md) | See how the original runs in Docker, and how it was checked |

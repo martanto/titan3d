@@ -1,6 +1,6 @@
 # Architecture
 
-titan3d runs one Python server process (FastAPI and uvicorn) and one worker process per running simulation. `titan3d serve` serves the API and the web app; `titan3d api serve` serves the same API alone. SQLite or MySQL holds the catalog, and the output directory holds the files. nginx and Docker are optional.
+titan3d runs one Python server process (FastAPI and uvicorn) and one worker process per running simulation or lahar. `titan3d serve` serves the API and the web app; `titan3d api serve` serves the same API alone. SQLite or MySQL holds the catalog, and the output directory holds the files. nginx and Docker are optional.
 
 ```mermaid
 flowchart LR
@@ -32,6 +32,7 @@ flowchart LR
 ```
 backend/                FastAPI service and solver (uv project, package titan3d)
   src/titan3d/core/     solver, numerics, rheology, curvature, sources, DEM, scenario, export (no web deps)
+  src/titan3d/laharz/   streams, energy cone and lahar zones, after LaharZ (NumPy and Numba only)
   src/titan3d/api/      routes → controllers → core; schemas; background worker and dispatcher
   src/titan3d/db/       SQLAlchemy repositories and Alembic migrations
   tests/                pytest suite
@@ -48,14 +49,15 @@ PRODUCT.md, DESIGN.md   product and design context
 
 | Layer | Package | May import | Never imports |
 |---|---|---|---|
-| Core computation | `titan3d.core` | NumPy, Numba, rasterio | FastAPI, pydantic, SQLite, YAML |
+| Core computation | `titan3d.core` | `titan3d.laharz`, NumPy, Numba, rasterio | FastAPI, pydantic, SQLite, YAML |
+| Lahar zones | `titan3d.laharz` | NumPy, Numba | anything else of titan3d |
 | Persistence | `titan3d.db` | SQLAlchemy, Alembic | FastAPI, core internals |
 | API | `titan3d.api` (`routes` → `controllers` → `core` / `db`; `schemas`; `workers`) | everything | — |
 | Entry points | `titan3d.cli`, `titan3d.api.main:create_app`, `create_api_app` | everything | — |
 | Frontend | `frontend/src` | three.js, proj4, generated API types | backend code |
 
 - **Routes** only translate HTTP. **Controllers** hold the logic and raise typed `AppError`s (400/404/409/413/422/502/503). The core works on plain dataclasses (`Scenario`, `Grid`, `FlowParams`).
-- `ScenarioRequest` (pydantic) is the single validation source for the API, YAML files and the CLI.
+- `ScenarioRequest` (pydantic) is the single validation source for the API, YAML files and the CLI; `LaharRequest` is the same for lahars.
 - `tests/test_imports.py` imports every module in a fresh interpreter, which catches circular imports.
 
 ## A simulation, end to end
@@ -96,6 +98,17 @@ sequenceDiagram
 - **Concurrency:** `TITAN3D_MAX_CONCURRENT_RUNS` (default 1), because a run uses all CPUs but two, unless `numerics.n_jobs` says fewer. This limit is per run: several runs together can use more. The server holds an exclusive catalog and output-directory lock, and uses process-local database engines.
 - **Monitoring:** liveness (`/api/v1/health`), readiness (`/api/v1/health/ready`) based on recent dispatcher polls, fresh queue statistics (`/api/v1/queue`), cached system health (`/api/v1/system`), and usable engines and limits (`/api/v1/capabilities`).
 
+## A lahar, end to end
+
+A [lahar](Laharz.md) uses the same queue, dispatcher, `jobs` table and `runs/` folder as a simulation. The column `jobs.kind` (`flow` or `lahar`) tells them apart, and an `id` of one kind gives 404 under the address of the other.
+
+1. **Preview.** `POST /api/v1/lahars/preview` fills the DEM and finds the streams and starting points in the request itself, one preview at a time. The streams of the last three areas stay on disk, so the next preview takes seconds.
+2. **Submit.** `POST /api/v1/lahars` checks the request and queues it. If a simulation feeds the lahar, titan3d copies its deposit to the lahar's folder first, so the lahar no longer depends on it.
+3. **Run.** The worker finds the streams, fills the zone of each starting point and volume, and writes the GIS files. `sim_t` holds the finished share of the work.
+4. **Combine.** `GET /api/v1/lahars/{id}/combined/{simulation_id}` puts the largest depth of any completed simulation on the grid of the lahar. The files are made on the first request and kept until the caches are cleared.
+
+The dependency goes one way: `titan3d.laharz` knows nothing of simulations. `core/lahar_link.py` and `core/lahar_combined.py` make the link.
+
 ## A DEM upload
 
 1. `POST /api/v1/dems` streams the tiles to `output/dems/<id>/tiles/`, enforcing size and type limits, and creates a `processing` row.
@@ -109,10 +122,12 @@ sequenceDiagram
 output/                       (project root, sibling to backend/; TITAN3D_OUTPUT_DIR)
   titan3d.db                  SQLite mode: dems, jobs, job_frames, titan3d_alembic_version (WAL)
   examples/                   downloaded Colima example
-  dems/<dem id>/              tiles/, mosaic.tif, material.tif (optional), preview_<N>.json.gz
+  dems/<dem id>/              tiles/, mosaic.tif, material.tif (optional), preview_<N>.json.gz, channels_*.npz
   runs/<run id>/              frames/NNNN.npz, grid.npz, maxima.npz, stats.json, meta.json,
                               summary.json, scenario.yaml, max_depth.tif, max_speed.tif,
                               inundation.geojson, inundation.kml, bundle_<N>.json.gz, run.log
+  runs/<lahar id>/            zones.tif, zones.geojson, zones.kml, points.geojson, streams.tif, summary.json,
+                              lahar.yaml, titan3d.npz (copy of a deposit), combined/<run id>/, run.log
   logs/titan3d.log            rotating server log
   backups/                    portable database and artifact archives
 ```
@@ -132,6 +147,7 @@ MySQL stores its catalog on the configured database server, while uploaded DEMs,
 |---|---|
 | Active-window solver | Flows cover a small part of the domain for most of a run; computing only the wet bounding box is exact and gives large speed-ups. |
 | Numba kernels with a NumPy reference | Numba is much faster; tests compare it with the readable NumPy version. |
+| Lahar zones rewritten, not wrapped | LaharZ is a desktop program whose calculation sits inside its window, and it needs GDAL, RichDEM and QGIS. The rewrite adds no dependency and marks the [same cells](Laharz.md#checks). |
 | Spawned worker processes | A long run never blocks the API, and a crash stops only its own process. |
 | SQLite (WAL) or MySQL | SQLite needs no setup; MySQL suits a shared server. The same repositories serve both. |
 | Heights in the vertex shader; frames as RG8 textures | Vertical exaggeration is a uniform, and playback uploads two frames instead of rewriting vertex buffers. |

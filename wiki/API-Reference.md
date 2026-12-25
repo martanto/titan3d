@@ -1704,7 +1704,7 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE http://127.0.0.1:8000/api/v1/si
 
 ## Lahars
 
-Areas that lahars can cover, after LaharZ. A lahar needs a DEM and no simulation, but the deposit of one can [feed it](#source). The result is an area for each volume: **it has no depth, speed or arrival time, and it is not an official hazard map.**
+Areas that lahars can cover, after LaharZ; see [the method and its limits](Laharz.md). A lahar needs a DEM and no simulation, but the deposit of one can [feed it](#source). The result is an area for each volume: **it has no depth, speed or arrival time, and it is not an official hazard map.**
 
 Lahars wait in the same [queue](#queue) as simulations, but they are separate: the `id` of a lahar gives 404 under `/simulations`, and the reverse.
 
@@ -2642,7 +2642,7 @@ The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `
 | `points` | array of [points](#measurementspoints) | `[]` | up to 50 | Starting points, each with its own name. They replace those of the cone |
 | `snap_distance_m` | number | `100.0` | ≥ 0, ≤ 5000 | Move each of `points` to the nearest stream within this distance [m] |
 | `volumes_m3` | array of numbers | `[100000.0, 1000000.0, 10000000.0]` | 1–6 different values, > 0, ≤ 10¹⁰ | Volumes that every starting point releases [m³]. Empty with `source` |
-| `flow_type` | `lahar` / `debris` / `pyroclastic` / `custom` | `"lahar"` | — | Sets `c1` and `c2`: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35 |
+| `flow_type` | `lahar` / `debris` / `pyroclastic` / `custom` | `"lahar"` | — | Sets `c1` and `c2`: lahar 0.05 and 200, debris 0.1 and 20, pyroclastic 0.05 and 35. See [their sources and ranges](Laharz.md#coefficients) |
 | `c1` | number or null | `null` | > 0, ≤ 10 | Cross-section area divided by V^(2/3). Only for `custom`, which needs it |
 | `c2` | number or null | `null` | > 0, ≤ 10000 | Planimetric area divided by V^(2/3). Only for `custom`, which needs it |
 | `diagonal` | `corrected` / `laharz` | `"corrected"` | — | Cross-sections of diagonal channels. `corrected`: across the valley, with true cell widths. `laharz`: as in LaharZ 2.1.4 |

@@ -17,6 +17,7 @@ uvx ty check src/            # type check
 ```
 src/titan3d/
   core/            pure computation (no web, DB or YAML imports)
+  laharz/          streams and lahar zones after LaharZ (imports nothing else of titan3d)
   api/             FastAPI app: routes → controllers → core/db, schemas, workers
   db/              SQLAlchemy schemas, repositories and Alembic migrations
   cli.py           Click CLI
@@ -46,6 +47,9 @@ src/titan3d/
 | `dem.py` | `inspect_tiles`, `stitch_tiles` → `MosaicInfo`, `load_domain` (local UTM, coverage check, gap fill), `preview_grid`, `utm_crs_for`, coordinate transforms |
 | `scenario.py` | `Scenario` dataclass, `run_scenario` (frames to disk, progress and cancel callbacks), `Progress`, `RunResult`, `RunCancelled` |
 | `stats.py` | `FrameStats` and `frame_stats` (volume fractions, hmax, umax, area, runout) |
+| `lahar.py` | Lahars on a `Grid`: `find_channels`, `cone_starts`, `place_start`, `run_flows`. Turns the rows around, because `laharz` has row 0 in the north |
+| `lahar_link.py` | Deposit of a Titan3D run on the lahar grid: `read_flow`, `link_flow`, `deposit_starts`, `deposit_releases`, `raise_terrain`, `link_warnings` |
+| `lahar_combined.py`, `lahar_export.py` | Both results on one map; GeoTIFF, GeoJSON, KML and viewer bundle of the zones |
 | `export.py` | Viewer bundle and terrain preview (quantised, zlib + base64), GeoTIFF writer, inundation GeoJSON and KML |
 
 To call the core directly:
@@ -72,6 +76,26 @@ print(res.stats[-1], res.h_max.max())
 
 Single-phase flow needs float64. A run reports its resolved scales, its shortest and longest time steps, and its mass residual. The [Coulomb verification](Titan2D-Coulomb-Parity.md) compares its operators with the original's.
 
+### `laharz/`: lahar zones
+
+A package of its own: `tests/test_laharz_hydrology.py` fails when it imports anything else of titan3d. It takes arrays with **row 0 in the north**; NaN marks gaps. [Lahar zones](Laharz.md) explains the method.
+
+| Module | Contents |
+|---|---|
+| `hydrology.py` | `drainage` (fills pits, D8 directions, upstream cells), `streams`, `nearest_stream`, `last_exits`, `accumulate` with optional weights |
+| `zones.py` | `COEFFICIENTS`, `energy_cone`, `starting_points`, `inundate` → `Inundation` (cells, area, length, reason to stop, sections cut off by the edge) |
+
+```python
+from titan3d.laharz.hydrology import drainage, streams
+from titan3d.laharz.zones import COEFFICIENTS, energy_cone, inundate, starting_points
+
+water = drainage(dem)                                     # dem: 2-D array [m], north first
+cone = energy_cone(water.filled, apex, dx=10, hl=0.3)     # apex: (row, column)
+for start in starting_points(water.filled, cone.edge, streams(water.upstream)):
+    zone = inundate(dem, water.flow, start, 1e6, COEFFICIENTS["lahar"], dx=10)
+    print(start, zone.area, zone.length, zone.stop, zone.complete)
+```
+
 ### `api/`: the web layer
 
 | Part | Files | Role |
@@ -95,11 +119,11 @@ Each process has its own SQLAlchemy Core engine, for SQLite or MySQL. SQLite use
 | Table | Key columns |
 |---|---|
 | `dems` | id, name, source (`upload`; `builtin` only in older databases), status (`processing`/`ready`/`failed`), mosaic_path, files_json, info_json (MosaicInfo), error |
-| `jobs` | id, name, dem_id, status (`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`), scenario_json, provenance_json, grid_json, parent_job_id, pid, timestamps, heartbeat_at, progress columns (sim_t, steps, frames, elapsed_s, eta_s, hmax, umax, runout, area, vol_in_domain, vol_out, released_m3), error, cancel_requested, external_ref (the client's own ID, unique) |
+| `jobs` | id, name, dem_id, status (`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`), scenario_json, provenance_json, grid_json, parent_job_id, pid, timestamps, heartbeat_at, progress columns (sim_t, steps, frames, elapsed_s, eta_s, hmax, umax, runout, area, vol_in_domain, vol_out, released_m3), error, cancel_requested, external_ref (the client's own ID, unique), kind (`flow` or `lahar`) |
 | `job_frames` | job_id, k, stats_json |
 | `tokens` | id, name, token_hash (SHA-256), ttl_days, created_at, expires_at, last_used_at, replaces (id of the token it renews) |
 
-`schema_v1.py` is the schema of revision `0001` and never changes. `schema.py` adds what later revisions brought: `0002` `external_ref`, `0003` `tokens`.
+`schema_v1.py` is the schema of revision `0001` and never changes. `schema.py` adds what later revisions brought: `0002` `external_ref`, `0003` `tokens`, `0004` `kind`.
 
 `tokens.py` creates, checks, renews and revokes [access tokens](API-Reference.md#token). It reads the table on every request, so `titan3d token revoke` works at once. The first use of a renewed token ends the old one 24 hours later. Backups and transfers leave tokens out.
 
@@ -140,7 +164,7 @@ The [CLI Reference](CLI-Reference.md) explains every command and option; `tests/
 
 ## Tests
 
-Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests) has the latest totals and the options for MySQL and real terrain. Tests write to `tests/out_*`, which git ignores. Saved Titan2D results are in `backend/tests/titan2d_reference/`.
+Run `uv run pytest` in `backend/`. [Verification](Verification.md#run-the-tests) has the latest totals and the options for MySQL and real terrain. Tests write to `tests/out_*`, which git ignores. Saved results are in `backend/tests/titan2d_reference/` and `backend/tests/laharz_reference/`.
 
 | File | Covers |
 |---|---|

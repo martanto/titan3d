@@ -56,7 +56,7 @@ src/
   scene/ramps.ts       colour-map textures and CSS gradients; cmaps.ts = Crameri data (generated)
   ui/stage.ts          stage controller: furniture, colourbar, caption, probe, messages, PNG export
   ui/section.ts        folding sections with a summary line; help buttons
-  ui/run-actions.ts    Run again, Edit as new
+  ui/run-actions.ts    Run again, Edit as new, Start a lahar from this run
   ui/fields.ts         number fields with units and checks, option buttons
   ui/dem-picker.ts     terrain list and upload
   ui/setup.ts          Setup view
