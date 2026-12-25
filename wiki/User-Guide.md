@@ -38,10 +38,10 @@ Then refine: lower φ<sub>bed</sub> for a longer runout, use **Standard 20 m** o
 
 titan3d needs a digital elevation model (DEM) and ships without one.
 
-- **Format:** GeoTIFF with one band, elevation in metres above sea level, integer or float.
+- **Format:** GeoTIFF with exactly one band, elevation in metres above sea level, integer or float, and north at the top.
 - **Coordinate system (CRS):** titan3d uses the CRS in the file. It accepts a file without a CRS only if its bounds are longitude and latitude, and reads it as WGS 84. Indonesian DEMNAS tiles come this way. Tiles in different CRSs are warped to the CRS of the first.
 - **Tiles:** any number of adjacent tiles, which the server joins. Gaps stay "no data".
-- **No data:** declared nodata values, NaN, and values below −1000 m (such as −9999 or −32767) count as missing.
+- **No data:** declared nodata values, NaN, and values below −1000 m or above 9000 m (such as −9999, −32767 or 32767) count as missing.
 - **Resolution:** about 5 m to 90 m. You choose the grid spacing of a run separately: at least 2.5 m, or 10 m for two-phase flow.
 - **Coverage:** the computational domain must lie inside the DEM. titan3d rejects a domain with more than 0.5 % missing data and names the side.
 

@@ -43,6 +43,8 @@ from titan3d.db.repositories import DemRecord, DemRepository
 
 TIFF_SUFFIXES = {".tif", ".tiff"}
 CHUNK = 1 << 20
+PREVIEW_VERSION = 2
+"""Raise it when previews change, so that stored ones are not served again."""
 
 
 def _safe_name(name: str) -> str:
@@ -299,7 +301,7 @@ class DemController:
     def preview_path(self, dem_id: str, max_cells: int) -> Path:
         """Gzipped terrain preview bundle, built on first request."""
         rec = self.ready(dem_id)
-        out = self.dem_dir(dem_id) / f"preview_{max_cells}.json.gz"
+        out = self.dem_dir(dem_id) / f"preview_v{PREVIEW_VERSION}_{max_cells}.json.gz"
         if out.exists():
             return out
         grid, valid = preview_grid(
