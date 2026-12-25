@@ -4,12 +4,14 @@ import { ApiError, api, type Dem, type DischargeLine, type Estimate, type FluxSo
 import { server } from "../app/server";
 import { store, ENGINE_NAMES, TWO_PHASE_SOLVER, resetTwoPhaseNumerics, type Solver, type SolverEngine } from "../app/store";
 import type { Preview } from "../data/bundle";
-import { toLonLat, toUtm, utmCrsFor } from "../geo/utm";
+import { toLonLat } from "../geo/utm";
+import { DemPicker, firstTerrain } from "./dem-picker";
 import { debounce, download, h, icon, kids, toast } from "./dom";
+import { Fields, hasInvalid, keepInput, seg } from "./fields";
 import { num, sci } from "./format";
 import { Folds, helpText, withInfo } from "./section";
 import type { Stage } from "./stage";
-import { anchorOf, domainBox, ensurePreview, mapColours, materialOf, showScenario, terrainCaption, terrainProbe } from "./terrain";
+import { anchorOf, domainBox, ensurePreview, fitArea, mapColours, materialOf, showScenario, terrainCaption, terrainProbe, terrainReach } from "./terrain";
 
 const PRESETS: [string, string, number][] = [
   ["quick", "Quick", 40],
@@ -24,17 +26,6 @@ const TITAN2D_PHASES = { rho_s: 2700, rho_f: 1200, viscosity: 0.1, diameter: 0.0
 type Placing = { kind: "line"; item: DischargeLine; end: "a" | "b" } | { kind: "point"; item: MeasuringPoint };
 
 type BedClass = NonNullable<Material["bed_classes"]>[number];
-
-interface NumOpts {
-  min?: number;
-  max?: number;
-  step?: number;
-  help?: string;
-  /** A caveat: always visible, unlike `help`. */
-  warning?: string;
-  digits?: number;
-  hideLabel?: boolean;
-}
 
 const folds = new Folds(["release"]);
 
@@ -57,24 +48,18 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
   // Lines and points set aside while two-phase flow is chosen.
   let keptMeasurements: Scenario["measurements"] | null = null;
   let placing: Placing | null = null;
-  const fieldCounts = new Map<string, number>();
-  let pendingFiles: File[] = [];
-  let uploadOpen = false;
-  let uploadState: { loaded: number; total: number; stage: string } | null = null;
   const sc = (): Scenario => store.scenario!;
   const keepFixed = new WeakMap<Pile, "radius" | "height">();
   const sourceIds = new WeakMap<object, number>();
   let nextSourceId = 0;
-  let fieldScope = "scenario";
+  const fields = new Fields(() => changed(false), () => refreshEstimate());
 
   /** Why this setup cannot run: it uses the original Titan2D and the server has none. */
   function originalMissing(): string | null {
     return currentEngine() === "titan2d" ? server.originalProblem : null;
   }
 
-  function hasInvalidFields(): boolean {
-    return Boolean(panel.querySelector('[aria-invalid="true"]'));
-  }
+  const hasInvalidFields = () => hasInvalid(panel);
 
   function updateRunControl(): void {
     if (!runBtn || !runHint) return;
@@ -153,109 +138,14 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
     return store.selected < np ? `Pile ${store.selected + 1}` : `Vent ${store.selected - np + 1}`;
   }
 
-  // --------------------------------------------------------------- fields
-  function numField(label: string, unit: string, get: () => number, set: (v: number) => void, o: NumOpts = {}): HTMLElement {
-    const slug = label.replace(/\W+/g, "-").toLowerCase();
-    const fieldKey = `${fieldScope}-${slug}`;
-    const ordinal = fieldCounts.get(fieldKey) ?? 0;
-    fieldCounts.set(fieldKey, ordinal + 1);
-    const id = `f-${fieldScope}-${slug}-${ordinal}`;
-    const err = h("span", { class: "error-text", id: `${id}-err` });
-    const input = h("input", {
-      id,
-      type: "number",
-      inputmode: o.step === 1 ? "numeric" : "decimal",
-      value: String(get()),
-      "data-committed": String(get()),
-      required: true,
-      min: o.min,
-      max: o.max,
-      step: o.step ?? "any",
-      "aria-describedby": o.help || o.warning ? `${id}-help ${id}-err` : `${id}-err`,
-    });
-    const labelEl = h("label", { for: id, class: o.hideLabel ? "sr-only" : undefined }, notation(label));
-    const wrapEl = h(
-      "div",
-      { class: "field" },
-      o.help && !o.warning ? withInfo(labelEl, `${id}-help`, label) : labelEl,
-      h("div", { class: "input-unit" }, input, unit ? h("span", {}, unit) : null),
-      o.warning ? h("span", { class: "help", id: `${id}-help` }, o.warning) : o.help ? helpText(`${id}-help`, o.help) : null,
-      err,
-    );
-    input.addEventListener("input", () => {
-      const v = Number(input.value);
-      const bad =
-        input.value === "" || !Number.isFinite(v) || !input.validity.valid;
-      wrapEl.classList.toggle("invalid", bad);
-      input.setAttribute("aria-invalid", String(bad));
-      err.textContent = bad ? `Enter ${input.validity.stepMismatch && o.step === 1 ? "a whole number" : "a value"}${o.min !== undefined ? ` from ${o.min}` : ""}${o.max !== undefined ? ` to ${o.max}` : ""}${unit ? ` ${unit}` : ""}.` : "";
-      if (!bad) {
-        set(v);
-        input.dataset.committed = String(v);
-        changed(false);
-      } else refreshEstimate();
-    });
-    return wrapEl;
-  }
-
-  function seg<T extends string>(label: string, options: [T, string, string?][], value: T, onPick: (v: T) => void, unavailable: Partial<Record<T, string>> = {}, inline = false): HTMLElement {
-    // aria-labelledby takes space-separated ids, so the label text must be slugged
-    const lblId = `seg-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-    const reasons = [...new Set(Object.values(unavailable) as string[])];
-    return h(
-      "div",
-      { class: `field${inline ? " inline-field" : ""}` },
-      h("span", { class: "label", id: lblId }, label),
-      h(
-        "div",
-        { class: "seg", role: "group", "aria-labelledby": lblId, "aria-describedby": reasons.length ? `${lblId}-why` : undefined },
-        options.map(([v, text, small]) =>
-          h(
-            "button",
-            { type: "button", "data-focus-key": `${lblId}-${v}`, "aria-pressed": String(v === value), disabled: unavailable[v] !== undefined, onclick: () => onPick(v) },
-            text,
-            small ? h("small", {}, small) : null,
-          ),
-        ),
-      ),
-      reasons.length ? h("span", { class: "help", id: `${lblId}-why` }, reasons.join(" ")) : null,
-    );
-  }
-
   // ------------------------------------------------------------------ DEM
-  function terrainPicker(): (HTMLElement | null)[] {
-    const dem = store.dems.find((d) => d.id === sc().dem_id && d.status === "ready");
-    const info = dem?.info;
-    const busy = store.dems.filter((d) => d.status !== "ready");
-    return [
-      h("div", { class: "field" },
-        h("label", { for: "dem", class: "sr-only" }, "Terrain"),
-        h("div", { class: "flex gap-2" },
-          h("select", {
-            id: "dem",
-            "aria-describedby": "dem-info",
-            disabled: !store.dems.some((d) => d.status === "ready"),
-            onchange: (e: Event) => {
-              const next = store.dems.find((d) => d.id === (e.target as HTMLSelectElement).value);
-              if (next) void selectDem(next);
-            },
-          },
-            dem ? null : h("option", { value: "", selected: true, disabled: true }, store.dems.length ? "Choose a terrain" : "No terrain yet"),
-            store.dems.map((d) => h("option", { value: d.id, selected: d === dem, disabled: d.status !== "ready" },
-              d.status === "ready" ? d.name : `${d.name} (${d.status})`))),
-          h("button", {
-            type: "button", class: "btn", id: "upload-dem", "aria-expanded": String(uploadShown()), "aria-controls": "upload-box",
-            onclick: () => { uploadOpen = !uploadOpen; render(); },
-          }, icon("upload"), "Upload")),
-        h("span", { class: "help", id: "dem-info" }, info
-          ? `${info.tiles} tile${info.tiles === 1 ? "" : "s"} · ${num(info.res_m, 1)} m pixels · ${num(info.shape[1])} × ${num(info.shape[0])} px${info.nan_fraction >= 0.0005 ? ` · ${num(info.nan_fraction * 100, 1)} % no data` : ""}`
-          : "")),
-      ...busy.map((d) => h("p", { class: d.status === "failed" ? "help text-err" : "help" }, `${d.name}: ${d.status === "failed" ? d.error ?? "Stitching failed" : "Stitching tiles…"}`)),
-      uploadShown() ? uploadBox : null,
-    ];
-  }
-
-  const uploadShown = () => uploadOpen || !store.dems.length || pendingFiles.length > 0 || uploadState !== null;
+  const picker = new DemPicker({
+    demId: () => sc().dem_id,
+    select: selectDem,
+    render,
+    uploadFailed: (message) => { runError = message; render(); },
+    disposed: () => disposed,
+  });
 
   async function selectDem(d: Dem): Promise<void> {
     demLoad?.abort();
@@ -300,132 +190,9 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
     toast("Sources moved to the highest point of this DEM.");
   }
 
-  /** Distances [km] from the domain's anchor to the terrain's edges, or null when unknown. */
-  function terrainReach(p: Preview): Record<"west_km" | "east_km" | "south_km" | "north_km", number> | null {
-    const b = p.meta.bounds_lonlat;
-    if (!b) return null;
-    const [lon, lat] = anchorOf(sc());
-    const crs = utmCrsFor(lon, lat);
-    const [x, y] = toUtm(crs, lon, lat);
-    // The rectangle inside the DEM's four corners, which can be tilted in UTM.
-    const [sw, se, nw, ne] = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(([a, c]) => toUtm(crs, a, c));
-    let [west, east, south, north] = [Math.max(sw[0], nw[0]), Math.min(se[0], ne[0]), Math.max(sw[1], se[1]), Math.min(nw[1], ne[1])];
-    if (crs === p.meta.crs) {
-      const { x0, y0, dx, nx, ny } = p.meta;
-      west = Math.max(west, x0 - dx / 2);
-      south = Math.max(south, y0 - dx / 2);
-      east = Math.min(east, x0 + (nx - 0.5) * dx);
-      north = Math.min(north, y0 + (ny - 0.5) * dx);
-    }
-    const km = (d: number) => Math.floor((d - 50) / 100) / 10; // a little inside, in steps of 0.1 km
-    return { west_km: km(x - west), east_km: km(east - x), south_km: km(y - south), north_km: km(north - y) };
-  }
-
   /** Pull the domain's sides inside the terrain. Returns whether a side moved. */
   function shrinkDomain(p: Preview): boolean {
-    const reach = terrainReach(p);
-    const d = sc().domain;
-    if (!reach || !d) return false;
-    let moved = false;
-    for (const side of ["west_km", "east_km", "south_km", "north_km"] as const) {
-      const limit = Math.max(reach[side], 0.5);
-      if ((d[side] ?? Infinity) <= limit) continue;
-      d[side] = limit;
-      moved = true;
-    }
-    return moved;
-  }
-
-  async function startUpload(name: string): Promise<void> {
-    if (!pendingFiles.length) return;
-    uploadState = { loaded: 0, total: pendingFiles.reduce((a, f) => a + f.size, 0), stage: "Uploading" };
-    render();
-    try {
-      const dem = await api.uploadDem(pendingFiles, name, (loaded, total) => {
-        uploadState = { loaded, total, stage: "Uploading" };
-        renderUpload();
-      });
-      pendingFiles = [];
-      uploadState = { loaded: 1, total: 1, stage: "Stitching tiles on the server" };
-      store.dems = await api.listDems();
-      render();
-      let d = dem;
-      while (!disposed && d.status === "processing") {
-        await new Promise((r) => setTimeout(r, 1500));
-        d = await api.getDem(dem.id);
-      }
-      uploadState = null;
-      uploadOpen = false;
-      store.dems = await api.listDems();
-      if (d.status === "ready") {
-        toast(`DEM "${d.name}" is ready.`);
-        await selectDem(d);
-      } else {
-        render();
-      }
-    } catch (e) {
-      uploadState = null;
-      runError = `Upload failed: ${(e as Error).message}`;
-      render();
-    }
-  }
-
-  let uploadBox: HTMLElement | null = null;
-  function renderUpload(): void {
-    if (!uploadBox) return;
-    const list = h(
-      "ul",
-      { class: "filelist" },
-      pendingFiles.map((f) => h("li", {}, h("span", {}, f.name), h("span", { class: "text-muted" }, `${num(f.size / 1e6, 1)} MB`))),
-    );
-    const nameInput = h("input", {
-      type: "text",
-      "aria-label": "Name for the uploaded DEM",
-      placeholder: "DEM name, e.g. Merapi DEMNAS",
-      value: pendingFiles[0]?.name.replace(/\.(tif|tiff)$/i, "") ?? "",
-    });
-    const fileInput = h("input", {
-      type: "file",
-      accept: ".tif,.tiff,image/tiff",
-      multiple: true,
-      class: "sr-only",
-      id: "demFiles",
-      onchange: (e: Event) => {
-        pendingFiles = [...((e.target as HTMLInputElement).files ?? [])];
-        renderUpload();
-      },
-    });
-    const progress = uploadState
-      ? h(
-          "div",
-          { class: "progress w-full" },
-          h("span", { class: "note" }, `${uploadState.stage}${uploadState.stage === "Uploading" ? ` · ${num((100 * uploadState.loaded) / Math.max(uploadState.total, 1))} %` : "…"}`),
-          h(
-            "div",
-            { class: `progress-track active${uploadState.stage === "Uploading" ? "" : " indeterminate"}` },
-            h("div", { class: "progress-fill", style: `--p:${uploadState.loaded / Math.max(uploadState.total, 1)}` }),
-          ),
-        )
-      : null;
-    uploadBox.replaceChildren(...kids(
-      h("span", { class: "help" }, "Drop GeoTIFF tiles here. The server joins them. Tiles without a CRS are read as WGS 84 longitude and latitude."),
-      fileInput,
-      h("label", { for: "demFiles", class: "btn small" }, icon("upload"), "Choose GeoTIFF files"),
-      pendingFiles.length ? list : null,
-      pendingFiles.length && !uploadState
-        ? h(
-            "div",
-            { class: "field w-full" },
-            nameInput,
-            h(
-              "button",
-              { type: "button", class: "btn small", onclick: () => startUpload(nameInput.value) },
-              `Upload ${pendingFiles.length} file${pendingFiles.length === 1 ? "" : "s"}`,
-            ),
-          )
-        : null,
-      progress,
-    ));
+    return sc().domain ? fitArea(sc().domain!, terrainReach(p, ...anchorOf(sc()))) : false;
   }
 
   // -------------------------------------------------------------- sources
@@ -435,13 +202,13 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
     const isSel = !placing && store.selected === idx;
     const src = (kind === "pile" ? sc().piles![i] : sc().flux_sources![i]) as Pile & FluxSource;
     if (!sourceIds.has(src)) sourceIds.set(src, ++nextSourceId);
-    fieldScope = `source-${sourceIds.get(src)}`;
+    fields.scope = `source-${sourceIds.get(src)}`;
     const vol = kind === "pile" ? pileVolume(src) : ventVolume(src);
     const set = (k: keyof (Pile & FluxSource)) => (v: number) => {
       (src as Record<string, unknown>)[k] = v;
     };
     const get = (k: keyof (Pile & FluxSource), d: number) => () => (src[k] as number | undefined) ?? d;
-    const fields =
+    const inputs =
       kind === "pile"
         ? pileFields(i, src)
         : [
@@ -449,12 +216,12 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
               [["linear-decay", "Falls to zero", "as in Titan2D"], ["constant", "Constant", "steady supply"]],
               src.profile ?? "linear-decay", profile => { src.profile = profile; changed(true); },
               sc().numerics?.engine === "titan2d" ? { constant: "Original Titan2D vents always fall to zero." } : {})),
-            ...kids(...footprintFields(src, 5000, numField(src.radius_minor == null ? "Footprint radius" : "First radius", "m", get("radius", 100), set("radius"), { min: 1, max: 5000 }), () => {})),
-            numField("Peak influx", "m/s", get("influx", 1), set("influx"), { min: 0.001, max: 50, help: src.profile === "constant" ? "Depth added per second at the centre." : "At the centre, when the vent opens." }),
-            numField("Start", "s", get("start", 0), set("start"), { min: 0 }),
-            numField("Duration", "s", get("duration", 60), set("duration"), { min: 0.1 }),
-            numField("Initial speed", "m/s", get("speed", 0), set("speed"), { min: 0, max: 200 }),
-            numField("Direction", "°", get("direction_deg", 0), set("direction_deg"), { min: 0, max: 359.9, help: "Azimuth, clockwise from north." }),
+            ...kids(...footprintFields(src, 5000, fields.num(src.radius_minor == null ? "Footprint radius" : "First radius", "m", get("radius", 100), set("radius"), { min: 1, max: 5000 }), () => {})),
+            fields.num("Peak influx", "m/s", get("influx", 1), set("influx"), { min: 0.001, max: 50, help: src.profile === "constant" ? "Depth added per second at the centre." : "At the centre, when the vent opens." }),
+            fields.num("Start", "s", get("start", 0), set("start"), { min: 0 }),
+            fields.num("Duration", "s", get("duration", 60), set("duration"), { min: 0.1 }),
+            fields.num("Initial speed", "m/s", get("speed", 0), set("speed"), { min: 0, max: 200 }),
+            fields.num("Direction", "°", get("direction_deg", 0), set("direction_deg"), { min: 0, max: 359.9, help: "Azimuth, clockwise from north." }),
           ];
     const name = `${kind === "pile" ? "Pile" : "Vent"} ${i + 1}`;
     const card = h(
@@ -466,7 +233,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
         h("button", {
           type: "button",
           class: "source-pick",
-          "data-focus-key": `${fieldScope}-pick`,
+          "data-focus-key": `${fields.scope}-pick`,
           "aria-expanded": String(isSel),
           title: isSel ? "Close" : "Select, then click the map to move this source",
           onclick: () => {
@@ -482,7 +249,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
           {
             type: "button",
             class: "btn small danger",
-            "data-focus-key": `${fieldScope}-remove`,
+            "data-focus-key": `${fields.scope}-remove`,
             "aria-label": `Remove ${name.toLowerCase()}`,
             title: `Remove ${name.toLowerCase()}`,
             disabled: np + (sc().flux_sources?.length ?? 0) <= 1,
@@ -501,13 +268,13 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       h(
         "div",
         { class: "grid grid-cols-2 gap-3" },
-        numField("Longitude", "°E", get("lon", 0), set("lon"), { min: -180, max: 180, digits: 5 }),
-        numField("Latitude", "°N", get("lat", 0), set("lat"), { min: -90, max: 90, digits: 5 }),
-        ...fields,
+        fields.num("Longitude", "°E", get("lon", 0), set("lon"), { min: -180, max: 180, digits: 5 }),
+        fields.num("Latitude", "°N", get("lat", 0), set("lat"), { min: -90, max: 90, digits: 5 }),
+        ...inputs,
         currentSolver() === "two-phase-original" && i > 0
           ? h("p", { class: "hint col-span-full" }, `Solid volume fraction: ${num(100 * (src.solid_fraction ?? 0.7), 1)} %, the same for every pile in Titan2D.`)
           : sc().model === "pitman-le" ? h("div", { class: "col-span-full" },
-          numField("Solid volume fraction", "%", () => 100 * (src.solid_fraction ?? 0.7),
+          fields.num("Solid volume fraction", "%", () => 100 * (src.solid_fraction ?? 0.7),
             (v) => {
               src.solid_fraction = v / 100;
               if (currentSolver() === "two-phase-original") for (const p of sc().piles ?? []) p.solid_fraction = v / 100;
@@ -515,7 +282,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
               help: currentSolver() === "two-phase-original" && (sc().piles?.length ?? 0) > 1 ? "Applies to every pile. The remaining volume is fluid." : "The remaining volume is fluid." })) : null,
       ),
     );
-    fieldScope = "scenario";
+    fields.scope = "scenario";
     return card;
   }
 
@@ -551,8 +318,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
         changed(true);
       }, {}, true)),
       radiusField,
-      elliptical ? numField("Second radius", "m", () => src.radius_minor!, v => { src.radius_minor = v; onChange(); }, { min: 1, max }) : null,
-      elliptical ? numField("Orientation", "°", () => src.orientation_deg ?? 0, v => { src.orientation_deg = v; }, { min: 0, max: 359.9, help: "Azimuth of the first radius, clockwise from north." }) : null,
+      elliptical ? fields.num("Second radius", "m", () => src.radius_minor!, v => { src.radius_minor = v; onChange(); }, { min: 1, max }) : null,
+      elliptical ? fields.num("Orientation", "°", () => src.orientation_deg ?? 0, v => { src.orientation_deg = v; }, { min: 0, max: 359.9, help: "Azimuth of the first radius, clockwise from north." }) : null,
     ];
   }
 
@@ -568,7 +335,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
 
   function pileFields(i: number, src: Pile): HTMLElement[] {
     const keep = keepFixed.get(src) ?? "radius";
-    const id = `vol-${fieldScope}`;
+    const id = `vol-${fields.scope}`;
     const volInput = h("input", {
       id,
       type: "text",
@@ -642,8 +409,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       src[k] = v;
       refreshVolume();
     };
-    const heightField = numField(src.shape === "cylinder" ? "Thickness H" : "Peak thickness H", "m", () => src.height ?? 60, onDim("height"), { min: 0.1, max: 1000 });
-    const radiusField = numField(src.radius_minor == null ? "Radius R" : "First radius", "m", () => src.radius ?? 300, onDim("radius"), { min: 1, max: 10000 });
+    const heightField = fields.num(src.shape === "cylinder" ? "Thickness H" : "Peak thickness H", "m", () => src.height ?? 60, onDim("height"), { min: 0.1, max: 1000 });
+    const radiusField = fields.num(src.radius_minor == null ? "Radius R" : "First radius", "m", () => src.radius ?? 300, onDim("radius"), { min: 1, max: 10000 });
     const [footprintSeg, , minorField, orientationField] = footprintFields(src, 10000, radiusField, refreshVolume);
     return [
       h("div", { class: "col-span-full" },
@@ -678,8 +445,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       ),
       heightField, radiusField,
       ...(minorField ? [minorField, orientationField!] : []),
-      numField("Initial speed", "m/s", () => src.speed ?? 0, v => { src.speed = v; }, { min: 0, max: 200, warning: currentSolver() === "two-phase-original" ? "Must be 0. Titan2D starts two-phase piles at a wrong speed." : undefined }),
-      numField("Direction", "°", () => src.direction_deg ?? 0, v => { src.direction_deg = v; }, { min: 0, max: 359.9, help: "Azimuth, clockwise from north." }),
+      fields.num("Initial speed", "m/s", () => src.speed ?? 0, v => { src.speed = v; }, { min: 0, max: 200, warning: currentSolver() === "two-phase-original" ? "Must be 0. Titan2D starts two-phase piles at a wrong speed." : undefined }),
+      fields.num("Direction", "°", () => src.direction_deg ?? 0, v => { src.direction_deg = v; }, { min: 0, max: 359.9, help: "Azimuth, clockwise from north." }),
     ];
   }
 
@@ -739,7 +506,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
     return h("li", { class: "class-row" },
       h("span", { class: "class-code" }, h("span", { class: "class-swatch", style: colour ? `background:${colour}` : undefined, "aria-hidden": "true" }), String(c.code)),
       name,
-      numField(`Basal friction φ_bed of class ${c.code}`, "°", () => c.phi_bed_deg, (v) => { c.phi_bed_deg = v; }, { min: 1, max: 59, hideLabel: true }),
+      fields.num(`Basal friction φ_bed of class ${c.code}`, "°", () => c.phi_bed_deg, (v) => { c.phi_bed_deg = v; }, { min: 1, max: 59, hideLabel: true }),
       h("span", { class: "class-share" }, share === undefined ? "–" : `${num(share * 100, share < 0.0995 ? 1 : 0)} %`));
   }
 
@@ -871,8 +638,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
 
   function measurementCard(kind: "line" | "point", item: DischargeLine | MeasuringPoint, i: number): HTMLElement {
     if (!sourceIds.has(item)) sourceIds.set(item, ++nextSourceId);
-    fieldScope = `measure-${sourceIds.get(item)}`;
-    const scope = fieldScope;
+    fields.scope = `measure-${sourceIds.get(item)}`;
+    const scope = fields.scope;
     const active = placing?.item === item;
     const nameId = `${scope}-name`;
     const error = h("span", { class: "error-text", id: `${nameId}-err` });
@@ -893,8 +660,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       h("button", { type: "button", class: "btn small", "data-focus-key": `${scope}-${key}`, "aria-pressed": String(pressed),
         onclick: () => { placing = pressed ? null : next; changed(true); } }, icon("target"), text);
     const coordinates = (at: { lon: number; lat: number }, prefix: string) => [
-      numField(`${prefix}ongitude`.replace(/^o/, "Lo"), "°E", () => at.lon, (v) => (at.lon = v), { min: -180, max: 180 }),
-      numField(`${prefix}atitude`.replace(/^a/, "La"), "°N", () => at.lat, (v) => (at.lat = v), { min: -90, max: 90 }),
+      fields.num(`${prefix}ongitude`.replace(/^o/, "Lo"), "°E", () => at.lon, (v) => (at.lon = v), { min: -180, max: 180 }),
+      fields.num(`${prefix}atitude`.replace(/^a/, "La"), "°N", () => at.lat, (v) => (at.lat = v), { min: -90, max: 90 }),
     ];
     const line = kind === "line" ? (item as DischargeLine) : null;
     const end = active && placing?.kind === "line" ? placing.end : null;
@@ -919,7 +686,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       h("div", { class: "grid grid-cols-2 gap-3" }, line
         ? [...coordinates(line.a, "A l"), ...coordinates(line.b, "B l")]
         : coordinates(item as MeasuringPoint, "")));
-    fieldScope = "scenario";
+    fields.scope = "scenario";
     return card;
   }
 
@@ -1107,14 +874,11 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
   // ---------------------------------------------------------------- render
   function render(): void {
     if (disposed || !store.scenario) return;
-    if (uploadShown()) folds.expand("terrain");
+    if (picker.uploadShown) folds.expand("terrain");
     if (ventsPending) folds.expand("solver");
-    const focused = document.activeElement as HTMLElement | null;
-    const focusKey = panel.contains(focused) ? focused?.id || focused?.dataset.focusKey : undefined;
+    const restore = keepInput(panel);
     const openDetails = Boolean(panel.querySelector("details.numerics[open]"));
-    const invalid = [...panel.querySelectorAll<HTMLInputElement>('input[aria-invalid="true"][id]')].map(el => ({id: el.id, value: el.value, committed: el.dataset.committed, error: el.closest(".field")?.querySelector(".error-text")?.textContent ?? ""}));
-    fieldCounts.clear();
-    fieldScope = "scenario";
+    fields.reset();
     const s = sc();
     // the scenario always comes from the API defaults, so every section exists
     const m = s.material!;
@@ -1154,21 +918,6 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       },
     });
     if (!s.name?.trim()) nameInput.setAttribute("aria-invalid", "true");
-
-    uploadBox = h("div", { class: "dropzone" });
-    uploadBox.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      uploadBox!.classList.add("over");
-    });
-    uploadBox.addEventListener("dragleave", () => uploadBox!.classList.remove("over"));
-    uploadBox.addEventListener("drop", (e) => {
-      e.preventDefault();
-      uploadBox!.classList.remove("over");
-      pendingFiles = [...(e.dataTransfer?.files ?? [])].filter((f) => /\.(tif|tiff)$/i.test(f.name));
-      if (!pendingFiles.length) toast("Only .tif / .tiff files can be uploaded.");
-      renderUpload();
-    });
-    renderUpload();
 
     estimateBox = h("div", { class: "foot-check", "aria-live": "polite", tabindex: -1 });
 
@@ -1275,10 +1024,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
             ? "Solid grains and fluid moving at their own speeds, calculated by Titan2D itself."
             : `This solver has not passed its comparison with Titan2D over the full 150 s test.${server.originalReady ? " Use the original engine when you can." : ""}`) : null,
         ),
-        folds.section("terrain", "Terrain", () => {
-          const dem = store.dems.find((x) => x.id === sc().dem_id && x.status === "ready");
-          return dem ? `${dem.name}, ${num(dem.info?.res_m, 1)} m` : "None";
-        }, ...terrainPicker()),
+        folds.section("terrain", "Terrain", () => picker.summary(), ...picker.nodes()),
         folds.section("release", "Release", () => {
           const piles = sc().piles ?? [], vents = sc().flux_sources ?? [];
           const count = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? "" : "s"}` : "");
@@ -1303,10 +1049,10 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
           h(
             "div",
             { class: "grid grid-cols-2 gap-3" },
-            numField("West", "km", () => d.west_km ?? 6, (v) => (d.west_km = v), { min: 0.5, max: 100 }),
-            numField("East", "km", () => d.east_km ?? 16, (v) => (d.east_km = v), { min: 0.5, max: 100 }),
-            numField("South", "km", () => d.south_km ?? 14, (v) => (d.south_km = v), { min: 0.5, max: 100 }),
-            numField("North", "km", () => d.north_km ?? 6, (v) => (d.north_km = v), { min: 0.5, max: 100 }),
+            fields.num("West", "km", () => d.west_km ?? 6, (v) => (d.west_km = v), { min: 0.5, max: 100 }),
+            fields.num("East", "km", () => d.east_km ?? 16, (v) => (d.east_km = v), { min: 0.5, max: 100 }),
+            fields.num("South", "km", () => d.south_km ?? 14, (v) => (d.south_km = v), { min: 0.5, max: 100 }),
+            fields.num("North", "km", () => d.north_km ?? 6, (v) => (d.north_km = v), { min: 0.5, max: 100 }),
           ),
           h("div", {}, h("button", { type: "button", class: "btn small", id: "fit-domain", disabled: !store.preview || store.previewFor !== s.dem_id,
             onclick: () => {
@@ -1345,11 +1091,11 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
             "div",
             { class: "grid grid-cols-2 gap-3" },
             ...(m.rheology === "pouliquen-forterre" ? [
-              numField("Friction angle φ₁", "°", () => pf.phi1_deg, (v) => (pf.phi1_deg = v), { min: 1, max: 59, help: "Slow or thick flow." }),
-              numField("Friction angle φ₂", "°", () => pf.phi2_deg, (v) => (pf.phi2_deg = v), { min: 1, max: 59, help: "Fast or thin flow. Larger than φ₁." }),
-              numField("Friction angle φ₃", "°", () => pf.phi3_deg, (v) => (pf.phi3_deg = v), { min: 1, max: 59, help: "At rest. Between φ₁ and φ₂." }),
-              numField("Froude limit β", "", () => pf.beta, (v) => (pf.beta = v), { min: 0.001, max: 10, help: "Below it, friction moves towards the value at rest." }),
-              numField("Length scale L", "mm", () => Number((1000 * pf.length_m).toPrecision(12)), (v) => (pf.length_m = v / 1000), { min: 0.001, help: "About the grain size." }),
+              fields.num("Friction angle φ₁", "°", () => pf.phi1_deg, (v) => (pf.phi1_deg = v), { min: 1, max: 59, help: "Slow or thick flow." }),
+              fields.num("Friction angle φ₂", "°", () => pf.phi2_deg, (v) => (pf.phi2_deg = v), { min: 1, max: 59, help: "Fast or thin flow. Larger than φ₁." }),
+              fields.num("Friction angle φ₃", "°", () => pf.phi3_deg, (v) => (pf.phi3_deg = v), { min: 1, max: 59, help: "At rest. Between φ₁ and φ₂." }),
+              fields.num("Froude limit β", "", () => pf.beta, (v) => (pf.beta = v), { min: 0.001, max: 10, help: "Below it, friction moves towards the value at rest." }),
+              fields.num("Length scale L", "mm", () => Number((1000 * pf.length_m).toPrecision(12)), (v) => (pf.length_m = v / 1000), { min: 0.001, help: "About the grain size." }),
               h("div", { class: "field col-span-full" },
                 h("label", { for: "depth-gradient" }, "Push of the depth gradient"),
                 h("select", {
@@ -1369,13 +1115,13 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
                   : "Titan2D adds this push a second time with this friction law, so the flow spreads more."),
               ),
             ] : [
-            numField("Basal friction φ_bed", "°", () => m.phi_bed_deg ?? 24, (v) => (m.phi_bed_deg = v), { min: 1, max: 59 }),
-            numField("Internal friction φ_int", "°", () => m.phi_int_deg ?? 34, (v) => (m.phi_int_deg = v), { min: 1, max: 59 }),
+            fields.num("Basal friction φ_bed", "°", () => m.phi_bed_deg ?? 24, (v) => (m.phi_bed_deg = v), { min: 1, max: 59 }),
+            fields.num("Internal friction φ_int", "°", () => m.phi_int_deg ?? 34, (v) => (m.phi_int_deg = v), { min: 1, max: 59 }),
             m.rheology === "voellmy"
-              ? numField("Friction μ", "", () => m.mu ?? 0.12, (v) => (m.mu = v), { min: 0.001, max: 0.999 })
+              ? fields.num("Friction μ", "", () => m.mu ?? 0.12, (v) => (m.mu = v), { min: 0.001, max: 0.999 })
               : null,
             m.rheology === "voellmy"
-              ? numField("Turbulence ξ", "m/s²", () => m.xi ?? 1000, (v) => (m.xi = v), { min: 1, max: 10000 })
+              ? fields.num("Turbulence ξ", "m/s²", () => m.xi ?? 1000, (v) => (m.xi = v), { min: 1, max: 10000 })
               : null,
             ]),
           ),
@@ -1450,10 +1196,10 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
           ),
           pitman && native ? h("p", { class: "hint" }, "Fixed in Titan2D's code: solid density 2,700 kg/m³, fluid density 1,200 kg/m³, fluid viscosity 0.1 Pa s, particle diameter 5 mm.") : null,
           pitman && !native ? h("div", { class: "grid grid-cols-2 gap-3" },
-            numField("Solid density", "kg/m³", () => phase.rho_s ?? 2700, v => phase.rho_s = v, { min: 1 }),
-            numField("Fluid density", "kg/m³", () => phase.rho_f ?? 1200, v => phase.rho_f = v, { min: 1 }),
-            numField("Fluid viscosity", "Pa s", () => phase.viscosity ?? 0.1, v => phase.viscosity = v, { min: 0.000001, digits: 4 }),
-            numField("Particle diameter", "mm", () => 1000*(phase.diameter ?? 0.005), v => phase.diameter = v/1000, { min: 0.001, digits: 3 }),
+            fields.num("Solid density", "kg/m³", () => phase.rho_s ?? 2700, v => phase.rho_s = v, { min: 1 }),
+            fields.num("Fluid density", "kg/m³", () => phase.rho_f ?? 1200, v => phase.rho_f = v, { min: 1 }),
+            fields.num("Fluid viscosity", "Pa s", () => phase.viscosity ?? 0.1, v => phase.viscosity = v, { min: 0.000001, digits: 4 }),
+            fields.num("Particle diameter", "mm", () => 1000*(phase.diameter ?? 0.005), v => phase.diameter = v/1000, { min: 0.001, digits: 3 }),
             h("p", { class: "hint col-span-full" }, "Viscosity and particle size determine the drag closure."),
             h("label", { class: "check col-span-full" },
               h("input", { type: "checkbox", checked: phase.reference_length_m != null,
@@ -1470,8 +1216,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
                   changed(true);
                 } }),
               "Titan2D 4.2.0 comparison scaling"),
-            phase.reference_length_m != null ? numField("Reference length", "m", () => phase.reference_length_m ?? 4000, v => phase.reference_length_m = v, { min: 1 }) : null,
-            phase.reference_height_m != null ? numField("Reference height", "m", () => phase.reference_height_m ?? 52.238, v => phase.reference_height_m = v, { min: 0.001, digits: 4 }) : null,
+            phase.reference_length_m != null ? fields.num("Reference length", "m", () => phase.reference_length_m ?? 4000, v => phase.reference_length_m = v, { min: 1 }) : null,
+            phase.reference_height_m != null ? fields.num("Reference height", "m", () => phase.reference_height_m ?? 52.238, v => phase.reference_height_m = v, { min: 0.001, digits: 4 }) : null,
             phase.reference_length_m != null ? h("p", { class: "hint col-span-full" }, "Reference diagnostics retain and report states with complex characteristics. Intended for numerical comparisons.") : null,
           ) : null,
         ),
@@ -1487,7 +1233,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
               changed(true);
             },
           ),
-          numField(native ? "Output spacing Δx" : n.amr ? "Finest grid spacing Δx" : "Grid spacing Δx", "m", () => n.dx ?? 20, (v) => (n.dx = v), {
+          fields.num(native ? "Output spacing Δx" : n.amr ? "Finest grid spacing Δx" : "Grid spacing Δx", "m", () => n.dx ?? 20, (v) => (n.dx = v), {
             min: reference ? 2.5 : 10,
             max: 500,
             help: native ? "Controls playback and GIS rasters. Native mesh resolution follows the cells across the smallest source, under Engine settings." : "DEMNAS pixels are ≈ 8.3 m; halving Δx costs about 8× the runtime.",
@@ -1495,8 +1241,8 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
           h(
             "div",
             { class: "grid grid-cols-2 gap-3" },
-            numField("Simulated time", "s", () => s.t_end ?? 300, (v) => (s.t_end = v), { min: 1, max: 86400 }),
-            numField("Output every", "s", () => s.output_every ?? 2, (v) => (s.output_every = v), { min: 0.5, max: 3600 }),
+            fields.num("Simulated time", "s", () => s.t_end ?? 300, (v) => (s.t_end = v), { min: 1, max: 86400 }),
+            fields.num("Output every", "s", () => s.output_every ?? 2, (v) => (s.output_every = v), { min: 0.5, max: 3600 }),
           ),
         ),
         folds.section("solver", "Solver", () => {
@@ -1546,9 +1292,9 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
               ),
               orderCaveat ? h("span", { class: "help", id: "order-help" }, orderCaveat) : helpText("order-help", "Second order smears the flow less. Each step takes longer."),
             ),
-            numField("Length scale", "m", () => n.length_scale_m ?? 4000, v => n.length_scale_m = v, { min: 1, help: n.height_scale_m == null ? "The height scale follows from the released volume." : undefined }),
-            n.height_scale_m != null ? numField("Height scale", "m", () => n.height_scale_m!, v => n.height_scale_m = v, { min: 0.001 }) : null,
-            native ? numField("Cells across the smallest source", "cells", () => n.cells_across_axis ?? 16, v => n.cells_across_axis = v, { min: 4, max: 128, step: 1 }) : null,
+            fields.num("Length scale", "m", () => n.length_scale_m ?? 4000, v => n.length_scale_m = v, { min: 1, help: n.height_scale_m == null ? "The height scale follows from the released volume." : undefined }),
+            n.height_scale_m != null ? fields.num("Height scale", "m", () => n.height_scale_m!, v => n.height_scale_m = v, { min: 0.001 }) : null,
+            native ? fields.num("Cells across the smallest source", "cells", () => n.cells_across_axis ?? 16, v => n.cells_across_axis = v, { min: 4, max: 128, step: 1 }) : null,
             
           ) : null,
           native ? h("p", { class: "hint" }, "Uses Titan2D's own adaptive mesh. Titan2D trims the outer region; keep sources inside it.") : h("label", { class: "check" },
@@ -1601,14 +1347,14 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
                   changed(true);
                 },
               ),
-              reference ? null : numField("Courant number", "", () => n.cfl ?? 0.4, (v) => (n.cfl = v), { min: 0.05, max: 0.9 }),
+              reference ? null : fields.num("Courant number", "", () => n.cfl ?? 0.4, (v) => (n.cfl = v), { min: 0.05, max: 0.9 }),
               n.amr && !reference ? h("div", {},
-                numField("Relative gradient trigger", "", () => n.amr_gradient ?? 0.05, (v) => (n.amr_gradient = v), {
+                fields.num("Relative gradient trigger", "", () => n.amr_gradient ?? 0.05, (v) => (n.amr_gradient = v), {
                   min: 0.001, max: 1, help: "Smaller values refine more regions; fronts and vent footprints also trigger refinement.",
                 }),
-                numField("Refinement buffer", "parent cells", () => n.amr_buffer ?? 2, (v) => (n.amr_buffer = v), { min: 1, max: 8, step: 1 }),
-                numField("Regrid every", "steps", () => n.amr_regrid_every ?? 4, (v) => (n.amr_regrid_every = v), { min: 1, max: 32, step: 1 }),
-                numField("Coarsen after", "quiet updates", () => n.amr_coarsen_delay ?? 3, (v) => (n.amr_coarsen_delay = v), { min: 1, max: 16, step: 1 }),
+                fields.num("Refinement buffer", "parent cells", () => n.amr_buffer ?? 2, (v) => (n.amr_buffer = v), { min: 1, max: 8, step: 1 }),
+                fields.num("Regrid every", "steps", () => n.amr_regrid_every ?? 4, (v) => (n.amr_regrid_every = v), { min: 1, max: 32, step: 1 }),
+                fields.num("Coarsen after", "quiet updates", () => n.amr_coarsen_delay ?? 3, (v) => (n.amr_coarsen_delay = v), { min: 1, max: 16, step: 1 }),
               ) : null,
             ),
           ),
@@ -1623,21 +1369,7 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       ),
     );
     if (openDetails) panel.querySelector("details.numerics")?.setAttribute("open", "");
-    for (const item of invalid) {
-      const input = panel.querySelector<HTMLInputElement>(`#${CSS.escape(item.id)}`);
-      if (!input || input.dataset.committed !== item.committed) continue;
-      input.value = item.value;
-      input.setAttribute("aria-invalid", "true");
-      const field = input.closest(".field");
-      field?.classList.add("invalid");
-      const error = field?.querySelector(".error-text");
-      if (error) error.textContent = item.error;
-    }
-    if (focusKey) {
-      const element = panel.querySelector<HTMLElement>(`#${CSS.escape(focusKey)}, [data-focus-key="${CSS.escape(focusKey)}"]`);
-      element?.focus({ preventScroll: true });
-    }
-    for (const input of panel.querySelectorAll('[aria-invalid="true"]')) input.closest("details")?.setAttribute("open", "");
+    restore();
     renderEstimate();
   }
 
@@ -1648,24 +1380,9 @@ export function mountSetup(stage: Stage, panel: HTMLElement): () => void {
       if (disposed) return;
       store.dems = dems;
       store.scenario ??= store.loadDraft(def);
-      let dem = dems.find((x) => x.id === sc().dem_id && x.status === "ready") ?? dems.find((x) => x.status === "ready");
       render();
-      if (!dem) {
-        const stitching = () => store.dems.some((x) => x.status === "processing");
-        if (stitching())
-          stage.showMessage("loading", "Stitching terrain…", "Your uploaded tiles are being stitched. The terrain appears here when it is ready.");
-        while (!disposed && !dem && stitching()) {
-          await new Promise((r) => setTimeout(r, 2000));
-          store.dems = await api.listDems();
-          dem = store.dems.find((x) => x.status === "ready");
-        }
-        if (disposed) return;
-        if (!dem) {
-          render();
-          stage.showMessage("empty", "No terrain yet", "Upload GeoTIFF tiles under Terrain to begin.");
-          return;
-        }
-      }
+      const dem = await firstTerrain(stage, sc().dem_id, { render, disposed: () => disposed });
+      if (!dem || disposed) return;
       await selectDem(dem);
     } catch (e) {
       if (!disposed)
