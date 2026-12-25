@@ -301,6 +301,61 @@ class LaharPointsOut(BaseModel):
     skipped: int = Field(description="Features without a point, such as lines")
 
 
+class SectionLevelOut(BaseModel):
+    """How far one lahar fills a line across its channel."""
+
+    volume_m3: float
+    fraction: float | None = Field(description="Share of the deposit, or null")
+    status: Literal["filled", "edge", "area", "before"] = Field(
+        description="filled: up to its limit; edge: the terrain ended first; area: the lahar had covered all its area; before: it ended upstream, so the numbers are null"
+    )
+    level_m: float | None = Field(
+        description="Height of the level [m a.s.l.]; not a forecast of the flow depth"
+    )
+    from_m: float | None = Field(description="Left end of the filled ground [m]")
+    to_m: float | None = Field(description="Right end of the filled ground [m]")
+    width_m: float | None
+    area_m2: float | None = Field(description="Cross-section up to the level")
+    limit_m2: float = Field(description="c1 V^(2/3), at which the level stops rising")
+
+
+class SectionLineOut(BaseModel):
+    """Ground along one of the lines that LaharZ fills, and the levels on it."""
+
+    name: Literal[
+        "north-south", "west-east", "southwest-northeast", "northwest-southeast"
+    ] = Field(description="From the left to the right end")
+    across: bool = Field(description="Whether it lies across the channel")
+    spacing_m: float = Field(description="Distance between two values")
+    ends: list[list[float]] = Field(description="[x, y] of both ends [m]")
+    distance_m: list[float] = Field(
+        description="From the channel, negative to the left"
+    )
+    elevation_m: list[float | None] = Field(description="Ground; null in a gap")
+    levels: list[SectionLevelOut] = Field(description="Smallest volume first")
+
+
+class LaharSectionOut(BaseModel):
+    """Cross-sections of the valley at one cell of a lahar's channel."""
+
+    point: str = Field(description="Starting point of the lahars")
+    points: list[str] = Field(description="All starting points whose lahars pass here")
+    distance_km: float = Field(description="Distance along the channel from point")
+    length_km: float = Field(description="Channel length of the longest lahar")
+    lon: float
+    lat: float
+    x: float = Field(description="Place in the CRS of the grid [m]")
+    y: float
+    elevation_m: float = Field(description="Ground in the channel")
+    moved_m: float | None = Field(
+        description="Distance from the place that the request gave, or null"
+    )
+    lines: list[SectionLineOut] = Field(
+        description="The line across comes first, if LaharZ fills it"
+    )
+    note: str
+
+
 class LaharImportOut(BaseModel):
     """Result of importing the settings of a lahar."""
 

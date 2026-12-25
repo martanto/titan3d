@@ -26,10 +26,12 @@ from titan3d.api.schemas.lahar import (
     PointLayerOut,
     LaharImportOut,
     LaharPointsOut,
+    LaharSectionOut,
     LaharProgressOut,
     LaharPreviewRequest,
 )
 from titan3d.core.lahar_points import NeedsCrs, PointFileError, read_points
+from titan3d.core.lahar_section import NO_CHANNELS, CHANNEL_FILE
 from titan3d.api.schemas.scenario import PointIn
 from titan3d.api.schemas.simulation import GridOut, JobStatus
 from titan3d.api.workers.dispatcher import Dispatcher
@@ -40,6 +42,7 @@ from titan3d.api.workers.lahar_runner import (
 )
 from titan3d.api.schemas.scenario_yaml import lahar_to_yaml, lahar_from_yaml
 from titan3d.api.workers.lahar_preview import preview_lahar
+from titan3d.api.workers.lahar_section import lahar_section
 from titan3d.api.workers.lahar_combined import (
     COMBINED_FILES,
     build_combined,
@@ -351,6 +354,31 @@ class LaharController(JobController):
     def result_path(self, job_id: str, max_cells: int) -> Path:
         """Viewer bundle of a completed lahar (built on demand per detail level)."""
         return build_lahar_bundle(self.completed_dir(job_id), max_cells)
+
+    def section(
+        self,
+        job_id: str,
+        point: str | None,
+        place: tuple[float | None, float | None],
+        distance_km: float | None,
+    ) -> LaharSectionOut:
+        """Cross-sections at a place on, or a distance along, the channel of a lahar."""
+        lon, lat = place
+        at = (lon, lat) if lon is not None and lat is not None else None
+        if (lon is None) != (lat is None) or (at is None) == (distance_km is None):
+            raise Unprocessable("Give either lon and lat, or distance_km.")
+        if at is None and point is None:
+            raise Unprocessable("distance_km needs point, the starting point.")
+        folder = self.completed_dir(job_id)
+        if not (folder / CHANNEL_FILE).exists():
+            raise Conflict(NO_CHANNELS)
+        req = self.request_of(self.record(job_id))
+        try:
+            with self._combining:  # a large grid needs much memory: one at a time
+                data = lahar_section(folder, req, point, at, distance_km)
+        except LaharError as exc:
+            raise Unprocessable(str(exc)) from exc
+        return LaharSectionOut.model_validate(data)
 
     def _combined_dir(self, job_id: str, simulation_id: str) -> Path:
         """Files of the map with a Titan3D run; the caller holds ``_combining``."""

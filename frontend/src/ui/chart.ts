@@ -4,13 +4,13 @@ import { h } from "./dom";
 
 const NS = "http://www.w3.org/2000/svg";
 
-function el(tag: string, attrs: Record<string, string | number>): SVGElement {
+export function svgEl(tag: string, attrs: Record<string, string | number>): SVGElement {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   return e;
 }
 
-function niceStep(v: number): number {
+export function niceStep(v: number): number {
   if (v <= 0) return 1;
   const e = 10 ** Math.floor(Math.log10(v));
   const f = v / e;
@@ -86,9 +86,9 @@ export class TimeChart {
     for (let k = first; k <= nTicks; k++) {
       const vv = vstep * k;
       const y = Y(vv);
-      s.append(el("line", { class: "gridline", x1: pad.l, x2: W - pad.r, y1: y, y2: y }));
-      const g = el("g", { class: "tick" });
-      const txt = el("text", { x: pad.l - 5, y: y + 3.5, "text-anchor": "end" });
+      s.append(svgEl("line", { class: "gridline", x1: pad.l, x2: W - pad.r, y1: y, y2: y }));
+      const g = svgEl("g", { class: "tick" });
+      const txt = svgEl("text", { x: pad.l - 5, y: y + 3.5, "text-anchor": "end" });
       txt.textContent = tickLabel(vv, vstep);
       g.append(txt);
       s.append(g);
@@ -96,23 +96,23 @@ export class TimeChart {
     const tStep = niceStep(this.tMax / 5);
     for (let tt = 0; tt <= this.tMax + 1e-9; tt += tStep) {
       const x = X(tt);
-      const g = el("g", { class: "tick" });
-      g.append(el("line", { class: "axis", x1: x, x2: x, y1: H - pad.b, y2: H - pad.b + 3 }));
-      const txt = el("text", { x, y: H - 6, "text-anchor": "middle" });
+      const g = svgEl("g", { class: "tick" });
+      g.append(svgEl("line", { class: "axis", x1: x, x2: x, y1: H - pad.b, y2: H - pad.b + 3 }));
+      const txt = svgEl("text", { x, y: H - 6, "text-anchor": "middle" });
       txt.textContent = `${Math.round(tt)}`;
       g.append(txt);
       s.append(g);
     }
-    const unit = el("text", { x: W - pad.r, y: H - 6, "text-anchor": "end", class: "tick" });
+    const unit = svgEl("text", { x: W - pad.r, y: H - 6, "text-anchor": "end", class: "tick" });
     unit.setAttribute("style", "fill: var(--muted); font-size: 10.5px");
     unit.textContent = "s";
-    s.append(el("line", { class: "axis", x1: pad.l, x2: W - pad.r, y1: H - pad.b, y2: H - pad.b }));
-    s.append(el("line", { class: "axis", x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b }));
+    s.append(svgEl("line", { class: "axis", x1: pad.l, x2: W - pad.r, y1: H - pad.b, y2: H - pad.b }));
+    s.append(svgEl("line", { class: "axis", x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b }));
     if (t.length > 1) {
       const pts = t.map((tt, i) => `${X(tt).toFixed(1)},${Y(v[i]).toFixed(1)}`).join(" ");
-      s.append(el("polyline", { class: "series", points: pts }));
+      s.append(svgEl("polyline", { class: "series", points: pts }));
     }
-    this.cursor = el("line", { class: "cursor", x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b });
+    this.cursor = svgEl("line", { class: "cursor", x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b });
     s.append(this.cursor);
     const peak = -low > high ? low : high;
     this.peak.textContent = v.length ? `peak ${peak.toLocaleString("en-GB", { maximumFractionDigits: d })} ${this.opts.unit}` : "";

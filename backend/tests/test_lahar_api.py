@@ -146,6 +146,44 @@ def test_settings_as_yaml(client: TestClient) -> None:
     assert r.status_code == 400
 
 
+def test_cross_section(client: TestClient, run: dict[str, Any]) -> None:
+    url = f"{API}/{run['id']}/section"
+    meta = client.get(f"{API}/{run['id']}/result").json()["meta"]
+    assert meta["sections"] is True
+    flow = max(meta["flows"], key=lambda f: f["length_km"])
+    ask = {"point": flow["point"], "distance_km": 0}
+    first = client.get(url, params=ask).json()
+    start = next(p for p in meta["points"] if p["name"] == flow["point"])
+    assert (first["x"], first["y"], first["distance_km"]) == (start["x"], start["y"], 0)
+    assert first["moved_m"] is None and flow["point"] in first["points"]
+    assert first["length_km"] == pytest.approx(flow["length_km"], abs=0.01)
+    assert [n["across"] for n in first["lines"]] == [True, False, False]
+    levels = first["lines"][0]["levels"]
+    assert [v["volume_m3"] for v in levels] == [1e3, 1e4]
+    longest = [1e3, 1e4].index(flow["volume_m3"])  # not always the largest volume
+    assert levels[longest]["limit_m2"] == flow["section_limit_m2"]
+    # a place far down the channel leads to the same cell as its distance
+    last = client.get(url, params=ask | {"distance_km": 1e6}).json()
+    assert last["distance_km"] == last["length_km"]
+    place = {"lon": last["lon"], "lat": last["lat"]}
+    near = client.get(url, params=place).json()
+    assert (near["x"], near["y"], near["moved_m"]) == (last["x"], last["y"], 0)
+    for bad in (
+        {},
+        {"lon": 1},
+        {"distance_km": 1},
+        place | ask,
+        place | {"point": "?"},
+    ):
+        assert client.get(url, params=bad).status_code == 422, bad
+    kept = client.app.state.settings.runs_dir / run["id"] / "channels.npz"
+    kept.rename(kept.with_suffix(".old"))
+    r = client.get(url, params=ask)
+    kept.with_suffix(".old").rename(kept)
+    assert r.status_code == 409 and "Run it again" in r.json()["detail"]
+    assert client.get(f"{API}/none/section", params=ask).status_code == 404
+
+
 def test_kinds_do_not_mix(client: TestClient, run: dict[str, Any]) -> None:
     lahar, sims = run["id"], "/api/v1/simulations"
     page = client.get(API).json()

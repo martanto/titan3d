@@ -28,13 +28,15 @@ SEA_TOLERANCE = 0.001  # m; ground this close to sea level counts as sea
 _STOPS: tuple[Stop, ...] = ("area", "edge", "sea")
 _AREA, _EDGE, _SEA, _LOOP = 0, 1, 2, 3
 
-# Lines across the channel: north-south, west-east and the two diagonals.
-_LINE_ROW = np.array([1, 0, -1, 1])
-_LINE_COL = np.array([0, 1, 1, 1])
+# Lines across the channel: north-south, west-east and the two diagonals, as steps in
+# row and column from the back to the front.
+LINES = np.array([[1, 0], [0, 1], [-1, 1], [1, 1]])
 # The line that runs along the channel, by direction code modulo 4 (0 is west or east).
 # LaharZ has its two diagonals swapped, so there a diagonal channel leaves out the line
 # across the valley and fills the one along it.
 _ALONG = {"corrected": np.array([1, 2, 0, 3]), "laharz": np.array([1, 3, 0, 2])}
+# The line across the valley, by direction code modulo 4.
+ACROSS = np.array([0, 3, 1, 2])
 # On a diagonal step the flow also fills from the cell beside it.
 _BESIDE_ROW = np.array([0, -1, 0, 0, 0, 1, 0, 0, 0])
 _BESIDE_COL = np.array([0, 0, 0, -1, 0, 0, 0, 1, 0])
@@ -45,6 +47,16 @@ class EnergyCone(NamedTuple):
     edge: np.ndarray  # its outline, where channels leave the cone
 
 
+class Section(NamedTuple):
+    """How a lahar filled one line across its channel."""
+
+    level: float  # height of the surface [m]
+    area: float  # of the cross-section [m2]
+    back: int  # cells filled behind the channel cell, against the step of LINES
+    ahead: int  # cells filled in front of it
+    cut: bool  # the terrain ended first
+
+
 class Inundation(NamedTuple):
     cells: np.ndarray  # flat indices of the inundated cells, in the order they filled
     area: float  # planimetric area [m2]
@@ -53,6 +65,8 @@ class Inundation(NamedTuple):
     length: float  # along the channel [m]
     stop: Stop  # "area" is a complete flow; "edge" left the terrain too early
     cut_sections: int  # cross-sections that met the edge of the terrain
+    steps: int  # cells of the channel that it filled from
+    sections: dict[int, Section]  # by index in LINES, at the watched cell only
 
     @property
     def complete(self) -> bool:
@@ -106,6 +120,61 @@ def _outline(raw: np.ndarray, zone: np.ndarray, gap: np.ndarray) -> np.ndarray:
 
 
 @njit(cache=True, nogil=True)
+def _fill_section(
+    dem: np.ndarray,
+    row: int,
+    col: int,
+    line: int,
+    width: float,
+    section_limit: float,
+    area_limit: float,
+    cell_area: float,
+    sea: float,
+    step: float,
+    wet: np.ndarray,
+    cells: np.ndarray,
+    count: int,
+    area: float,
+) -> tuple[int, float, float, float, int, int, bool]:
+    """Raise the level in one line until its cross-section is full.
+
+    Returns the new ``count`` and ``area``, then the level, the cross-section, the cells
+    filled to the front and to the back, and whether the terrain ended first.
+    """
+    ny, nx = dem.shape
+    level = dem[row, col] + step
+    span, section = width, width * step
+    ahead, back = 0, 0  # cells filled to either side
+    outside = False
+    while section <= section_limit and area <= area_limit:
+        blocked = True
+        for side in range(2):
+            if section > section_limit:
+                break
+            n = -(back + 1) if side else ahead + 1
+            i, j = row + n * LINES[line, 0], col + n * LINES[line, 1]
+            if not (0 <= i < ny and 0 <= j < nx) or np.isnan(dem[i, j]):
+                outside = True
+            elif sea < dem[i, j] < level:
+                back += side
+                ahead += 1 - side
+                span += width
+                section += width * (level - dem[i, j])
+                if not wet[i, j]:
+                    wet[i, j] = True
+                    cells[count] = i * nx + j
+                    count += 1
+                    area += cell_area
+                blocked = False
+        if outside:
+            break
+        if blocked and section <= section_limit:
+            level += step
+            section += span * step
+    return count, area, level, section, ahead, back, outside
+
+
+@njit(cache=True, nogil=True)
 def _inundate(
     dem: np.ndarray,
     flow: np.ndarray,
@@ -120,8 +189,13 @@ def _inundate(
     diagonal_width: float,
     wet: np.ndarray,
     cells: np.ndarray,
-) -> tuple[int, float, float, int, int]:
-    """Fill ``cells``; ``wet`` must be all False and is left so."""
+    watch: int,
+    seen: np.ndarray,
+) -> tuple[int, float, float, int, int, int]:
+    """Fill ``cells``; ``wet`` must be all False and is left so.
+
+    ``seen`` gets the sections of cell number ``watch`` of the channel, a row per line.
+    """
     ny, nx = dem.shape
     cell_area = dx * dx
     count, area, length, cut, steps = 0, 0.0, 0.0, 0, 0
@@ -160,41 +234,48 @@ def _inundate(
             for line in range(4):
                 if line == along[code % 4]:
                     continue
-                width = dx if line < 2 else diagonal_width
-                level = dem[pr, pc] + step
-                span, section = width, width * step
-                reach = [0, 0]  # cells filled to either side
-                while section <= section_limit and area <= area_limit:
-                    blocked, outside = True, False
-                    for side in range(2):
-                        if section > section_limit:
-                            break
-                        n = (reach[side] + 1) * (1 - 2 * side)
-                        i, j = pr + n * _LINE_ROW[line], pc + n * _LINE_COL[line]
-                        if not (0 <= i < ny and 0 <= j < nx) or np.isnan(dem[i, j]):
-                            outside = True
-                        elif sea < dem[i, j] < level:
-                            reach[side] += 1
-                            span += width
-                            section += width * (level - dem[i, j])
-                            if not wet[i, j]:
-                                wet[i, j] = True
-                                cells[count] = i * nx + j
-                                count += 1
-                                area += cell_area
-                            blocked = False
-                    if outside:
-                        cut += 1
-                        break
-                    if blocked and section <= section_limit:
-                        level += step
-                        section += span * step
+                count, area, level, section, ahead, back, outside = _fill_section(
+                    dem,
+                    pr,
+                    pc,
+                    line,
+                    dx if line < 2 else diagonal_width,
+                    section_limit,
+                    area_limit,
+                    cell_area,
+                    sea,
+                    step,
+                    wet,
+                    cells,
+                    count,
+                    area,
+                )
+                cut += outside
+                if steps - 1 == watch and not beside:
+                    seen[line, 0], seen[line, 1], seen[line, 2] = 1, level, section
+                    seen[line, 3], seen[line, 4], seen[line, 5] = back, ahead, outside
         r += ROW_STEP[code]
         c += COL_STEP[code]
         length += dx * (np.sqrt(2.0) if code % 2 == 1 else 1.0)
     for k in range(count):
         wet[cells[k] // nx, cells[k] % nx] = False
-    return count, area, length, stop, cut
+    return count, area, length, stop, cut, steps
+
+
+@njit(cache=True, nogil=True)
+def _follow(flow: np.ndarray, row: int, col: int, out: np.ndarray) -> None:
+    for k in range(out.size):
+        out[k] = row * flow.shape[1] + col
+        code = flow[row, col]
+        row += ROW_STEP[code]
+        col += COL_STEP[code]
+
+
+def follow(flow: np.ndarray, start: tuple[int, int], steps: int) -> np.ndarray:
+    """Flat indices of the first ``steps`` cells of a channel, as ``inundate`` counts."""
+    out = np.empty(steps, np.int32)
+    _follow(flow, *start, out)
+    return out
 
 
 def highest_point(
@@ -267,6 +348,7 @@ def inundate(
     diagonal: Diagonal = "corrected",
     level_step: float = 1.0,
     scratch: np.ndarray | None = None,
+    watch: int = -1,
 ) -> Inundation:
     """Cells that a flow of ``volume`` [m3] from ``start`` covers.
 
@@ -274,7 +356,8 @@ def inundate(
     ``diagonal`` sets the cross-sections of diagonal channels: ``corrected`` puts them
     across the valley and counts diagonal cells as sqrt(2) wide; ``laharz`` marks the
     same cells as LaharZ 2.1.4, which does neither. ``scratch``, a boolean array of
-    zeros, saves memory when many flows run on one terrain.
+    zeros, saves memory when many flows run on one terrain. ``watch`` is the number of
+    a cell along the channel, from 0, whose ``sections`` the result will have.
     """
     if diagonal not in _ALONG:
         raise ValueError(f"Unknown diagonal cross-sections: {diagonal}")
@@ -290,7 +373,8 @@ def inundate(
         scratch = np.zeros(dem.shape, bool)
     # The area is checked before each step, so a few cells can come on top.
     cells = np.empty(min(dem.size, int(area_limit / dx**2) + 16), np.int32)
-    count, area, length, stop, cut = _inundate(
+    seen = np.zeros((4, 6))
+    count, area, length, stop, cut, steps = _inundate(
         np.ascontiguousarray(dem, np.float64),
         np.ascontiguousarray(flow, np.uint8),
         *start,
@@ -303,6 +387,8 @@ def inundate(
         dx * 2**0.5 if diagonal == "corrected" else float(dx),
         scratch,
         cells,
+        watch,
+        seen,
     )
     if stop == _LOOP:
         raise ValueError("The flow directions run in a circle")
@@ -314,4 +400,10 @@ def inundate(
         length,
         _STOPS[stop],
         cut,
+        steps,
+        {
+            line: Section(float(level), float(section), int(back), int(ahead), cut > 0)
+            for line, (used, level, section, back, ahead, cut) in enumerate(seen)
+            if used
+        },
     )

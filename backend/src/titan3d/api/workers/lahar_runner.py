@@ -65,6 +65,7 @@ from titan3d.api.workers.runner import (
     save_grid,
     grid_summary,
 )
+from titan3d.core.lahar_section import save_channels
 from titan3d.laharz.uncertainty import SCATTER, coefficient_factors
 from titan3d.api.schemas.scenario_yaml import lahar_to_yaml
 
@@ -437,6 +438,7 @@ def write_lahar(
         stream=stream,
         **({} if cone is None else {"proximal": cone.zone}),
     )
+    save_channels(run_dir, grid, channels, flows)
     if chances is not None:
         write_geotiff(
             run_dir / "probability.tif",
@@ -491,6 +493,7 @@ def write_lahar(
         "uncertainty": None
         if chances is None
         else chance_properties(req, grid, chances),
+        "sections": True,  # the channels are kept: see lahar_section
         "note": AREA_ONLY,
         "provenance": prov,
     }

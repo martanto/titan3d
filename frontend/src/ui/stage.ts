@@ -1,5 +1,6 @@
 // Stage: WebGL scene + map furniture + colourbar + caption + probe + messages.
 // Every view is a figure: export composites map, furniture, colourbar and caption.
+import { paintPlot } from "./section-plot";
 import { FlowScene, type PickInfo, type SurfaceKind, type ViewKind } from "../scene/engine";
 import { drawFurniture } from "../scene/furniture";
 import { type FlowMode, RAMP_CITATION, RAMP_NAME, rampBytes, rampCss, depthMode } from "../scene/ramps";
@@ -395,7 +396,8 @@ export class Stage {
 
   // ---------------------------------------------------------------- export
   /** Export the current view as a PNG figure (map + furniture + colourbar + caption). */
-  async exportFigure(filename: string): Promise<void> {
+  /** `below` draws a plot of the given width [CSS px] between the map and the caption. */
+  async exportFigure(filename: string, below?: (width: number) => SVGSVGElement | null): Promise<void> {
     const src = this.scene.snapshot();
     this.drawFurniture();
     const W = src.width;
@@ -409,7 +411,9 @@ export class Stage {
     const meas = document.createElement("canvas").getContext("2d")!;
     meas.font = `${13 * s}px ${font}`;
     const lines = wrap(meas, this.captionText, W - 2 * pad);
-    const capH = pad + lines.length * 18 * s + pad;
+    const plot = below?.(W / s - 32) ?? null;
+    const plotH = plot ? plot.viewBox.baseVal.height * s + pad : 0;
+    const capH = plotH + pad + lines.length * 18 * s + pad;
     const out = document.createElement("canvas");
     out.width = W;
     out.height = H + capH;
@@ -421,10 +425,11 @@ export class Stage {
     const scale = this.cb ?? this.own;
     if (scale) this.drawColourbar(ctx, W - 290 * s, H - 98 * s, 270 * s, s, ink, paper, muted, font);
     if (scale ? this.mapKey.length : !this.colourbar.hidden) this.exportLegend(ctx, W, scale ? H - 122 * s : H, s, ink, paper, font);
+    if (plot) paintPlot(ctx, plot, pad, H + pad, s);
     ctx.fillStyle = ink;
     ctx.font = `${13 * s}px ${font}`;
     ctx.textBaseline = "top";
-    lines.forEach((l, i) => ctx.fillText(l, pad, H + pad + i * 18 * s));
+    lines.forEach((l, i) => ctx.fillText(l, pad, H + plotH + pad + i * 18 * s));
     const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
     if (blob) download(blob, filename);
   }

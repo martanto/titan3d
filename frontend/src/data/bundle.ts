@@ -312,6 +312,8 @@ export interface LaharResultMeta extends GridMeta {
   complete: number;
   /** Null when the lahar ran without uncertainty. */
   uncertainty: LaharChance | null;
+  /** Whether the run kept its channels, which cross-sections need. Not before 1.3.0. */
+  sections?: boolean;
   warnings: string[];
   provenance: Record<string, unknown>;
 }

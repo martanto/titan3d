@@ -78,6 +78,7 @@ The examples are real responses from Titan3D 1.0.0 to 1.2.1, with long parts sho
 | `GET` | `/lahars` | [List lahars](#list-lahars) |
 | `GET` | `/lahars/{job_id}` | [Get a lahar](#get-a-lahar) |
 | `GET` | `/lahars/{job_id}/result` | [Get the zones](#get-the-zones) |
+| `GET` | `/lahars/{job_id}/section` | [Get a cross-section](#get-a-cross-section) |
 | `GET` | `/lahars/{job_id}/files/{name}` | [Download a lahar file](#download-a-lahar-file) |
 | `GET` | `/lahars/{job_id}/combined/{simulation_id}` | [Combine a lahar with a simulation](#combine-a-lahar-with-a-simulation) |
 | `GET` | `/lahars/{job_id}/combined/{simulation_id}/files/{name}` | [Download a combined map](#download-a-combined-map) |
@@ -2054,6 +2055,81 @@ curl -H "Authorization: Bearer $TOKEN" --compressed -o zones.json "http://127.0.
 |---|---|
 | 404 | The lahar does not exist |
 | 409 | The lahar is not completed |
+
+### Get a cross-section
+
+```http
+GET /api/v1/lahars/{job_id}/section
+```
+
+Returns the valley at one cell of a lahar's channel: the ground along the three lines that LaharZ fills there, and how far each volume fills them. **The level only sets the width of the zone. It is not a forecast of the flow depth.**
+
+Give either a place or a distance along the channel. A place moves to the nearest channel cell. Where channels have joined, the section belongs to the nearest starting point upstream; `points` lists all of them.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `point` | query | string | | Name of a starting point. Needed with `distance_km`; with a place, the default is any point |
+| `lon`, `lat` | query | number | | A place |
+| `distance_km` | query | number ≥ 0 | | Distance along the channel from `point` |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8000/api/v1/lahars/1542b81d5ae1/section?lon=112.95&lat=-8.15"
+```
+
+**Response `200`**: lists shortened
+
+```jsonc
+{
+  "point": "42",
+  "points": ["42"],
+  "distance_km": 3.214,
+  "length_km": 17.92,
+  "lon": 112.9500312,
+  "lat": -8.1499127,
+  "x": 714861.2,
+  "y": 9098549.9,
+  "elevation_m": 1043.55,
+  "moved_m": 12.4,
+  "lines": [
+    {
+      "name": "west-east",
+      "across": true,
+      "spacing_m": 8.3,
+      "ends": [[714761.6, 9098549.9], [714960.8, 9098549.9]],
+      "distance_m": [-99.6, -91.3 /* … */],
+      "elevation_m": [1071.2, 1068.9 /* … */],
+      "levels": [
+        {
+          "status": "filled",
+          "level_m": 1052.55,
+          "from_m": -20.75,
+          "to_m": 12.45,
+          "width_m": 33.2,
+          "area_m2": 118.6,
+          "limit_m2": 107.7,
+          "volume_m3": 100000.0,
+          "fraction": null
+        }
+      ]
+    }
+  ],
+  "note": "The level is the one that LaharZ uses to find the width of the zone. …"
+}
+```
+
+- `lines`: the one across the channel first. With `diagonal: laharz`, no line lies across a channel that runs diagonally, because the original fills the one along it instead. `ends` are in the CRS of the `grid`, and `distance_m` counts from the channel, negative to the left end.
+- `status`: `filled` reached the limit `c1 V^(2/3)`; `edge`: the terrain ended first; `area`: the lahar had covered all its area; `before`: it ended upstream, and its numbers are null.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar does not exist |
+| 409 | The lahar is not completed, or a version before 1.3.0 calculated it: run it again |
+| 422 | No lahar starts at `point`, or the request has not exactly one of a place and a distance |
 
 ### Download a lahar file
 

@@ -15,6 +15,7 @@ from titan3d.api.schemas.lahar import (
     LaharRequest,
     LaharImportOut,
     LaharPointsOut,
+    LaharSectionOut,
     LaharPreviewRequest,
 )
 from titan3d.api.schemas.simulation import JobStatus
@@ -218,6 +219,38 @@ def get_lahar_result(
         media_type="application/json",
         headers={"Content-Encoding": "gzip"},
     )
+
+
+@router.get(
+    "/{job_id}/section",
+    summary="Cross-section of the valley",
+    responses={
+        404: {"description": "Lahar not found"},
+        409: {"description": "Not completed, or calculated before version 1.3.0"},
+        422: {"description": "No such starting point, or not one place"},
+    },
+)
+def get_lahar_section(
+    job_id: str,
+    lahars: LaharsDep,
+    point: Annotated[
+        str | None,
+        Query(description="Starting point; with lon and lat, by default any"),
+    ] = None,
+    lon: Annotated[
+        float | None,
+        Query(ge=-180, le=180, description="The nearest channel cell is used"),
+    ] = None,
+    lat: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    distance_km: Annotated[
+        float | None,
+        Query(ge=0, description="Along the channel from point, instead of a place"),
+    ] = None,
+) -> LaharSectionOut:
+    """Ground and level of every volume on the lines that LaharZ fills at one place.
+
+    The level only sets the width of the zone: it is not a forecast of the depth."""
+    return lahars.section(job_id, point, (lon, lat), distance_km)
 
 
 LaharArtifact = Literal[

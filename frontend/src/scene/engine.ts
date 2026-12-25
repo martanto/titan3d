@@ -36,13 +36,15 @@ export interface Marker {
 export interface Gauge {
   points: [number, number][];
   selected?: boolean;
+  /** Without the arrow for the direction that counts as positive. */
+  plain?: boolean;
 }
 
 /** A named place, drawn at the same size at every zoom. */
 export interface MapPoint {
   x: number;
   y: number;
-  kind: "start" | "apex";
+  kind: "start" | "apex" | "place";
   /** Shown beside the point in plan view, where there is room. */
   label?: string;
   selected?: boolean;
@@ -279,7 +281,7 @@ void main() {
 // Points keep their size in pixels, and lie slightly in front of the terrain.
 const POINT_VS = /* glsl */ `
 in float bed;
-in vec2 look; // 0 = circle, 1 = triangle; 1 = selected
+in vec2 look; // 0 = circle, 1 = triangle, 2 = circle in the accent colour; 1 = selected
 uniform float uVex, uZmin, uPixels;
 out vec2 vLook;
 void main() {
@@ -287,7 +289,7 @@ void main() {
   vec4 p = projectionMatrix * modelViewMatrix * vec4(position.x, (bed - uZmin) * uVex / 1000.0, position.z, 1.0);
   p.z -= 0.004 * p.w;
   gl_Position = p;
-  gl_PointSize = uPixels * (look.x > 0.5 ? 18.0 : look.y > 0.5 ? 18.0 : 11.0);
+  gl_PointSize = uPixels * (look.x > 1.5 ? 14.0 : look.x > 0.5 ? 18.0 : look.y > 0.5 ? 18.0 : 11.0);
 }`;
 
 const POINT_FS = /* glsl */ `
@@ -298,11 +300,12 @@ out vec4 fragColor;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   // distance to the shape's edge: < 0 inside
-  float d = vLook.x > 0.5 ? max(abs(p.x) * 0.88 + p.y * -0.47 - 0.42, p.y - 0.8) : length(p) - 0.94;
+  bool triangle = vLook.x > 0.5 && vLook.x < 1.5;
+  float d = triangle ? max(abs(p.x) * 0.88 + p.y * -0.47 - 0.42, p.y - 0.8) : length(p) - 0.94;
   float px = fwidth(d);
   if (d > 0.0) discard;
-  float rim = vLook.y > 0.5 && vLook.x < 0.5 ? 0.42 : 0.24;
-  vec3 col = mix(uFill, vLook.y > 0.5 ? uSelected : uRim, smoothstep(-rim - px, -rim + px, d));
+  float rim = vLook.y > 0.5 && !triangle ? 0.42 : 0.24;
+  vec3 col = mix(vLook.x > 1.5 ? uSelected : uFill, vLook.y > 0.5 ? uSelected : uRim, smoothstep(-rim - px, -rim + px, d));
   col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col)); // linear to sRGB
   fragColor = vec4(col, smoothstep(0.0, -px, d));
 }`;
@@ -785,9 +788,17 @@ export class FlowScene {
     this.plan = { cx, cz, halfH: Math.max(hgt / 2, w / 2 / this.aspect) * margin };
     this.updateOrtho();
     const R = Math.max(w, hgt);
-    const relief = ((m.zmax - m.zmin) * this.vex) / 1000;
-    this.controls.target.set(cx, relief * 0.3, cz);
-    this.persp.position.set(cx + R * 0.45, relief + R * 0.6, cz + R * 0.85);
+    // heights inside the box: a small one can lie far below the summit
+    let [low, high] = [Infinity, -Infinity];
+    for (let a = 0; a <= 16; a++)
+      for (let b = 0; b <= 16; b++) {
+        const z = this.bedAt(box.west + ((box.east - box.west) * a) / 16, box.south + ((box.north - box.south) * b) / 16)?.z;
+        if (z !== undefined) [low, high] = [Math.min(low, z), Math.max(high, z)];
+      }
+    if (low > high) [low, high] = [m.zmin, m.zmax];
+    const [base, relief] = [((low - m.zmin) * this.vex) / 1000, ((high - low) * this.vex) / 1000];
+    this.controls.target.set(cx, base + relief * 0.3, cz);
+    this.persp.position.set(cx + R * 0.45, base + relief + R * 0.6, cz + R * 0.85);
     this.fogRange = [R * 1.6, R * 4];
     this.applyFog();
     this.controls.update();
@@ -1143,7 +1154,7 @@ export class FlowScene {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(shown.flatMap((p) => [(p.x - this.center.x) / 1000, 0, -(p.y - this.center.y) / 1000]), 3));
     g.setAttribute("bed", new THREE.Float32BufferAttribute(shown.map((p) => this.bedAt(p.x, p.y)?.z ?? m.zmin), 1));
-    g.setAttribute("look", new THREE.Float32BufferAttribute(shown.flatMap((p) => [p.kind === "apex" ? 1 : 0, p.selected ? 1 : 0]), 2));
+    g.setAttribute("look", new THREE.Float32BufferAttribute(shown.flatMap((p) => [["start", "apex", "place"].indexOf(p.kind), p.selected ? 1 : 0]), 2));
     this.pointCloud = new THREE.Points(g, new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: POINT_VS,
@@ -1256,6 +1267,7 @@ export class FlowScene {
       if (!len) continue;
       const steps = Math.max(2, Math.ceil(len / this.grid.dx));
       add(Array.from({ length: steps + 1 }, (_, k): [number, number] => [ax + (ex * k) / steps, ay + (ey * k) / steps]));
+      if (g.plain) continue;
       // arrow to the right of A to B: the direction that counts as positive
       const [rx, ry] = [ey / len, -ex / len];
       const size = Math.min(len * 0.3, span / 30);

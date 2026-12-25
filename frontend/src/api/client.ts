@@ -26,6 +26,8 @@ export type Lahar = S["LaharOut"];
 export type LaharSummary = S["LaharSummary"];
 export type DepositSource = S["DepositIn"];
 export type LaharPoints = S["LaharPointsOut"];
+export type LaharSection = S["LaharSectionOut"];
+export type SectionLine = S["SectionLineOut"];
 export type JobStatus = Simulation["status"];
 export type Artifact =
   | "max_depth.tif"
@@ -219,6 +221,9 @@ export const api = {
   cancelLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   /** Newest first; at most 200 at a time. */
   listLahars: (limit: number, offset = 0) => request<S["LaharPage"]>(`/lahars?limit=${limit}&offset=${offset}`),
+  /** The cross-section nearest to a place, or at a distance along the channel of `point`. */
+  laharSection: (id: string, at: { point?: string; lon?: number; lat?: number; distance_km?: number }, signal?: AbortSignal) =>
+    request<LaharSection>(`/lahars/${encodeURIComponent(id)}/section?${new URLSearchParams(Object.entries(at).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`, { signal }),
   duplicateLahar: (id: string) => request<S["LaharCreated"]>(`/lahars/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
   deleteLahar: (id: string) => request<void>(`/lahars/${encodeURIComponent(id)}`, { method: "DELETE" }),
   laharResultUrl: (id: string, maxCells = 1024) => `${API_BASE}/lahars/${encodeURIComponent(id)}/result?max_cells=${maxCells}`,

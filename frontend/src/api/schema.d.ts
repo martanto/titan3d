@@ -566,6 +566,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/{job_id}/section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cross-section of the valley
+         * @description Ground and level of every volume on the lines that LaharZ fills at one place.
+         *
+         *     The level only sets the width of the zone: it is not a forecast of the depth.
+         */
+        get: operations["get_lahar_section_api_v1_lahars__job_id__section_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lahars/{job_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -1648,6 +1670,60 @@ export interface components {
             uncertainty?: components["schemas"]["UncertaintyIn"] | null;
         };
         /**
+         * LaharSectionOut
+         * @description Cross-sections of the valley at one cell of a lahar's channel.
+         */
+        LaharSectionOut: {
+            /**
+             * Point
+             * @description Starting point of the lahars
+             */
+            point: string;
+            /**
+             * Points
+             * @description All starting points whose lahars pass here
+             */
+            points: string[];
+            /**
+             * Distance Km
+             * @description Distance along the channel from point
+             */
+            distance_km: number;
+            /**
+             * Length Km
+             * @description Channel length of the longest lahar
+             */
+            length_km: number;
+            /** Lon */
+            lon: number;
+            /** Lat */
+            lat: number;
+            /**
+             * X
+             * @description Place in the CRS of the grid [m]
+             */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Elevation M
+             * @description Ground in the channel
+             */
+            elevation_m: number;
+            /**
+             * Moved M
+             * @description Distance from the place that the request gave, or null
+             */
+            moved_m: number | null;
+            /**
+             * Lines
+             * @description The line across comes first, if LaharZ fills it
+             */
+            lines: components["schemas"]["SectionLineOut"][];
+            /** Note */
+            note: string;
+        };
+        /**
          * LaharSummary
          * @description A lahar run in the list; get the run itself for its settings and files.
          */
@@ -2436,6 +2512,94 @@ export interface components {
              * @default 2
              */
             output_every: number;
+        };
+        /**
+         * SectionLevelOut
+         * @description How far one lahar fills a line across its channel.
+         */
+        SectionLevelOut: {
+            /** Volume M3 */
+            volume_m3: number;
+            /**
+             * Fraction
+             * @description Share of the deposit, or null
+             */
+            fraction: number | null;
+            /**
+             * Status
+             * @description filled: up to its limit; edge: the terrain ended first; area: the lahar had covered all its area; before: it ended upstream, so the numbers are null
+             * @enum {string}
+             */
+            status: "filled" | "edge" | "area" | "before";
+            /**
+             * Level M
+             * @description Height of the level [m a.s.l.]; not a forecast of the flow depth
+             */
+            level_m: number | null;
+            /**
+             * From M
+             * @description Left end of the filled ground [m]
+             */
+            from_m: number | null;
+            /**
+             * To M
+             * @description Right end of the filled ground [m]
+             */
+            to_m: number | null;
+            /** Width M */
+            width_m: number | null;
+            /**
+             * Area M2
+             * @description Cross-section up to the level
+             */
+            area_m2: number | null;
+            /**
+             * Limit M2
+             * @description c1 V^(2/3), at which the level stops rising
+             */
+            limit_m2: number;
+        };
+        /**
+         * SectionLineOut
+         * @description Ground along one of the lines that LaharZ fills, and the levels on it.
+         */
+        SectionLineOut: {
+            /**
+             * Name
+             * @description From the left to the right end
+             * @enum {string}
+             */
+            name: "north-south" | "west-east" | "southwest-northeast" | "northwest-southeast";
+            /**
+             * Across
+             * @description Whether it lies across the channel
+             */
+            across: boolean;
+            /**
+             * Spacing M
+             * @description Distance between two values
+             */
+            spacing_m: number;
+            /**
+             * Ends
+             * @description [x, y] of both ends [m]
+             */
+            ends: number[][];
+            /**
+             * Distance M
+             * @description From the channel, negative to the left
+             */
+            distance_m: number[];
+            /**
+             * Elevation M
+             * @description Ground; null in a gap
+             */
+            elevation_m: (number | null)[];
+            /**
+             * Levels
+             * @description Smallest volume first
+             */
+            levels: components["schemas"]["SectionLevelOut"][];
         };
         /**
          * ServiceItem
@@ -4096,6 +4260,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_lahar_section_api_v1_lahars__job_id__section_get: {
+        parameters: {
+            query?: {
+                /** @description Starting point; with lon and lat, by default any */
+                point?: string | null;
+                /** @description The nearest channel cell is used */
+                lon?: number | null;
+                lat?: number | null;
+                /** @description Along the channel from point, instead of a place */
+                distance_km?: number | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaharSectionOut"];
+                };
+            };
+            /** @description Lahar not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not completed, or calculated before version 1.3.0 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such starting point, or not one place */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
