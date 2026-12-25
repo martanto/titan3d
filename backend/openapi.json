@@ -1463,6 +1463,126 @@
         }
       }
     },
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Lahar and simulation on one map (gzipped JSON)",
+        "description": "Largest depth of a simulation on the grid of a lahar, and the areas that only\nthe flow, only the lahar and both cover. The first request takes the longest.",
+        "operationId": "get_combined_api_v1_lahars__job_id__combined__simulation_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Simulation Id"
+            }
+          },
+          {
+            "name": "max_cells",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1600,
+              "minimum": 128,
+              "description": "Detail: max cells per side",
+              "default": 640,
+              "title": "Max Cells"
+            },
+            "description": "Detail: max cells per side"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "Lahar or simulation not found"
+          },
+          "409": {
+            "description": "Lahar or simulation not completed"
+          },
+          "422": {
+            "description": "The flow did not reach the area of the lahar"
+          }
+        }
+      }
+    },
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}": {
+      "get": {
+        "tags": [
+          "lahars"
+        ],
+        "summary": "Download the map of a lahar and a simulation",
+        "description": "The combined map for GIS and Google Earth, or its areas.",
+        "operationId": "get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "simulation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Simulation Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "combined.tif",
+                "combined.geojson",
+                "combined.kml",
+                "combined.json"
+              ],
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Lahar or simulation not found"
+          },
+          "409": {
+            "description": "Lahar or simulation not completed"
+          },
+          "422": {
+            "description": "The flow did not reach the area of the lahar"
+          }
+        }
+      }
+    },
     "/api/v1/scenarios/default": {
       "get": {
         "tags": [

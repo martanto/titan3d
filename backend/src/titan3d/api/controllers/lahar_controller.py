@@ -6,6 +6,7 @@ import uuid
 import shutil
 import threading
 from pathlib import Path
+from functools import partial
 
 from pydantic import ValidationError
 
@@ -32,6 +33,11 @@ from titan3d.api.workers.lahar_runner import (
     build_lahar_bundle,
 )
 from titan3d.api.workers.lahar_preview import preview_lahar
+from titan3d.api.workers.lahar_combined import (
+    COMBINED_FILES,
+    build_combined,
+    build_combined_bundle,
+)
 from titan3d.api.controllers.dem_controller import DemController
 from titan3d.api.controllers.job_controller import JobController
 
@@ -60,6 +66,7 @@ class LaharController(JobController):
     def __init__(self, settings: Settings, dems: DemController, dispatcher: Dispatcher):
         super().__init__(settings, dems, dispatcher)
         self._previewing = threading.Lock()
+        self._combining = threading.Lock()
 
     # ------------------------------------------------------------ mapping
     @staticmethod
@@ -165,17 +172,21 @@ class LaharController(JobController):
         """Result of the Titan3D run that feeds a lahar."""
         if req.source is None:
             return None
-        rec = self.repo.get(req.source.simulation_id)
-        if rec is None or rec.kind != "flow":
-            raise NotFound(f"Simulation '{req.source.simulation_id}' not found.")
-        if rec.status != "completed":
-            raise Conflict(
-                f"Simulation is {rec.status}; only a completed one can feed a lahar."
-            )
+        self._check_simulation(req.source.simulation_id)
         try:
-            return read_flow(self.run_dir(rec.id))
+            return read_flow(self.run_dir(req.source.simulation_id))
         except LaharError as exc:
             raise Unprocessable(str(exc)) from exc
+
+    def _check_simulation(self, simulation_id: str) -> None:
+        """Only a completed Titan3D run has a result to use."""
+        rec = self.repo.get(simulation_id)
+        if rec is None or rec.kind != "flow":
+            raise NotFound(f"Simulation '{simulation_id}' not found.")
+        if rec.status != "completed":
+            raise Conflict(
+                f"Simulation is {rec.status}; only a completed one has a result to use."
+            )
 
     def preview(self, req: LaharPreviewRequest, max_cells: int) -> bytes:
         """Gzipped bundle with the streams and starting points of a request.
@@ -252,3 +263,34 @@ class LaharController(JobController):
     def result_path(self, job_id: str, max_cells: int) -> Path:
         """Viewer bundle of a completed lahar (built on demand per detail level)."""
         return build_lahar_bundle(self.completed_dir(job_id), max_cells)
+
+    def _combined_dir(self, job_id: str, simulation_id: str) -> Path:
+        """Files of the map with a Titan3D run; the caller holds ``_combining``."""
+        folder = self.completed_dir(job_id)
+        source = self.request_of(self.record(job_id)).source
+        # The lahar has its own copy of the run that feeds it, which may be deleted
+        kept = folder / FLOW_FILE
+        own = source is not None and source.simulation_id == simulation_id
+        if own and kept.exists():
+            read = partial(FlowResult.load, kept)
+        else:
+            self._check_simulation(simulation_id)
+            read = partial(read_flow, self.run_dir(simulation_id))
+        try:
+            return build_combined(folder, simulation_id, read)
+        except LaharError as exc:
+            raise Unprocessable(str(exc)) from exc
+
+    def combined_path(self, job_id: str, simulation_id: str, max_cells: int) -> Path:
+        """Viewer bundle of a lahar together with a Titan3D run."""
+        with self._combining:  # a large grid needs much memory: one at a time
+            folder = self._combined_dir(job_id, simulation_id)
+            return build_combined_bundle(folder, max_cells)
+
+    def combined_file(
+        self, job_id: str, simulation_id: str, name: str
+    ) -> tuple[Path, str]:
+        """Path and media type of a file of that map."""
+        with self._combining:
+            folder = self._combined_dir(job_id, simulation_id)
+        return folder / name, COMBINED_FILES[name]

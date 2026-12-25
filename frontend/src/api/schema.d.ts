@@ -521,6 +521,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lahar and simulation on one map (gzipped JSON)
+         * @description Largest depth of a simulation on the grid of a lahar, and the areas that only
+         *     the flow, only the lahar and both cover. The first request takes the longest.
+         */
+        get: operations["get_combined_api_v1_lahars__job_id__combined__simulation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the map of a lahar and a simulation
+         * @description The combined map for GIS and Google Earth, or its areas.
+         */
+        get: operations["get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenarios/default": {
         parameters: {
             query?: never;
@@ -3770,6 +3811,96 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_combined_api_v1_lahars__job_id__combined__simulation_id__get: {
+        parameters: {
+            query?: {
+                /** @description Detail: max cells per side */
+                max_cells?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Lahar or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The flow did not reach the area of the lahar */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_combined_file_api_v1_lahars__job_id__combined__simulation_id__files__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                simulation_id: string;
+                name: "combined.tif" | "combined.geojson" | "combined.kml" | "combined.json";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lahar or simulation not completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The flow did not reach the area of the lahar */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

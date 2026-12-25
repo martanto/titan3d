@@ -150,3 +150,49 @@ def get_lahar_artifact(
     """Zones, starting points, energy cone, streams, settings, summary or log."""
     path, media = lahars.artifact_path(job_id, name)
     return FileResponse(path, media_type=media, filename=f"{job_id}_{name}")
+
+
+COMBINED_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "Lahar or simulation not found"},
+    409: {"description": "Lahar or simulation not completed"},
+    422: {"description": "The flow did not reach the area of the lahar"},
+}
+
+
+@router.get(
+    "/{job_id}/combined/{simulation_id}",
+    summary="Lahar and simulation on one map (gzipped JSON)",
+    response_class=FileResponse,
+    responses=BUNDLE | COMBINED_RESPONSES,
+)
+def get_combined(
+    job_id: str, simulation_id: str, lahars: LaharsDep, max_cells: MaxCells = 640
+) -> FileResponse:
+    """Largest depth of a simulation on the grid of a lahar, and the areas that only
+    the flow, only the lahar and both cover. The first request takes the longest."""
+    return FileResponse(
+        lahars.combined_path(job_id, simulation_id, max_cells),
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip"},
+    )
+
+
+CombinedFile = Literal[
+    "combined.tif", "combined.geojson", "combined.kml", "combined.json"
+]
+
+
+@router.get(
+    "/{job_id}/combined/{simulation_id}/files/{name}",
+    summary="Download the map of a lahar and a simulation",
+    response_class=FileResponse,
+    responses=COMBINED_RESPONSES,
+)
+def get_combined_file(
+    job_id: str, simulation_id: str, name: CombinedFile, lahars: LaharsDep
+) -> FileResponse:
+    """The combined map for GIS and Google Earth, or its areas."""
+    path, media = lahars.combined_file(job_id, simulation_id, name)
+    return FileResponse(
+        path, media_type=media, filename=f"{job_id}_{simulation_id}_{name}"
+    )

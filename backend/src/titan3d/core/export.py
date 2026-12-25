@@ -16,7 +16,7 @@ import zlib
 import base64
 from typing import Any
 from pathlib import Path
-from collections.abc import Callable, Sequence
+from collections.abc import Mapping, Callable, Sequence
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -190,16 +190,20 @@ def write_json_gz(path: Path, data: dict[str, Any]) -> None:
 
 def write_geotiff(
     path: Path,
-    arr: FloatArray,
+    arr: FloatArray | Mapping[str, FloatArray],
     grid: Grid,
     nodata: float | None = None,
     *,
     tags: dict[str, str] | None = None,
 ) -> None:
-    """Write a single-band float32 GeoTIFF in the grid's CRS (north-up)."""
+    """Write a float32 GeoTIFF in the grid's CRS (north-up).
+
+    ``arr`` is one band, or several by description.
+    """
     import rasterio
     from rasterio.transform import from_origin
 
+    bands = arr if isinstance(arr, Mapping) else {"": arr}
     w, _, _, n = grid.bounds
     with rasterio.open(
         path,
@@ -207,7 +211,7 @@ def write_geotiff(
         driver="GTiff",
         height=grid.ny,
         width=grid.nx,
-        count=1,
+        count=len(bands),
         dtype="float32",
         crs=grid.crs,
         nodata=nodata,
@@ -217,7 +221,10 @@ def write_geotiff(
         blockxsize=256,
         blockysize=256,
     ) as dst:
-        dst.write(np.ascontiguousarray(arr[::-1].astype(np.float32)), 1)
+        for k, (description, band) in enumerate(bands.items(), 1):
+            dst.write(np.ascontiguousarray(band[::-1].astype(np.float32)), k)
+            if description:
+                dst.set_band_description(k, description)
         if tags:
             dst.update_tags(**tags)
 

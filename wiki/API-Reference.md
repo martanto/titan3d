@@ -76,6 +76,8 @@ The examples are real responses from Titan3D 1.0.0 and 1.1.0, with long parts sh
 | `GET` | `/lahars/{job_id}` | [Get a lahar](#get-a-lahar) |
 | `GET` | `/lahars/{job_id}/result` | [Get the zones](#get-the-zones) |
 | `GET` | `/lahars/{job_id}/files/{name}` | [Download a lahar file](#download-a-lahar-file) |
+| `GET` | `/lahars/{job_id}/combined/{simulation_id}` | [Combine a lahar with a simulation](#combine-a-lahar-with-a-simulation) |
+| `GET` | `/lahars/{job_id}/combined/{simulation_id}/files/{name}` | [Download a combined map](#download-a-combined-map) |
 | `POST` | `/lahars/{job_id}/cancel` | [Cancel a lahar](#cancel-a-lahar) |
 | `POST` | `/lahars/{job_id}/duplicate` | [Run a lahar again](#run-a-lahar-again) |
 | `DELETE` | `/lahars/{job_id}` | [Delete a lahar](#delete-a-lahar) |
@@ -2001,6 +2003,105 @@ curl -H "Authorization: Bearer $TOKEN" -o zones.tif http://127.0.0.1:8000/api/v1
 | 404 | The lahar does not exist, or it has no such file |
 | 422 | `name` is not in the list |
 
+### Combine a lahar with a simulation
+
+```http
+GET /api/v1/lahars/{job_id}/combined/{simulation_id}
+```
+
+Shows a completed lahar and a completed simulation on one map, with the areas that only the flow, only the lahar and both cover. The simulation need not feed the lahar, and it can use another DEM, but its flow must reach the area of the lahar. The flow covers a cell where its largest depth is more than 0.1 m; the lahar covers a cell that any of its zones reaches.
+
+**The two areas come from different methods.** Read them side by side, not as one hazard zone. A small overlap is normal: lahars start where streams leave the energy cone or the flow, so `flow_only` does not mean that a place is safe from lahars.
+
+The first request for a pair takes the longest: about 5 seconds for 13 million cells. The server keeps the map until you [clear the caches](#clear-the-caches). If the simulation feeds the lahar, the map still works after you delete the simulation.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `simulation_id` | path | string | **required** | `id` of the simulation |
+| `max_cells` | query | integer, 128–1600 | `640` | Most cells per side. Larger grids are thinned out |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/combined/7f5416a51f5b"
+```
+
+**Response `200`**
+
+```json
+{
+  "meta": {
+    "lahar": {"id": "3c60dbb839c6", "title": "Semeru link", "dem": "Semeru"},
+    "simulation": {"id": "7f5416a51f5b", "title": "Semeru collapse", "dem": "Semeru", "time_s": 600.0},
+    "feeds_lahar": true,
+    "threshold_m": 0.1,
+    "areas": {"flow_only_km2": 12.7917, "lahar_only_km2": 7.9397, "both_km2": 0.0176},
+    "areas_by_size": [
+      {"fraction": 0.1, "flow_only_km2": 12.8023, "lahar_only_km2": 3.0251, "both_km2": 0.007}
+    ],
+    "warnings": [],
+    "note": "The areas come from different methods. …",
+    "nx": 605,
+    "ny": 605,
+    "stride": 6,
+    "hmax": 60.14
+  },
+  "depth": "eJzt…",
+  "classes": "eJzt…"
+}
+```
+
+| Field | Description |
+|---|---|
+| `meta.feeds_lahar` | Whether the deposit of this simulation feeds the lahar |
+| `meta.areas` | Areas [km²] for all lahars together |
+| `meta.areas_by_size[]` | The same for the lahars of one `volume_m3`, or of one `fraction` when a [source](#source) feeds them |
+| `meta.hmax` | Largest depth of the flow in this area [m] |
+| `depth` | Largest depth of the flow during the simulation, 8-bit: `hmax × (value / 255)²` |
+| `classes` | 8-bit: 0 none, 1 flow only, 2 lahar only, 3 both. A thinned cell shows the highest class in it, so measure areas in the files, not here |
+
+With the same `max_cells`, both grids have the cells of [the zones](#get-the-zones), which also have the terrain. See [Decode grids](#decode-grids).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| 404 | The lahar or the simulation does not exist |
+| 409 | The lahar or the simulation is not completed |
+| 422 | The flow did not reach the area of the lahar, or the files of the simulation cannot be used |
+
+### Download a combined map
+
+```http
+GET /api/v1/lahars/{job_id}/combined/{simulation_id}/files/{name}
+```
+
+The [combined map](#combine-a-lahar-with-a-simulation) at full resolution. The server makes the files on the first request.
+
+| Parameter | In | Type | Default | Description |
+|---|---|---|---|---|
+| `job_id` | path | string | **required** | `id` of the lahar |
+| `simulation_id` | path | string | **required** | `id` of the simulation |
+| `name` | path | string | **required** | One of the names below |
+
+**Request example**
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o combined.tif http://127.0.0.1:8000/api/v1/lahars/3c60dbb839c6/combined/7f5416a51f5b/files/combined.tif
+```
+
+| Name | Content |
+|---|---|
+| `combined.tif` | Three bands on the grid of the lahar: class (1 flow only, 2 lahar only, 3 both), largest depth of the flow [m], and the band of `zones.tif`; 0 for none |
+| `combined.geojson` | One outline for each class, with its area |
+| `combined.kml` | The same outlines for Google Earth |
+| `combined.json` | `meta` of the combined map, without the display grids |
+
+**Response `200`**: the file
+
+**Errors**: as for [Combine a lahar with a simulation](#combine-a-lahar-with-a-simulation); also 422 when `name` is not in the list
+
 ### Cancel a lahar
 
 ```http
@@ -2231,7 +2332,7 @@ curl -H "Authorization: Bearer $TOKEN" --compressed "http://127.0.0.1:8000/api/v
 POST /api/v1/system/caches/clear
 ```
 
-Deletes terrain previews, streams found for lahar previews, and result grids. They are made again when needed. Runs and DEMs are not affected.
+Deletes terrain previews, streams found for lahar previews, combined maps, and result grids. They are made again when needed. Runs and DEMs are not affected.
 
 **Request:** no parameters.
 

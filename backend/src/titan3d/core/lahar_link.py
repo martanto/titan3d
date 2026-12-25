@@ -11,7 +11,7 @@ from dataclasses import replace, dataclass
 from collections.abc import Sequence
 
 import numpy as np
-from rasterio.warp import reproject, transform_bounds
+from rasterio.warp import reproject, transform, transform_bounds
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 
@@ -194,6 +194,28 @@ def _resample(
     if j.start < j.stop and i.start < i.stop:
         out[j, i] = part[j.start - j0 : j.stop - j0, i.start - i0 : i.stop - i0]
     return out, float(part.sum())
+
+
+def link_depth(flow: FlowResult, grid: Grid) -> FloatArray:
+    """Largest depth of a Titan3D run on the grid of a lahar [m]; 0 where it never was.
+
+    Unlike :func:`link_flow`, it needs no deposit in the area, and it takes the nearest
+    cell: a smooth surface would make the area that the flow covered 1 to 2% larger.
+    """
+    return _resample(flow.h_max, flow, grid, Resampling.nearest)[0]
+
+
+def share_outside(flow: FlowResult, grid: Grid) -> float:
+    """Share of the area that the Titan3D flow covered outside the grid of a lahar."""
+    j, i = np.nonzero(flow.h_max > FOOTPRINT_DEPTH)
+    if not j.size:
+        return 0.0
+    x, y = flow.x0 + i * flow.dx, flow.y0 + j * flow.dx
+    if flow.crs != grid.crs:
+        x, y = map(np.asarray, transform(flow.crs, grid.crs, x, y))
+    west, south, east, north = grid.bounds
+    inside = (x >= west) & (x <= east) & (y >= south) & (y <= north)
+    return 1 - float(inside.mean())
 
 
 def link_flow(flow: FlowResult, grid: Grid) -> LinkedDeposit:
