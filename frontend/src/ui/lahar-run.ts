@@ -1,34 +1,31 @@
-// A submitted lahar: its progress, then its files.
-import { ApiError, api, type Lahar, type LaharArtifact } from "../api/client";
+// A submitted lahar: its progress, then its results.
+import { ApiError, api, type Lahar } from "../api/client";
 import { lastLahar } from "../app/lahar";
-import { h, icon } from "./dom";
+import { h } from "./dom";
 import { dateTime, duration, num } from "./format";
+import { laharFiles, mountLaharResults } from "./lahar-results";
+import { editLaharAsNew, runLaharAgain } from "./run-actions";
 import type { Stage } from "./stage";
 import { domainBox, ensurePreview, terrainCaption, terrainProbe } from "./terrain";
-
-const FILES: [LaharArtifact, string][] = [
-  ["zones.tif", "Zones, GeoTIFF"],
-  ["zones.geojson", "Zones, GeoJSON"],
-  ["zones.kml", "Zones, KML"],
-  ["points.geojson", "Starting points, GeoJSON"],
-  ["proximal_zone.geojson", "Energy cone, GeoJSON"],
-  ["streams.tif", "Streams, GeoTIFF"],
-  ["summary.json", "Summary, JSON"],
-  ["lahar.yaml", "Settings, YAML"],
-  ["run.log", "Log"],
-];
 
 export function mountLaharRun(stage: Stage, panel: HTMLElement, id: string): () => void {
   let disposed = false;
   let timer = 0;
+  let results: (() => void) | null = null;
+  const ctrl = new AbortController(); // ends the progress view
 
   function render(job: Lahar): void {
+    if (job.status === "completed") {
+      ctrl.abort();
+      stage.hideMessage();
+      results ??= mountLaharResults(stage, panel, job);
+      return;
+    }
     const active = job.status === "queued" || job.status === "running";
     const pct = Math.round(job.progress.fraction * 100);
-    stage.setBadges([{ text: active ? (job.status === "queued" ? "Waiting in the queue" : `Lahar running, ${pct} %`) : `Lahar ${job.status}`, warn: !active && job.status !== "completed" }]);
+    stage.setBadges([{ text: active ? (job.status === "queued" ? "Waiting in the queue" : `Lahar running, ${pct} %`) : `Lahar ${job.status}`, warn: !active }]);
     const cancel = h("button", { type: "button", class: "btn danger", "data-focus-key": "cancel", disabled: job.cancel_requested,
       onclick: async () => { cancel.disabled = true; render(await api.cancelLahar(id)); } }, job.cancel_requested ? "Stopping…" : "Cancel lahar");
-    const files = FILES.filter(([name]) => job.artifacts?.includes(name));
     const focused = document.activeElement?.getAttribute("data-focus-key");
     panel.replaceChildren(
       h("div", { class: "panel-head" }, h("h1", {}, job.name), h("span", { class: "sub" }, h("span", { class: `status ${job.status}` }, job.status), ` Submitted ${dateTime(job.created_at)}`)),
@@ -41,12 +38,12 @@ export function mountLaharRun(stage: Stage, panel: HTMLElement, id: string): () 
           h("p", { class: "note" }, job.cancel_requested ? "The lahar stops when the current step ends." : "You can close this page: the lahar continues on the server."),
           h("div", {}, cancel)) : null,
         job.error ? h("section", { class: "section" }, h("div", { class: "alert", role: "alert" }, h("strong", {}, "Error: "), job.error)) : null,
-        files.length && !active ? h("section", { class: "section" },
-          h("h2", {}, "Files"),
-          h("ul", { class: "list" }, files.map(([name, text]) => h("li", {}, h("a", { class: "option", href: api.laharFileUrl(id, name) }, icon("download"), h("span", { class: "name" }, text)))))) : null,
+        !active ? h("section", { class: "section" },
+          h("div", { class: "flex flex-wrap gap-2" }, runLaharAgain(id), editLaharAsNew(job))) : null,
+        job.artifacts?.length && !active ? h("section", { class: "section" }, h("h2", {}, "Files"), laharFiles(job)) : null,
         h("section", { class: "section" },
           h("dl", { class: "params" },
-            h("dt", {}, "Grid"), h("dd", {}, job.grid ? `${num(job.grid.nx)} × ${num(job.grid.ny)}, ${num(job.grid.dx, 1)} m` : "being prepared"),
+            h("dt", {}, "Grid"), h("dd", {}, job.grid ? `${num(job.grid.nx)} × ${num(job.grid.ny)}, ${num(job.grid.dx, 1)} m` : active ? "being prepared" : "not prepared"),
             h("dt", {}, "Lahar id"), h("dd", {}, id)),
           h("div", {}, h("a", { class: "btn", href: "#/lahar" }, "Back to the settings")))));
     if (focused) panel.querySelector<HTMLElement>(`[data-focus-key="${focused}"]`)?.focus({ preventScroll: true });
@@ -71,8 +68,9 @@ export function mountLaharRun(stage: Stage, panel: HTMLElement, id: string): () 
       lastLahar.set(id);
       render(job);
       if (job.status === "queued" || job.status === "running") timer = window.setTimeout(() => void poll(), 1000);
-      const p = await ensurePreview(stage, job.dem_id);
-      if (disposed) return;
+      if (job.status === "completed") return;
+      const p = await ensurePreview(stage, job.dem_id, ctrl.signal);
+      if (disposed || ctrl.signal.aborted) return;
       const box = domainBox(job.request, p.meta.crs ?? "EPSG:32749");
       stage.scene.setMarkers([], box);
       stage.scene.focus(box);
@@ -80,7 +78,7 @@ export function mountLaharRun(stage: Stage, panel: HTMLElement, id: string): () 
       stage.setTerrainLabel(`Terrain: ${p.meta.name}`);
       stage.setCaption(`${terrainCaption(p, stage.scene.surface)} Dashed box: area of lahar ${id}.`, "Lahar.");
     } catch (e) {
-      if (disposed) return;
+      if (disposed || ctrl.signal.aborted) return;
       panel.replaceChildren(
         h("div", { class: "panel-head" }, h("h1", {}, e instanceof ApiError && e.status === 404 ? "Lahar not found" : "Cannot open this lahar")),
         h("div", { class: "panel-body" }, h("section", { class: "section" }, h("p", { class: "note" }, (e as Error).message), h("div", {}, h("a", { class: "btn", href: "#/lahar" }, "New lahar")))));
@@ -93,7 +91,9 @@ export function mountLaharRun(stage: Stage, panel: HTMLElement, id: string): () 
 
   return () => {
     disposed = true;
+    ctrl.abort();
     clearTimeout(timer);
+    results?.();
     stage.setProbe(undefined);
   };
 }

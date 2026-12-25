@@ -1,6 +1,6 @@
 // Decoding of the quantised, zlib-compressed bundles produced by
 // backend/src/titan3d/core/export.py (viewer_bundle / terrain_preview).
-import { call } from "../api/client";
+import { call, type LaharRequest } from "../api/client";
 
 export interface SourceMeta {
   kind: "pile" | "flux";
@@ -243,6 +243,63 @@ export async function decodeLaharArea(raw: RawLaharArea): Promise<LaharArea> {
     decodeTerrain(raw.terrain, raw.meta), inflate(raw.streams), raw.proximal ? inflate(raw.proximal) : null,
   ]);
   return { meta: raw.meta, bed, streams, proximal };
+}
+
+/** The zone of one volume from one starting point. */
+export interface LaharFlow {
+  point: string;
+  volume_m3: number;
+  area_km2: number;
+  area_limit_km2: number;
+  section_limit_m2: number;
+  length_km: number;
+  stop: "area" | "sea" | "edge";
+  /** Cross-sections that met the edge of the terrain. */
+  cut_sections: number;
+  complete: boolean;
+}
+
+/** The summary of a finished lahar, on the grid of the map. */
+export interface LaharResultMeta extends GridMeta {
+  title: string;
+  dem: string;
+  /** The grid of the calculation; the map shows it with cells `stride` times larger. */
+  grid: { nx: number; ny: number; dx: number };
+  stride: number;
+  flow_type: LaharRequest["flow_type"];
+  c1: number;
+  c2: number;
+  diagonal: LaharRequest["diagonal"];
+  flow_directions: LaharRequest["flow_directions"];
+  /** Smallest first. Ground that several lahars cover counts once. */
+  volumes: { volume_m3: number; area_km2: number }[];
+  energy_cone: { hl: number; area_km2: number; apex_lon: number; apex_lat: number } | null;
+  points: LaharPoint[];
+  flows: LaharFlow[];
+  complete: number;
+  warnings: string[];
+  provenance: Record<string, unknown>;
+}
+
+/** Terrain, streams, energy cone and zones of a finished lahar. */
+export interface LaharResult extends Terrain {
+  meta: LaharResultMeta;
+  streams: Uint8Array;
+  proximal: Uint8Array | null;
+  /** Cells of each of `meta.flows`, in ascending order. A cell counts when any part of it is covered. */
+  flows: Uint32Array[];
+}
+
+export async function loadLaharResult(url: string, signal?: AbortSignal): Promise<LaharResult> {
+  const raw = await fetchJson<Omit<RawLaharArea, "meta"> & { meta: LaharResultMeta; flows: string[] }>(url, signal);
+  const [bed, streams, proximal, flows] = await Promise.all([
+    decodeTerrain(raw.terrain, raw.meta), inflate(raw.streams), raw.proximal ? inflate(raw.proximal) : null,
+    Promise.all(raw.flows.map(async (f) => {
+      const bytes = await inflate(f);
+      return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    })),
+  ]);
+  return { meta: raw.meta, bed, streams, proximal, flows };
 }
 
 interface RawResult {

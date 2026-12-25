@@ -132,11 +132,32 @@ The **Lahar** tab maps the area that lahars of given volumes can cover, after [L
 4. **Find streams.** Shows the streams, the cone and the starting points before you run. The first search of an area can take up to a minute. After that, the map follows changes of the cone, the points and the stream threshold within seconds.
 5. **Volumes.** Choose the flow type and 1 to 6 volumes (`1e6`, `500 000`). The table shows the limits of each volume: the cross-section that it fills and the area that it covers.
 6. **Method.** Choose how sections cross diagonal channels and where water runs, and set the sea level and the level step. The defaults suit most cases; **As in LaharZ 2.1.4** is for comparison with the original program.
-7. **Run lahar.** The page shows the progress, then the files to download: zones as GeoTIFF, GeoJSON and KML, starting points, cone, streams, summary, settings and log. You can close it: **Last run** at the top of the Lahar tab opens it again. **Cancel lahar** takes effect when the current step ends.
+7. **Run lahar.** The page shows the progress, then the [results](#lahar-results). You can close it: **Last run** at the top of the Lahar tab opens it again, and **Runs** lists every lahar. **Cancel lahar** takes effect when the current step ends.
 
 Read the warnings under the starting points. The most common one says that the cone reaches the edge of the area, so starting points may be missing. Use a larger area or a higher H/L.
 
 The browser keeps your draft between visits.
+
+### Lahar results
+
+The map shows the zones of all volumes at once. **The colour gives the smallest volume that covers the ground**, darkest for the smallest. Point at the map to read that volume and the starting points that reach the place.
+
+- **Before you use these zones** lists the warnings of this lahar. A zone that is cut off by the edge of the terrain is too small: use a larger area or DEM.
+- **Zones** gives the area of each volume. Clear a volume to hide it. **Starting at** shows the lahars of one point and frames them on the map.
+- **Length and end** lists the lahars, longest first. Select a point to show only its lahars. **Ends at** says why a lahar stopped:
+
+  | Ends at | Meaning |
+  |---|---|
+  | Full area | It covered the area of its volume |
+  | Sea | It reached the sea level |
+  | Terrain edge | It left the terrain, so its zone is too short |
+  | Side cut off | Part of its width lies outside the terrain |
+
+- **Files** has the zones as GeoTIFF, GeoJSON and KML, the starting points, cone, streams, summary, settings and log.
+- **Display** adds the streams, hides the cone or the points, and sets the vertical exaggeration and the map detail. The map uses larger cells than the calculation, and colours a cell when any part of it is covered. The numbers and files use the full grid.
+- **Export figure** saves the map with its key and caption. Hidden volumes and the chosen point apply to the figure, and its caption says so.
+
+With several starting points, the area of a volume counts shared ground once. It is not the area of a single event.
 
 ## Runs, presenter mode and themes
 

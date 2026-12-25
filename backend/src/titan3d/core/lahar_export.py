@@ -22,8 +22,8 @@ AREA_ONLY = (
     "Area that each volume covers, after LaharZ. It has no depth, speed or arrival "
     "time, and it is not an official hazard map."
 )
-COLOURS = ("#7f0000", "#b30000", "#d7301f", "#ef6548", "#fc8d59", "#fdbb84")
-"""Zone colours, smallest volume first."""
+COLOURS = ("#26003d", "#520b73", "#7d1f9c", "#a63dbb", "#ca64cf", "#e592e3")
+"""Zone colours, smallest volume first: ``--zone-1`` to ``--zone-6`` of the web app."""
 
 
 def volume_label(volume: float) -> str:

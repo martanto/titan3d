@@ -13,6 +13,8 @@ type EnergyCone = NonNullable<LaharRequest["energy_cone"]>;
 type Domain = NonNullable<LaharRequest["domain"]>;
 export type FlowType = LaharRequest["flow_type"];
 
+export const FLOW_NAMES: Record<FlowType, string> = { lahar: "Lahar", debris: "Debris flow", pyroclastic: "Pyroclastic flow", custom: "Custom" };
+
 /** c1 (cross-section) and c2 (planimetric area) of each flow type, as on the server. */
 export const COEFFICIENTS: Record<Exclude<FlowType, "custom">, [number, number]> = {
   lahar: [0.05, 200],
@@ -70,6 +72,7 @@ export function saveDraft(d: LaharDraft): void {
 export const lastLahar = {
   get: () => localStorage.getItem(LAST_KEY),
   set: (id: string) => localStorage.setItem(LAST_KEY, id),
+  forget: (id: string) => { if (localStorage.getItem(LAST_KEY) === id) localStorage.removeItem(LAST_KEY); },
 };
 
 /** Whether a place lies on the terrain. */
@@ -90,6 +93,24 @@ export function toRequest(d: LaharDraft): LaharRequest {
     points: start === "points" ? points : [],
     c1: custom ? d.c1 : null,
     c2: custom ? d.c2 : null,
+  };
+}
+
+/** The settings of a saved lahar as a draft, or null when they name no place. */
+export function toDraft(r: LaharRequest): LaharDraft | null {
+  const { schema_version: _, energy_cone: cone, points, domain, dx, ...rest } = r;
+  const at = cone ?? points?.[0];
+  const lon = domain?.center_lon ?? at?.lon;
+  const lat = domain?.center_lat ?? at?.lat;
+  if (lon == null || lat == null) return null;
+  const fresh = newDraft(r.dem_id, { lon, lat });
+  return {
+    ...fresh, ...rest,
+    start: points?.length ? "points" : "cone",
+    cone: cone ?? fresh.cone,
+    points: points ?? [],
+    area: { ...fresh.area, ...domain, center_lon: lon, center_lat: lat },
+    dx: dx ?? null,
   };
 }
 

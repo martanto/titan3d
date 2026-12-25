@@ -495,6 +495,9 @@ p {
   border: 1.5px solid var(--key);
   background: color-mix(in srgb, var(--key) 24%, transparent);
 }
+.key-symbol.fill {
+  background: var(--key);
+}
 /* the white rim that these symbols have on the map */
 svg.key-symbol {
   fill: var(--key);
@@ -1256,6 +1259,43 @@ details.more > div {
   font-size: var(--t-xs);
   color: var(--muted);
 }
+.lahar-table {
+  font-size: var(--t-xs);
+}
+.lahar-table td {
+  white-space: nowrap;
+}
+.lahar-table td:last-child,
+.lahar-table th:last-child {
+  padding-right: 0;
+}
+/* a table row that filters the map */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zone-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: 28px;
+}
+.zone-area {
+  font-variant-numeric: tabular-nums;
+}
 .estimate {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1304,6 +1344,13 @@ details.more > div {
 }
 .alert strong {
   color: var(--err);
+}
+.alert.warn {
+  border-color: var(--warn);
+  background: var(--panel-2);
+}
+.alert.warn strong {
+  color: var(--warn);
 }
 .note {
   font-size: var(--t-sm);
@@ -2092,6 +2139,7 @@ dl.params dd {
     inset: -5px;
   }
   .panel .option, .panel .check, .panel summary, .panel .source-pick { min-height: 44px; }
+  .lahar-table .link { min-height: 44px; min-width: 44px; }
   .info::after { inset: -14px; }
   .caption {
     font-size: var(--t-xs);

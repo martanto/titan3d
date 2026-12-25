@@ -236,7 +236,7 @@ async function show(): Promise<void> {
   } else if (name === "runs") {
     setTabs("runs");
     const { mountRuns } = await import("./ui/runs");
-    if (current()) cleanup = mountRuns(stage, panel);
+    if (current()) cleanup = mountRuns(stage, panel, id === "lahar" ? "lahar" : "simulation");
   } else if (name === "run" && id) {
     setTabs("run");
     const dispose = await mountRun(id, current);

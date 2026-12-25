@@ -23,6 +23,7 @@ export type SystemOut = S["SystemOut"];
 export type LaharRequest = S["LaharRequest"];
 export type LaharPreviewRequest = S["LaharPreviewRequest"];
 export type Lahar = S["LaharOut"];
+export type LaharSummary = S["LaharSummary"];
 export type JobStatus = Simulation["status"];
 export type Artifact =
   | "max_depth.tif"
@@ -200,5 +201,10 @@ export const api = {
   createLahar: (req: LaharRequest) => request<S["LaharCreated"]>("/lahars", json(req)),
   getLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}`),
   cancelLahar: (id: string) => request<Lahar>(`/lahars/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  /** Newest first; at most 200 at a time. */
+  listLahars: (limit: number, offset = 0) => request<S["LaharPage"]>(`/lahars?limit=${limit}&offset=${offset}`),
+  duplicateLahar: (id: string) => request<S["LaharCreated"]>(`/lahars/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
+  deleteLahar: (id: string) => request<void>(`/lahars/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  laharResultUrl: (id: string, maxCells = 1024) => `${API_BASE}/lahars/${encodeURIComponent(id)}/result?max_cells=${maxCells}`,
   laharFileUrl: (id: string, name: LaharArtifact) => `${API_BASE}/lahars/${encodeURIComponent(id)}/files/${name}`,
 };

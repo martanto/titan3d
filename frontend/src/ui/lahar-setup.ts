@@ -5,7 +5,7 @@
 // that, other settings update the map by themselves.
 import { api, type Dem, type MeasuringPoint } from "../api/client";
 import {
-  MAX_POINTS, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
+  FLOW_NAMES, MAX_POINTS, MAX_VOLUMES, MIN_DX, areaKey, cellCount, coefficients, lastLahar, loadDraft, newDraft, onTerrain, saveDraft,
   toPreview, toRequest, type FlowType, type LaharDraft,
 } from "../app/lahar";
 import { server } from "../app/server";
@@ -17,7 +17,7 @@ import type { MapPoint, PickInfo } from "../scene/engine";
 import { DemPicker, firstTerrain } from "./dem-picker";
 import { debounce, h, icon, kids, toast } from "./dom";
 import { Fields, hasInvalid, keepInput, seg } from "./fields";
-import { lonLat, num } from "./format";
+import { km2, lonLat, num, volumesText } from "./format";
 import { Folds } from "./section";
 import type { MapKey, ProbeRows, Stage } from "./stage";
 import { domainBox, ensurePreview, fitArea, surfaceNote, terrainCaption, terrainProbe, terrainReach } from "./terrain";
@@ -32,7 +32,6 @@ interface Shown {
   data: LaharArea;
 }
 
-const FLOW_NAMES: Record<FlowType, string> = { lahar: "Lahar", debris: "Debris flow", pyroclastic: "Pyroclastic flow", custom: "Custom" };
 const TABLE_ROWS = 10;
 const SIDES = [["West", "west_km"], ["East", "east_km"], ["South", "south_km"], ["North", "north_km"]] as const;
 
@@ -43,18 +42,6 @@ let shown: Shown | null = null;
 const million = (v: number) => `${num(v / 1e6, 1)} million`;
 /** Volume as typed: 1e6, 2.5e5. */
 const typed = (v: number) => (v >= 1e4 ? v.toExponential().replace("e+", "e") : String(v));
-
-/** An area with enough decimals for small ones: 0.034, 2.35, 566.3 km². */
-const km2Text = (v: number) => `${num(v, v < 0.1 ? 3 : v < 100 ? 2 : 1)} km²`;
-
-const volumeText = (v: number) => (v >= 1e5 ? `${v / 1e6} million m³` : `${num(v)} m³`);
-
-function volumesText(volumes: number[]): string {
-  const sorted = [...volumes].sort((a, b) => a - b);
-  if (sorted.length === 1) return volumeText(sorted[0]);
-  if (sorted.length <= 3 && sorted[0] >= 1e5) return `${sorted.map((v) => v / 1e6).join(", ")} million m³`;
-  return `${volumeText(sorted[0])} to ${volumeText(sorted[sorted.length - 1])}`;
-}
 
 export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   let disposed = false;
@@ -248,7 +235,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     }
     const { grid, energy_cone: cone, points } = data.meta;
     const start = d().start === "cone" && cone
-      ? ` Energy cone with H/L ${cone.hl}: ${km2Text(cone.area_km2)}. ${points.length} starting points, where streams leave the cone.`
+      ? ` Energy cone with H/L ${cone.hl}: ${km2(cone.area_km2)}. ${points.length} starting points, where streams leave the cone.`
       : d().points.length ? ` ${d().points.length} starting point${d().points.length === 1 ? "" : "s"}.` : "";
     stage.setCaption(
       `Streams of ${whole.meta.name} (${data.meta.crs}) with more than ${thresholdText()} upstream, on a grid of ${num(grid.dx, 1)} m.${start} Terrain: ${surfaceNote(stage.scene.surface)}, with contours.`,
@@ -267,7 +254,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       ["Elevation", `${num(p.z)} m a.s.l.`],
       ...(data.streams[p.k] ? [["Stream", "yes"] as [string, string]] : []),
       ...(data.proximal && d().start === "cone" ? [["Energy cone", data.proximal[p.k] ? "inside" : "outside"] as [string, string]] : []),
-      ...(start ? [["Starting point", start.name], ["Upstream area", `${km2Text(start.upstream_km2)}`]] as [string, string][] : []),
+      ...(start ? [["Starting point", start.name], ["Upstream area", `${km2(start.upstream_km2)}`]] as [string, string][] : []),
     ];
   }
 
@@ -326,8 +313,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
   // ---------------------------------------------------------------- area
   function thresholdText(): string {
     const dx = cellCount(d(), currentDem())?.dx;
-    const km2 = dx ? (d().stream_threshold * dx * dx) / 1e6 : NaN;
-    return km2Text(km2);
+    return km2(dx ? (d().stream_threshold * dx * dx) / 1e6 : NaN);
   }
 
   function areaFields(): (HTMLElement | null)[] {
@@ -462,11 +448,11 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
       h("caption", { class: "sr-only" }, "Starting points with the largest upstream area"),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Point"), h("th", { scope: "col", class: "text-right" }, "Upstream"), h("th", { scope: "col", class: "text-right" }, "Elevation"))),
       h("tbody", {}, list.slice(0, TABLE_ROWS).map((p) => h("tr", {},
-        h("th", { scope: "row" }, p.name), h("td", { class: "text-right" }, `${km2Text(p.upstream_km2)}`), h("td", { class: "text-right" }, `${num(p.elevation_m)} m`))))) : null;
+        h("th", { scope: "row" }, p.name), h("td", { class: "text-right" }, `${km2(p.upstream_km2)}`), h("td", { class: "text-right" }, `${num(p.elevation_m)} m`))))) : null;
     return [
       problem ? h("div", { class: "alert", role: "alert" }, h("strong", {}, "No lahar can start: "), problem) : null,
       cone && d().start === "cone" ? h("p", { class: "note" },
-        `The cone covers ${km2Text(cone.area_km2)}. ${problem ? "" : `${points.length} stream${points.length === 1 ? " leaves" : "s leave"} it${list.length > TABLE_ROWS ? `; these ${TABLE_ROWS} have the largest upstream area:` : ":"}`}`) : null,
+        `The cone covers ${km2(cone.area_km2)}. ${problem ? "" : `${points.length} stream${points.length === 1 ? " leaves" : "s leave"} it${list.length > TABLE_ROWS ? `; these ${TABLE_ROWS} have the largest upstream area:` : ":"}`}`) : null,
       table,
       table ? h("div", {}, h("button", { type: "button", class: "btn small", id: "own-points",
         onclick: () => {
@@ -579,7 +565,7 @@ export function mountLaharSetup(stage: Stage, panel: HTMLElement): () => void {
     const known = placed();
     d().points.forEach((p, i) => {
       const at = known?.find((q) => q.name === p.name);
-      set(`[data-placed="${i}"]`, at ? `${!at.on_stream ? "No stream in reach. " : at.moved_m ? `Moved ${num(at.moved_m)} m to the stream. ` : "On a stream. "}${km2Text(at.upstream_km2)} upstream, ${num(at.elevation_m)} m a.s.l.` : "");
+      set(`[data-placed="${i}"]`, at ? `${!at.on_stream ? "No stream in reach. " : at.moved_m ? `Moved ${num(at.moved_m)} m to the stream. ` : "On a stream. "}${km2(at.upstream_km2)} upstream, ${num(at.elevation_m)} m a.s.l.` : "");
     });
     panel.querySelector("#start-result")?.replaceChildren(...kids(...startResult()));
     folds.refresh(panel);

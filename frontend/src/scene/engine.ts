@@ -96,13 +96,13 @@ void main() {
 
 const TERRAIN_FS = /* glsl */ `
 precision highp float;
-uniform vec3 uScene, uLight, uLow, uMid, uHigh, uLine, uPileColor;
+uniform vec3 uScene, uLight, uLow, uMid, uHigh, uLine, uRim, uPileColor;
 uniform vec4 uPiles[32];
 uniform vec3 uPileAxes[32]; // minor radius, then the unit vector of the major axis
 uniform int uPileCount;
 uniform float uFogNear, uFogFar, uZmin, uZmax, uContours, uInterval, uSurface, uTree, uMute, uClassDx;
 uniform sampler2D uClasses, uOverlay;
-uniform float uOverlayOn;
+uniform float uOverlayOn, uOverlayRim;
 uniform vec2 uOrigin;
 in float vE;
 in float vValid;
@@ -168,8 +168,24 @@ void main() {
     col = base * (0.30 + 0.92 * sh);
   }
   if (uOverlayOn > 0.5) {
-    vec4 over = texelFetch(uOverlay, ivec2(round((vXY - uOrigin) / uClassDx)), 0);
+    vec2 at = (vXY - uOrigin) / uClassDx;
+    ivec2 cell = ivec2(round(at));
+    vec4 over = texelFetch(uOverlay, cell, 0);
     col = mix(col, over.rgb, over.a);
+    // line in the text colour around the cells above uOverlayRim; it fades out where cells are too small for it
+    vec2 px = fwidth(at);
+    float clear = 1.0 - smoothstep(0.25, 0.6, max(px.x, px.y));
+    if (uOverlayRim > 0.0 && over.a > uOverlayRim && clear > 0.0) {
+      vec2 f = at - vec2(cell);
+      ivec2 last = textureSize(uOverlay, 0) - 1;
+      ivec2 side = ivec2(f.x < 0.0 ? -1 : 1, f.y < 0.0 ? -1 : 1);
+      float besideX = texelFetch(uOverlay, clamp(cell + ivec2(side.x, 0), ivec2(0), last), 0).a;
+      float besideY = texelFetch(uOverlay, clamp(cell + ivec2(0, side.y), ivec2(0), last), 0).a;
+      vec2 gap = (0.5 - abs(f)) / max(px, vec2(1e-6)); // pixels to the cell's nearest sides
+      float rim = max(besideX > uOverlayRim ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.x),
+                      besideY > uOverlayRim ? 0.0 : 1.0 - smoothstep(0.8, 1.6, gap.y));
+      col = mix(col, uRim, rim * clear * 0.85);
+    }
   }
   if (uContours > 0.5) {
     float c = vE / uInterval;
@@ -454,6 +470,9 @@ export class FlowScene {
     return () => this.tickers.delete(f);
   }
 
+  /** Called after the theme changes: an overlay holds colours that its view chose. */
+  onThemeChange?: () => void;
+
   readTheme(): void {
     this.shared.uScene.value.set(css("--scene") || "#dde2da");
     this.theme.low.set(css("--terrain-low") || "#8fa77c");
@@ -470,6 +489,7 @@ export class FlowScene {
     if (flowU) (flowU.uInk.value as THREE.Color).set(css("--panel") || "#ffffff");
     this.renderer.setClearColor(this.shared.uScene.value);
     this.rebuildOverlays();
+    this.onThemeChange?.();
   }
 
   private resize(): void {
@@ -512,6 +532,8 @@ export class FlowScene {
         uClassDx: { value: m.dx },
         uOverlay: { value: null },
         uOverlayOn: { value: 0 },
+        uOverlayRim: { value: 0 },
+        uRim: { value: this.theme.domain },
         uOrigin: { value: new THREE.Vector2(m.x0 - this.center.x, m.y0 - this.center.y) },
         uMute: { value: this.mute },
         // treeline for the natural surface: 78 % of the relief (≈ 2,900 m on Semeru)
@@ -805,14 +827,18 @@ export class FlowScene {
     return t;
   }
 
-  /** Colours laid over any surface, four bytes per terrain cell; null removes them. */
-  setOverlay(texels: Uint8Array | null): void {
+  /**
+   * Colours laid over any surface, four bytes per terrain cell; null removes them.
+   * Cells more opaque than `rim` (0 to 1) are data: they get an outline, and labels avoid them.
+   */
+  setOverlay(texels: Uint8Array | null, rim = 0): void {
     const u = (this.terrainMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms;
     if (!u || !this.grid) return;
     this.invalidate();
     (u.uOverlay.value as THREE.Texture | null)?.dispose();
     u.uOverlay.value = texels && this.cellTexture(texels);
     u.uOverlayOn.value = texels ? 1 : 0;
+    u.uOverlayRim.value = texels ? rim : 0;
   }
 
   get hasClasses(): boolean {
@@ -838,9 +864,17 @@ export class FlowScene {
     (this.flowMesh.material as THREE.ShaderMaterial).uniforms.uDepthMax.value = Math.max(v, 1e-3);
   }
 
-  /** Whether a flow layer is drawn at a point (labels avoid covering data). */
+  /** Whether a flow or a zone is drawn at a point (labels avoid covering data). */
   dataAt(x: number, y: number): boolean {
     const r = this.result;
+    const over = (this.terrainMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms;
+    if (over && over.uOverlayRim.value > 0 && this.grid) {
+      const g = this.grid;
+      const i = Math.round((x - g.x0) / g.dx);
+      const j = Math.round((y - g.y0) / g.dx);
+      const texels = (over.uOverlay.value as THREE.DataTexture).image.data as Uint8Array;
+      return i >= 0 && j >= 0 && i < g.nx && j < g.ny && texels[4 * (j * g.nx + i) + 3] > 255 * over.uOverlayRim.value;
+    }
     if (!r || !this.flowMesh) return false;
     const m = r.meta;
     const i = Math.round((x - m.x0) / m.dx);
