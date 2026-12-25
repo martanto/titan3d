@@ -28,6 +28,7 @@ Find the message or symptom, then the fix. Commands are for a git checkout, from
 | "The grid has … cells; this server allows …" | Choose a larger grid spacing or a smaller area. An administrator can raise `TITAN3D_MAX_CELLS`, or `TITAN3D_MAX_LAHAR_CELLS` for lahars; `titan3d run` and `titan3d lahar run` have no limit. |
 | "No stream leaves the energy cone inside this area" | Use a larger area, a higher H/L or a lower stream threshold, or set your own starting points. |
 | "… lahars reach the edge of the terrain" | Their zones are too small. Use a larger area or DEM. |
+| "Smaller than 100,000 m³: …" | The lahar coefficients come from larger lahars. Read these zones with care, or raise the smallest lahar. |
 | "Cross-sections of … fill fewer than 3 cells" | The grid sets the width of these zones. Use smaller cells or larger volumes. |
 | "The Titan3D flow had not stopped" | The last state is not yet a deposit. Simulate a longer time, or choose a stopping rule. |
 | "The deposit changes its volume by …" | Use a cell size closer to that of the Titan3D run. |

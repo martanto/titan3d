@@ -57,7 +57,7 @@ They give these limits:
 
 **The pyroclastic values give the smallest zones of their source.** Its authors give a range, c1 = 0.05 to 0.1 and c2 = 35 to 40, and LaharZ uses the lower end of both. For the upper end, choose the custom flow type with 0.1 and 40.
 
-**Stay within the volumes behind each regression.** The lahars had about 10<sup>5</sup> to 10<sup>10</sup> m³ and the debris flows 10<sup>1</sup> to 10<sup>7</sup> m³ [[4](#references)]. A lahar smaller than 100,000 m³ lies outside its range.
+**Stay within the volumes behind each regression.** The lahars had about 10<sup>5</sup> to 10<sup>10</sup> m³ and the debris flows 10<sup>1</sup> to 10<sup>7</sup> m³ [[4](#references)]. A lahar smaller than 100,000 m³ lies outside its range, and titan3d warns about it.
 
 **The scatter is large.** For a debris flow of 100,000 m³, the equation gives 43,000 m², but the 99% prediction interval runs from 6,000 to 300,000 m² [[4](#references)]. For block-and-ash flows, the uncertainty is a factor of two or more [[5](#references)]. Run several volumes and read the nested zones as a range, not as exact limits.
 

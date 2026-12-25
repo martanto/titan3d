@@ -68,6 +68,8 @@ MIN_DX = 2.5
 """Finest grid [m] when the request leaves the spacing to the DEM."""
 FEW_CELLS = 3
 """Below this many cells, the grid rather than the volume sets a cross-section."""
+SMALLEST_LAHAR = 1e5
+"""Smallest volume [m³] behind the lahar coefficients (Griswold and Iverson, 2008)."""
 # Share of the work that is done after each stage, from runs on Semeru
 CHANNELS_DONE, FLOWS_DONE = 0.2, 0.9
 
@@ -289,16 +291,23 @@ def lahar_warnings(
     one_cell = grid.dx * req.level_step_m
     c1, _ = req.coefficients
     volumes = [r.volume for r in plan.releases] if req.source else req.volumes_m3
+
+    def which(small: list[float]) -> str:
+        if req.source:
+            return f"{len(small)} of {len(volumes)} lahars"
+        return ", ".join(map(volume_label, small))
+
+    below = [v for v in sorted(volumes) if v < SMALLEST_LAHAR]
+    if below and req.flow_type == "lahar":
+        out.append(
+            f"Smaller than {volume_label(SMALLEST_LAHAR)}: {which(below)}. The lahar "
+            "coefficients come from larger lahars, so these zones are less certain."
+        )
     if small := [
         v for v in sorted(volumes) if c1 * v ** (2 / 3) < FEW_CELLS * one_cell
     ]:
-        which = (
-            f"{len(small)} of {len(volumes)} lahars"
-            if req.source
-            else ", ".join(map(volume_label, small))
-        )
         out.append(
-            f"Cross-sections of {which} fill fewer than "
+            f"Cross-sections of {which(small)} fill fewer than "
             f"{FEW_CELLS} cells of {grid.dx:g} m, so the grid sets the width of these "
             "zones. Use smaller cells or larger volumes."
         )

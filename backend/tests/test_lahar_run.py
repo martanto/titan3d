@@ -4,6 +4,7 @@ import gzip
 import json
 import zlib
 import base64
+from types import SimpleNamespace
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -14,19 +15,23 @@ from rasterio.warp import transform_geom
 from rasterio.features import rasterize
 
 from titan3d.config import Settings
-from titan3d.core.dem import DemError, native_resolution, stitch_tiles, xy_to_lonlat
+from titan3d.core.dem import DemError, stitch_tiles, xy_to_lonlat, native_resolution
 from titan3d.core.lahar import LaharError
 from titan3d.core.export import geojson_to_kml
-from titan3d.core.scenario import RunCancelled
 from titan3d.db.database import Database
 from titan3d.db.migration import prepare
-from titan3d.db.repositories import DemRepository, JobRepository
 from titan3d.laharz.zones import inundate, energy_cone, starting_points
+from titan3d.core.scenario import RunCancelled
+from titan3d.db.repositories import DemRepository, JobRepository
 from titan3d.laharz.hydrology import streams, drainage
 from titan3d.api.schemas.lahar import LaharRequest
 from titan3d.api.workers.worker import worker_main
+from titan3d.api.workers.lahar_runner import (
+    execute_lahar,
+    lahar_warnings,
+    build_lahar_bundle,
+)
 from titan3d.api.schemas.scenario_yaml import lahar_from_yaml
-from titan3d.api.workers.lahar_runner import execute_lahar, build_lahar_bundle
 
 
 COLIMA = Path(__file__).parent / "titan2d_reference" / "colima.tif"
@@ -176,6 +181,26 @@ def test_bundle_holds_every_flow_on_the_display_grid(run):
         == unpack(data["proximal"], "u1").size
         == 140**2
     )
+
+
+def test_warning_below_the_volumes_of_the_lahar_coefficients():
+    def texts(plan=None, **changes) -> list[str]:
+        plan = plan or SimpleNamespace(starts=[], cone=None, releases=[])
+        found = lahar_warnings(request(**changes), SimpleNamespace(dx=5.0), plan, [])
+        return [w for w in found if w.startswith("Smaller than")]
+
+    (text,) = texts(volumes_m3=[1e4, 99_999, 1e5])
+    assert text.startswith("Smaller than 100,000 m³: 10,000 m³, 99,999 m³. ")
+    assert not texts(volumes_m3=[1e5, 1e6])
+    assert not texts(volumes_m3=[1e4], flow_type="debris")
+    # Volumes from a deposit differ from point to point: count them
+    releases = [SimpleNamespace(volume=v) for v in (2e4, 5e4, 2e5)]
+    plan = SimpleNamespace(
+        starts=[], cone=None, releases=releases, flow=None, linked=None
+    )
+    source = {"source": {"simulation_id": "s"}, "energy_cone": None, "volumes_m3": []}
+    (text,) = texts(plan, **source)
+    assert "2 of 3 lahars" in text
 
 
 def test_warnings(run, out_path):
