@@ -1495,7 +1495,7 @@
           "lahars"
         ],
         "summary": "Download an artifact",
-        "description": "Zones, starting points, energy cone, streams, settings, summary or log.",
+        "description": "Zones, starting points, energy cone, streams, settings, summary or log.\n\nThe probability files exist only for a lahar with uncertainty.",
         "operationId": "get_lahar_artifact_api_v1_lahars__job_id__files__name__get",
         "parameters": [
           {
@@ -1519,6 +1519,8 @@
                 "points.geojson",
                 "proximal_zone.geojson",
                 "streams.tif",
+                "probability.tif",
+                "probability.geojson",
                 "summary.json",
                 "lahar.yaml",
                 "run.log"
@@ -3224,6 +3226,17 @@
             "title": "Level Step M",
             "description": "Step in which the level rises while a cross-section fills [m]",
             "default": 1.0
+          },
+          "uncertainty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UncertaintyIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also map the chance that a lahar of each volume covers a place; a preview ignores it"
           }
         },
         "additionalProperties": false,
@@ -3447,6 +3460,17 @@
             "title": "Level Step M",
             "description": "Step in which the level rises while a cross-section fills [m]",
             "default": 1.0
+          },
+          "uncertainty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UncertaintyIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also map the chance that a lahar of each volume covers a place; a preview ignores it"
           }
         },
         "additionalProperties": false,
@@ -5947,6 +5971,50 @@
         "type": "object",
         "title": "TwoPhaseIn",
         "description": "Original Pitman–Le closure settings in SI units."
+      },
+      "UncertaintyIn": {
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 50.0,
+            "title": "Samples",
+            "description": "Lahars that run for each point and volume; more give a smoother map",
+            "default": 200
+          },
+          "section_factor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Factor",
+            "description": "Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)"
+          },
+          "area_factor": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Factor",
+            "description": "Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UncertaintyIn",
+        "description": "Chance that a lahar covers a place, from the scatter of observed flows.\n\nIt covers the scatter of the two LaharZ equations only: not the volume, the terrain\nor how likely a lahar is."
       },
       "ValidationError": {
         "properties": {

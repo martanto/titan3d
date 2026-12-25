@@ -77,7 +77,9 @@ def test_run_to_the_files(client: TestClient, run: dict[str, Any]) -> None:
     assert run["request"]["energy_cone"]["hl"] == 0.6
     # Every name in the route, the controller and the run is the same.
     names = list(LaharController.artifacts)
-    assert names == list(get_args(lahars.LaharArtifact)) == run["artifacts"]
+    assert names == list(get_args(lahars.LaharArtifact))
+    names = [n for n in names if not n.startswith("probability")]
+    assert names == run["artifacts"]
     for name in names:
         r = client.get(f"{API}/{run['id']}/files/{name}")
         assert r.status_code == 200 and r.content
@@ -160,6 +162,41 @@ def test_repeated_submission_returns_the_same_lahar(
     assert freed.status_code == 202 and freed.json()["id"] != job_id
     finished(client, freed.json()["id"])
     client.delete(f"{API}/{freed.json()['id']}")
+
+
+def test_repeats_a_request_that_an_older_version_saved(
+    client: TestClient, dem: str
+) -> None:
+    ref, data = {"external_ref": "from-1.2.1"}, body(dem, name="Older")
+    saved = {k: v for k, v in data.items() if k != "uncertainty"}
+    jobs = client.app.state.dispatcher.jobs
+    jobs.create(
+        "older", "Older", dem, saved, 1.0, external_ref="from-1.2.1", kind="lahar"
+    )
+    jobs.request_cancel("older")
+    for sent in (saved, data):
+        again = client.post(API, json=sent, params=ref)
+        assert (again.status_code, again.json()["id"]) == (200, "older"), again.text
+    other = client.post(API, json=data | {"uncertainty": {}}, params=ref)
+    assert other.status_code == 409
+    jobs.delete("older")
+    jobs.create(
+        "gone", "Gone", dem, {"gone": 1}, 1.0, external_ref="from-1.2.1", kind="lahar"
+    )
+    jobs.request_cancel("gone")
+    assert client.post(API, json=data, params=ref).status_code == 409
+    jobs.delete("gone")
+
+
+def test_chance_files_through_the_api(client: TestClient, dem: str) -> None:
+    created = client.post(API, json=body(dem, uncertainty={"samples": 50}))
+    lahar = finished(client, created.json()["id"])
+    assert lahar["status"] == "completed", lahar["error"]
+    assert lahar["artifacts"] == list(LaharController.artifacts)
+    for name in ("probability.tif", "probability.geojson"):
+        r = client.get(f"{API}/{lahar['id']}/files/{name}")
+        assert r.status_code == 200 and r.content
+    client.delete(f"{API}/{lahar['id']}")
 
 
 def test_reference_serves_one_job_of_either_kind(client: TestClient, dem: str) -> None:

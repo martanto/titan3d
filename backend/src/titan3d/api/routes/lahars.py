@@ -162,6 +162,8 @@ LaharArtifact = Literal[
     "points.geojson",
     "proximal_zone.geojson",
     "streams.tif",
+    "probability.tif",
+    "probability.geojson",
     "summary.json",
     "lahar.yaml",
     "run.log",
@@ -176,7 +178,9 @@ LaharArtifact = Literal[
 def get_lahar_artifact(
     job_id: str, name: LaharArtifact, lahars: LaharsDep
 ) -> FileResponse:
-    """Zones, starting points, energy cone, streams, settings, summary or log."""
+    """Zones, starting points, energy cone, streams, settings, summary or log.
+
+    The probability files exist only for a lahar with uncertainty."""
     path, media = lahars.artifact_path(job_id, name)
     return FileResponse(path, media_type=media, filename=f"{job_id}_{name}")
 

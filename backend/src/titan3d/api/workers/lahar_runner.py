@@ -43,12 +43,16 @@ from titan3d.core.lahar_link import (
     deposit_releases,
 )
 from titan3d.api.schemas.lahar import LaharRequest, LaharPreviewRequest
+from titan3d.core.lahar_chance import LEVELS, ChanceMaps, chance_maps
 from titan3d.core.lahar_export import (
     AREA_ONLY,
+    CHANCE_NOTE,
     lahar_kml,
+    size_label,
     lahar_bundle,
     volume_label,
     zones_geojson,
+    chance_geojson,
     points_geojson,
     flow_properties,
     proximal_geojson,
@@ -61,6 +65,7 @@ from titan3d.api.workers.runner import (
     save_grid,
     grid_summary,
 )
+from titan3d.laharz.uncertainty import SCATTER, coefficient_factors
 from titan3d.api.schemas.scenario_yaml import lahar_to_yaml
 
 
@@ -72,6 +77,8 @@ SMALLEST_LAHAR = 1e5
 """Smallest volume [m³] behind the lahar coefficients (Griswold and Iverson, 2008)."""
 # Share of the work that is done after each stage, from runs on Semeru
 CHANNELS_DONE, FLOWS_DONE = 0.2, 0.9
+FLOWS_DONE_OF_CHANCE = 0.25
+"""The same after the zones, if the many lahars of the uncertainty follow."""
 
 LaharProgress = Callable[[float, float, float | None], None]
 """Receives the finished fraction, the elapsed time [s] and the time left [s]."""
@@ -261,6 +268,7 @@ def lahar_warnings(
     grid: Grid,
     plan: LaharPlan,
     flows: Sequence[Flow],
+    chances: ChanceMaps | None = None,
 ) -> list[str]:
     """What a reader must know before using the zones."""
     out = []
@@ -288,6 +296,14 @@ def lahar_warnings(
             f"{cut} of {len(flows)} lahars reach the edge of the terrain. Their zones "
             "are cut off: use a larger area or DEM."
         )
+    if chances is not None and any(chances.cut_off):
+        share = sum(chances.cut_off) / len(chances.cut_off)
+        shown = f"{share:.0%}" if share >= 0.01 else "Less than 1%"
+        out.append(
+            f"{shown} of the lahars behind the chance reach the edge of the terrain. "
+            "The chance beyond it is unknown, and near it the chance can be too low: "
+            "use a larger area or DEM."
+        )
     one_cell = grid.dx * req.level_step_m
     c1, _ = req.coefficients
     volumes = [r.volume for r in plan.releases] if req.source else req.volumes_m3
@@ -314,6 +330,63 @@ def lahar_warnings(
     return out
 
 
+def run_chances(
+    req: LaharRequest,
+    grid: Grid,
+    channels: Channels,
+    plan: LaharPlan,
+    on_sample: Callable[[int, int], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> ChanceMaps | None:
+    """Chance of every size, if the request asks for it."""
+    if (u := req.uncertainty) is None:
+        return None
+    flow_type = None if req.flow_type == "custom" else req.flow_type
+    return chance_maps(
+        grid,
+        channels,
+        plan.releases,
+        req.coefficients,
+        coefficient_factors(u.samples, flow_type, u.factors),
+        sea=req.sea_level_m,
+        diagonal=req.diagonal,
+        level_step=req.level_step_m,
+        on_sample=on_sample,
+        should_cancel=should_cancel,
+    )
+
+
+def chance_properties(
+    req: LaharRequest, grid: Grid, chances: ChanceMaps
+) -> dict[str, Any]:
+    """What the chance is based on, and the area of each level and size."""
+    assert req.uncertainty is not None
+    factors = req.uncertainty.factors
+    if published := factors is None:
+        assert req.flow_type != "custom"
+        section, area = SCATTER[req.flow_type]
+        factors = section.factor, area.factor
+    key = "fraction" if req.source else "volume_m3"
+
+    def km2(size: float, level: int) -> float:
+        cells = int(chances.reached(size, level).sum())
+        return round(cells * grid.dx**2 / 1e6, 4)
+
+    return {
+        "samples": chances.samples,
+        "section_factor": round(factors[0], 2),
+        "area_factor": round(factors[1], 2),
+        "published": published,
+        "levels_percent": list(LEVELS),
+        "sizes": [
+            {key: size, "area_km2": [km2(size, level) for level in LEVELS]}
+            for size in chances.counts
+        ],
+        "cut_off": [round(share, 4) for share in chances.cut_off],
+        "note": CHANCE_NOTE,
+    }
+
+
 def write_lahar(
     run_dir: Path,
     req: LaharRequest,
@@ -323,6 +396,7 @@ def write_lahar(
     flows: Sequence[Flow],
     prov: dict[str, Any],
     dem_name: str,
+    chances: ChanceMaps | None = None,
 ) -> dict[str, Any]:
     """Write the zones, points and streams for GIS and for the browser."""
 
@@ -363,6 +437,24 @@ def write_lahar(
         stream=stream,
         **({} if cone is None else {"proximal": cone.zone}),
     )
+    if chances is not None:
+        write_geotiff(
+            run_dir / "probability.tif",
+            {size_label(s, from_deposit): chances.percent(s) for s in chances.counts},
+            grid,
+            nodata=0,
+            tags={"meaning": "Chance that a lahar covers the cell [%]"}
+            | {"samples": str(chances.samples), "note": CHANCE_NOTE},
+        )
+        write_json(
+            "probability.geojson", chance_geojson(grid, chances, from_deposit, req.name)
+        )
+        np.savez_compressed(
+            run_dir / "probability.npz",
+            allow_pickle=False,
+            counts=np.stack(list(chances.counts.values())),
+            samples=chances.samples,
+        )
     c1, c2 = req.coefficients
 
     def size_properties(size: float) -> dict[str, Any]:
@@ -395,7 +487,10 @@ def write_lahar(
         "points": start_properties(grid, starts),
         "flows": [flow_properties(f) for f in flows],
         "complete": sum(f.zone.complete for f in flows),
-        "warnings": lahar_warnings(req, grid, plan, flows),
+        "warnings": lahar_warnings(req, grid, plan, flows, chances),
+        "uncertainty": None
+        if chances is None
+        else chance_properties(req, grid, chances),
         "note": AREA_ONLY,
         "provenance": prov,
     }
@@ -416,7 +511,13 @@ def build_lahar_bundle(run_dir: Path, max_cells: int = DEFAULT_VIEW_CELLS) -> Pa
         stream = z["stream"]
         proximal = z["proximal"] if "proximal" in z else None
     meta = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-    data = lahar_bundle(load_grid(run_dir), cells, stream, proximal, meta, max_cells)
+    chance, counted = None, run_dir / "probability.npz"
+    if counted.exists():
+        with np.load(counted) as z:
+            chance = z["counts"], int(z["samples"])
+    data = lahar_bundle(
+        load_grid(run_dir), cells, stream, proximal, meta, max_cells, chance
+    )
     tmp = out.with_suffix(".tmp")
     write_json_gz(tmp, data)
     tmp.replace(out)
@@ -477,10 +578,13 @@ def execute_lahar(
     logger.info("{} starting points, {} lahars", len(plan.starts), len(plan.releases))
     report(CHANNELS_DONE)
     flows_started = time.monotonic()
+    sampled = req.uncertainty is not None
+    flows_done = FLOWS_DONE_OF_CHANCE if sampled else FLOWS_DONE
 
     def on_flow(done: int, total: int) -> None:
         left = (time.monotonic() - flows_started) * (total - done) / done
-        report(CHANNELS_DONE + (FLOWS_DONE - CHANNELS_DONE) * done / total, left)
+        share = CHANNELS_DONE + (flows_done - CHANNELS_DONE) * done / total
+        report(share, None if sampled else left)  # the samples take longest
 
     flows = run_flows(
         grid,
@@ -493,8 +597,20 @@ def execute_lahar(
         on_flow=on_flow,
         should_cancel=should_cancel,
     )
+    samples_started = time.monotonic()
+
+    def on_sample(done: int, total: int) -> None:
+        left = (time.monotonic() - samples_started) * (total - done) / done
+        report(flows_done + (FLOWS_DONE - flows_done) * done / total, left)
+
+    chances = run_chances(req, grid, channels, plan, on_sample, should_cancel)
+    if chances is not None:
+        count = len(flows) * chances.samples
+        logger.info("chance of every cell from {} lahars", count)
     logger.info("{} lahars finished; writing artifacts", len(flows))
-    summary = write_lahar(run_dir, req, grid, channels, plan, flows, prov, dem_name)
+    summary = write_lahar(
+        run_dir, req, grid, channels, plan, flows, prov, dem_name, chances
+    )
     for text in summary["warnings"]:
         logger.warning(text)
     return summary

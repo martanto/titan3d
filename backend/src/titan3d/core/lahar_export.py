@@ -16,11 +16,19 @@ from titan3d.core.export import (
     display_stride,
     terrain_preview,
 )
+from titan3d.core.lahar_chance import LEVELS, ChanceMaps, whole_percent
 
 
 AREA_ONLY = (
     "Area that each volume covers, after LaharZ. It has no depth, speed or arrival "
     "time, and it is not an official hazard map."
+)
+CHANCE_NOTE = (
+    "Chance that a lahar covers the place if one of this volume starts at the point; "
+    "with several points, the largest chance of any one. It covers the scatter of the "
+    "two LaharZ equations only, not the volume, the terrain or how likely a lahar is, "
+    "and assumes that cross-section and covered area scatter independently. It is not "
+    "an official hazard map."
 )
 COLOURS = ("#26003d", "#520b73", "#7d1f9c", "#a63dbb", "#ca64cf", "#e592e3")
 """Zone colours, smallest volume first: ``--zone-1`` to ``--zone-6`` of the web app."""
@@ -127,6 +135,34 @@ def zones_geojson(grid: Grid, flows: Sequence[Flow], title: str) -> dict[str, An
         for f in sorted(flows, key=lambda f: -f.size)
     ]
     return _collection("lahar_zones", features, title=title, note=AREA_ONLY)
+
+
+def chance_geojson(
+    grid: Grid, maps: ChanceMaps, from_deposit: bool, title: str
+) -> dict[str, Any]:
+    """Outline of each chance in ``LEVELS`` per size, the widest first.
+
+    A chance that no cell reaches has no feature.
+    """
+    key = "fraction" if from_deposit else "volume_m3"
+    features = []
+    for size in reversed(maps.counts):
+        for level in LEVELS:
+            cells = np.flatnonzero(maps.reached(size, level))
+            if not cells.size:
+                continue
+            area = round(cells.size * grid.dx**2 / 1e6, 4)
+            properties = {key: size, "chance_percent": level, "area_km2": area}
+            features.append(
+                {
+                    "type": "Feature",
+                    "properties": properties,
+                    "geometry": _outline(grid, cells),
+                }
+            )
+    return _collection(
+        "lahar_chance", features, title=title, samples=maps.samples, note=CHANCE_NOTE
+    )
 
 
 def points_geojson(points: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -242,12 +278,17 @@ def lahar_bundle(
     proximal: np.ndarray | None,
     meta: dict[str, Any],
     max_cells: int = 640,
+    chance: tuple[Sequence[np.ndarray], int] | None = None,
 ) -> dict[str, Any]:
     """Terrain, streams, proximal zone and the cells of every flow for the browser.
 
     ``flows`` holds one uint32 list per flow, in the order of ``meta["flows"]``, with
     the flat indices of its display cells. A display cell counts when any part of it
     is covered. Rows run from south to north.
+
+    ``chance`` gives the counts per size and the number of samples. The bundle then has
+    one grid per size, in the order of ``meta["volumes"]``, with the largest chance in
+    each display cell in whole percent, rounded down.
     """
     s = display_stride(grid.ny, grid.nx, max_cells)
     out = terrain_preview(grid, meta, max_cells)
@@ -264,4 +305,11 @@ def lahar_bundle(
     out["flows"] = [reduced(c) for c in cells]
     out["streams"] = mask(stream)
     out["proximal"] = None if proximal is None else mask(proximal)
+    if chance is None:
+        out["chance"] = None
+    else:
+        counts, samples = chance
+        out["chance"] = [
+            _pack(whole_percent(reduce_block(c, s, "max"), samples)) for c in counts
+        ]
     return out

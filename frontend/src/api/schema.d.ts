@@ -511,6 +511,8 @@ export interface paths {
         /**
          * Download an artifact
          * @description Zones, starting points, energy cone, streams, settings, summary or log.
+         *
+         *     The probability files exist only for a lahar with uncertainty.
          */
         get: operations["get_lahar_artifact_api_v1_lahars__job_id__files__name__get"];
         put?: never;
@@ -1393,6 +1395,8 @@ export interface components {
              * @default 1
              */
             level_step_m: number;
+            /** @description Also map the chance that a lahar of each volume covers a place; a preview ignores it */
+            uncertainty?: components["schemas"]["UncertaintyIn"] | null;
         };
         /**
          * LaharProgressOut
@@ -1507,6 +1511,8 @@ export interface components {
              * @default 1
              */
             level_step_m: number;
+            /** @description Also map the chance that a lahar of each volume covers a place; a preview ignores it */
+            uncertainty?: components["schemas"]["UncertaintyIn"] | null;
         };
         /**
          * LaharSummary
@@ -2780,6 +2786,31 @@ export interface components {
              */
             reference_height_m?: number | null;
         };
+        /**
+         * UncertaintyIn
+         * @description Chance that a lahar covers a place, from the scatter of observed flows.
+         *
+         *     It covers the scatter of the two LaharZ equations only: not the volume, the terrain
+         *     or how likely a lahar is.
+         */
+        UncertaintyIn: {
+            /**
+             * Samples
+             * @description Lahars that run for each point and volume; more give a smoother map
+             * @default 200
+             */
+            samples: number;
+            /**
+             * Section Factor
+             * @description Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)
+             */
+            section_factor?: number | null;
+            /**
+             * Area Factor
+             * @description Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)
+             */
+            area_factor?: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -3826,7 +3857,7 @@ export interface operations {
             header?: never;
             path: {
                 job_id: string;
-                name: "zones.tif" | "zones.geojson" | "zones.kml" | "points.geojson" | "proximal_zone.geojson" | "streams.tif" | "summary.json" | "lahar.yaml" | "run.log";
+                name: "zones.tif" | "zones.geojson" | "zones.kml" | "points.geojson" | "proximal_zone.geojson" | "streams.tif" | "probability.tif" | "probability.geojson" | "summary.json" | "lahar.yaml" | "run.log";
             };
             cookie?: never;
         };

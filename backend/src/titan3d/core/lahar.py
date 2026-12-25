@@ -82,6 +82,11 @@ class Release:
     volume: float
     fraction: float | None = None
 
+    @property
+    def size(self) -> float:
+        """What the lahars of one map colour share: their fraction, else their volume."""
+        return self.volume if self.fraction is None else self.fraction
+
 
 @dataclass(frozen=True)
 class Cone:
@@ -115,9 +120,7 @@ class Flow:
 
     @property
     def size(self) -> float:
-        """What the lahars of one map colour share: their fraction, else their volume."""
-        fraction = self.release.fraction
-        return self.volume if fraction is None else fraction
+        return self.release.size
 
 
 def find_channels(

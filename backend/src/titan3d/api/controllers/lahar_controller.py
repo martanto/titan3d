@@ -5,6 +5,7 @@ import json
 import uuid
 import shutil
 import threading
+from typing import Any
 from pathlib import Path
 from functools import partial
 
@@ -58,6 +59,8 @@ class LaharController(JobController):
         "points.geojson": "application/geo+json",
         "proximal_zone.geojson": "application/geo+json",
         "streams.tif": "image/tiff",
+        "probability.tif": "image/tiff",
+        "probability.geojson": "application/geo+json",
         "summary.json": "application/json",
         "lahar.yaml": "application/x-yaml",
         "run.log": "text/plain",
@@ -79,6 +82,13 @@ class LaharController(JobController):
                 f"Lahar '{rec.id}' was saved by an incompatible version of titan3d. "
                 "Its files are kept until you delete it."
             ) from exc
+
+    def stored_request(self, rec: JobRecord) -> dict[str, Any] | None:
+        """The same with today's fields: an older version may have saved fewer."""
+        try:
+            return self.request_of(rec).model_dump(mode="json")
+        except Unprocessable:
+            return None
 
     @staticmethod
     def _progress(rec: JobRecord) -> LaharProgressOut:

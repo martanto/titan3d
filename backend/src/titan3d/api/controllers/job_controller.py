@@ -39,6 +39,10 @@ class JobController:
             raise NotFound(f"{self.noun} '{job_id}' not found.")
         return rec
 
+    def stored_request(self, rec: JobRecord) -> dict[str, Any] | None:
+        """Settings of a job, to compare with those of a new one."""
+        return rec.scenario
+
     def submitted(
         self,
         external_ref: str | None,
@@ -51,7 +55,10 @@ class JobController:
         """
         rec = self.repo.by_external_ref(external_ref) if external_ref else None
         same = (self.kind, request, parent_job_id)
-        if rec and (rec.kind, rec.scenario, rec.parent_job_id) != same:
+        if rec and (
+            rec.kind != self.kind
+            or (rec.kind, self.stored_request(rec), rec.parent_job_id) != same
+        ):
             noun = "lahar" if rec.kind == "lahar" else "simulation"
             raise Conflict(
                 f"external_ref '{external_ref}' already belongs to {noun} "

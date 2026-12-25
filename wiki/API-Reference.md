@@ -95,7 +95,7 @@ The examples are real responses from Titan3D 1.0.0 to 1.2.1, with long parts sho
 | Topic | Sections |
 |---|---|
 | [Scenario fields](#scenario-fields) | [scenario](#scenario), [piles](#piles), [flux_sources](#flux_sources), [domain](#domain), [material](#material), [measurements](#measurements), [numerics](#numerics), [request examples](#request-examples) |
-| [Lahar fields](#lahar-fields) | [lahar](#lahar), [energy_cone](#energy_cone), [source](#source) |
+| [Lahar fields](#lahar-fields) | [lahar](#lahar), [energy_cone](#energy_cone), [source](#source), [uncertainty](#uncertainty) |
 | [Response objects](#response-objects) | [DEM](#dem-object), [simulation](#simulation-object), [lahar](#lahar-object), [progress](#progress), [grid](#grid), [decode grids](#decode-grids) |
 
 ## Connect
@@ -1945,7 +1945,9 @@ curl -H "Authorization: Bearer $TOKEN" --compressed -o zones.json "http://127.0.
 | `meta` | All of `summary.json`, and the size of the display grids |
 | `meta.flows[]` | One entry for each point and volume. With a [source](#source), `fraction` is the share of the deposit |
 | `meta.volumes[]` | Area that all lahars of one volume cover together. With a source, there is one entry for each `fraction`, and `volume_m3` is the sum of its lahars |
+| `meta.uncertainty` | With [uncertainty](#uncertainty): the samples, the factors of error, the area of each volume with a chance of at least 5, 50 and 95%, and for each entry of `meta.flows` the share of its samples that the edge of the terrain cut off. Else null |
 | `flows[]` | The cells of each entry of `meta.flows`, in the same order: 32-bit whole numbers, compressed as in [Decode grids](#decode-grids). Cell `k` is in row `k // nx`, from the south, and column `k % nx` |
+| `chance[]` | With uncertainty: one 8-bit grid for each entry of `meta.volumes`, with the largest chance in each display cell in whole percent, rounded down. Else null |
 
 **Errors**
 
@@ -1981,6 +1983,8 @@ curl -H "Authorization: Bearer $TOKEN" -o zones.tif http://127.0.0.1:8000/api/v1
 | `points.geojson` | Starting points with elevation and upstream area |
 | `proximal_zone.geojson` | Zone inside the energy cone. Only when the lahar has a cone |
 | `streams.tif` | 1 on a stream |
+| `probability.tif` | Chance that a lahar covers the cell [%], one band per volume. Only with [uncertainty](#uncertainty) |
+| `probability.geojson` | Outlines of a chance of at least 5, 50 and 95% for each volume. Only with uncertainty |
 | `summary.json` | Settings, areas, one entry for each lahar, and warnings |
 | `lahar.yaml` | The settings, for [`titan3d lahar run`](CLI-Reference.md#titan3d-lahar-run) |
 | `run.log` | Log, also for failed runs |
@@ -2660,6 +2664,7 @@ The body of [Submit a lahar](#submit-a-lahar), and `request` in responses. Set `
 | `stream_threshold` | integer | `1000` | ≥ 1, ≤ 10000000 | A stream has more cells than this upstream. The same number is a smaller area when the cells are smaller |
 | `sea_level_m` | number | `0.0` | ≥ -500, ≤ 9000 | Ground at or below this height is sea, where lahars stop [m] |
 | `level_step_m` | number | `1.0` | ≥ 0.01, ≤ 100 | Step in which the level rises while a cross-section fills [m] |
+| `uncertainty` | object or null | `null` | — | Also map the [chance](#uncertainty) that a lahar of each volume covers a place. A preview ignores it |
 
 A lahar can have at most 500 starting points.
 
@@ -2696,6 +2701,20 @@ The deposit of a completed simulation. Lahars start where streams leave the area
   "source": {"simulation_id": "7f5416a51f5b", "fractions": [0.1, 0.5], "bulking_factor": 1.5}
 }
 ```
+
+### uncertainty
+
+The chance that a lahar of each volume covers a place, **if** one starts at the point. Observed flows of one volume differ in cross-section and in covered area; the server runs each lahar many times with that scatter and counts how often it covers each cell. With several points, the map shows the largest chance of any one point.
+
+The chance covers the scatter of the two LaharZ equations only: not the volume, the terrain or how likely a lahar is. It assumes that cross-section and covered area scatter independently.
+
+| Field | Type | Default | Limits | Description |
+|---|---|---|---|---|
+| `samples` | integer | `200` | ≥ 50, ≤ 1000 | Lahars that run for each point and volume. More give a smoother map and take longer |
+| `section_factor` | number or null | `null` | ≥ 1, ≤ 10 | Factor of error of the cross-section, for one standard deviation. Null: the published one, 2.2 for `lahar` and 2.8 for `debris` |
+| `area_factor` | number or null | `null` | ≥ 1, ≤ 10 | Factor of error of the covered area, for one standard deviation. Null: the published one, 1.9 for `lahar` and 2.1 for `debris` |
+
+Set both factors or neither. No scatter is published for `pyroclastic`, so it needs both, and so does `custom`. The published factors come from Griswold and Iverson (2008).
 
 ## Response objects
 

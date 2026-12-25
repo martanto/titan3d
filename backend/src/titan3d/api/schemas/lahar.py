@@ -10,6 +10,7 @@ from pydantic import Field, BaseModel, model_validator
 
 from titan3d.laharz.zones import COEFFICIENTS, Diagonal, FlowType
 from titan3d.laharz.hydrology import FlowDirections
+from titan3d.laharz.uncertainty import SCATTER
 from titan3d.api.schemas.scenario import Lat, Lon, PointIn, DomainIn, _Model
 from titan3d.api.schemas.simulation import GridOut, JobStatus
 
@@ -78,6 +79,45 @@ class DepositIn(_Model):
         False,
         description="Lay the deposit on the DEM before the search for streams, which it can then block or turn",
     )
+
+
+Factor = Annotated[float, Field(ge=1, le=10)]
+
+
+class UncertaintyIn(_Model):
+    """Chance that a lahar covers a place, from the scatter of observed flows.
+
+    It covers the scatter of the two LaharZ equations only: not the volume, the terrain
+    or how likely a lahar is.
+    """
+
+    samples: int = Field(
+        200,
+        ge=50,
+        le=1000,
+        description="Lahars that run for each point and volume; more give a smoother map",
+    )
+    section_factor: Factor | None = Field(
+        None,
+        description="Factor of error of the cross-section, for one standard deviation; null: the published one of flow_type lahar (2.2) or debris (2.8)",
+    )
+    area_factor: Factor | None = Field(
+        None,
+        description="Factor of error of the covered area, for one standard deviation; null: the published one of flow_type lahar (1.9) or debris (2.1)",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.section_factor is None) != (self.area_factor is None):
+            raise ValueError("Set both section_factor and area_factor, or neither")
+        return self
+
+    @property
+    def factors(self) -> tuple[float, float] | None:
+        """The user's factors of error of c1 and c2."""
+        if self.section_factor is None or self.area_factor is None:
+            return None
+        return self.section_factor, self.area_factor
 
 
 class LaharPreviewRequest(_Model):
@@ -159,6 +199,10 @@ class LaharPreviewRequest(_Model):
         le=100,
         description="Step in which the level rises while a cross-section fills [m]",
     )
+    uncertainty: UncertaintyIn | None = Field(
+        None,
+        description="Also map the chance that a lahar of each volume covers a place; a preview ignores it",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -188,6 +232,12 @@ class LaharPreviewRequest(_Model):
         custom = self.flow_type == "custom"
         if (self.c1 is not None, self.c2 is not None) != (custom, custom):
             raise ValueError("Set both c1 and c2 with flow_type custom, and only then")
+        u = self.uncertainty
+        if u is not None and u.factors is None and self.flow_type not in SCATTER:
+            raise ValueError(
+                f"No scatter is published for flow_type {self.flow_type}: set "
+                "section_factor and area_factor in uncertainty, or leave it out"
+            )
         d = self.domain
         if (d.center_lon is None) != (d.center_lat is None):
             raise ValueError(
