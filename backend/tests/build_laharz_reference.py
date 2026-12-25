@@ -28,6 +28,7 @@ from rasterio.merge import merge
 from laharz_reference_cases import (
     DATA,
     CASES,
+    CHAIN,
     LOCAL,
     TILES,
     NODATA,
@@ -259,6 +260,21 @@ def lowest_neighbour(filled: np.ndarray) -> np.ndarray:
     return flow
 
 
+def save_richdem() -> None:
+    """Keep LaharZ's own directions and streams, to test ``titan3d.laharz`` with."""
+    for terrain, name in CHAIN.items():
+        with np.load(LOCAL / "chain" / f"{name}.npz") as z:
+            flow = z["flow"].copy()
+            # On the border LaharZ writes direction 5 where RichDEM gives none.
+            flow[[0, -1], :] = 0
+            flow[:, [0, -1]] = 0
+            np.savez_compressed(
+                folder(terrain) / f"{terrain}-richdem.npz",
+                flow=flow,
+                streams=z["streams"],
+            )
+
+
 def report_chain(names: list[str]) -> None:
     """Compare LaharZ's own streams and directions with standard D8."""
     for name in names:
@@ -286,9 +302,9 @@ def main() -> None:
     parser.add_argument("--chain", action="store_true")
     args = parser.parse_args()
     if args.chain:
-        names = ["colima-lahar", "semeru-lahar", "demnas-flanks"]
-        run_original(names, chain=True)
-        report_chain(names)
+        run_original(list(CHAIN.values()), chain=True)
+        save_richdem()
+        report_chain(list(CHAIN.values()))
         return
     if args.demnas:
         warp_tiles()

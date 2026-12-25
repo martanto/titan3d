@@ -10,6 +10,7 @@ https://github.com/Keith1815/laharz, commit `d98533e64f12e36d0d2c9871f371c7fb243
 | File | Content |
 |---|---|
 | `<terrain>-drainage.npz` | Input: filled cells and their heights, flow directions (1 NE, then anticlockwise to 8 E; 0 none) and streams (more than 1,000 upstream cells) |
+| `<terrain>-richdem.npz` | The directions and streams that LaharZ makes itself, with RichDEM |
 | `<case>.npz` | LaharZ's results: proximal zone, cone edge, starting points (row, column), and the cells of each flow by point and volume. Masks are packed bits |
 
 The terrain is `colima.tif` and `semeru.tif` in `tests/titan2d_reference`. Rows run from
@@ -23,5 +24,5 @@ To rebuild the files, from `backend/`:
 - `--demnas` runs the same comparison on five DEMNAS tiles of Semeru, with complete
   lahars. Its files stay in `tests/out_laharz_reference`, which Git ignores.
 - `--chain` lets LaharZ make its own streams with RichDEM, in Docker, and reports how they
-  differ. RichDEM sends water to the lowest neighbour; standard D8, used for the files
-  here, takes the steepest slope.
+  differ. RichDEM sends water to the lowest neighbour; standard D8, used for the
+  `-drainage` files, takes the steepest slope.

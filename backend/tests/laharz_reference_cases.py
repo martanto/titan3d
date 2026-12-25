@@ -56,6 +56,12 @@ CASES: dict[str, dict[str, Any]] = {
     "colima-nodata": {"terrain": "colima-nodata", "points": 4},
     "semeru-lahar": {"terrain": "semeru", "hl": 0.5, "points": 1},
 }
+# Cases for which LaharZ also made its own streams, by terrain.
+CHAIN = {
+    "colima": "colima-lahar",
+    "semeru": "semeru-lahar",
+    "demnas": "demnas-flanks",
+}
 LOCAL_CASES: dict[str, dict[str, Any]] = {
     "demnas-hl02": {"terrain": "demnas", "hl": 0.2, "volumes": (1e5,), "points": 1},
     "demnas-hl03": {"terrain": "demnas", "hl": 0.3, "volumes": (1e5,), "points": 1},
@@ -116,6 +122,12 @@ def load_terrain(terrain: str) -> Terrain:
         return Terrain(
             dem, filled, z["flow"], unpack(z["streams"], dem.shape), transform.a
         )
+
+
+def richdem(name: str) -> tuple[np.ndarray, np.ndarray]:
+    """Flow directions and streams that LaharZ made itself, with RichDEM."""
+    with np.load(folder(name) / f"{name}-richdem.npz") as z:
+        return z["flow"], unpack(z["streams"], z["flow"].shape)
 
 
 def pack(mask: np.ndarray) -> np.ndarray:
