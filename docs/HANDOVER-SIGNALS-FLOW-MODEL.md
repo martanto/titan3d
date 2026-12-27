@@ -514,7 +514,7 @@ Ticked: the pages had it as a mockup, before they were connected.
 
 Ticked: the code has it, and automated tests cover it, against a fake Titan3D.
 
-- [x] The Signals backend checks who owns a run, and the browser never receives the token or the address of Titan3D.
+- [x] The Signals backend checks who owns a run, and the browser never receives the token. Only administrators see the address of Titan3D.
 - [x] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
 - [x] The grid limits come from the server's `/capabilities`, and a larger grid shows a message before submitting.
 - [x] A `422` from submitting shows in the form, and the draft stays.
