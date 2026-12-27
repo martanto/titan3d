@@ -1,7 +1,6 @@
 # Handover: Titan3D flow models and lahars in Signals
 
-For whoever builds the Titan3D pages (`/dashboard/titan3d`) and their backend in Signals (worktree `D:/Projects/signals/.worktrees/design-mockups`,
-branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 2026 for Titan3D 1.3.0.
+For whoever builds lahars in Signals, or changes its Titan3D pages and backend. Written 23 December 2026, updated 27 December 2026 for Titan3D 1.3.0.
 
 **Install [Titan3D 1.3.0](https://github.com/martanto/titan3d/releases/tag/v1.3.0)** (`uv tool install --python 3.14 titan3d`), and read `version` in `GET /api/v1/health` to check what runs:
 
@@ -13,22 +12,29 @@ branch `ft/titan3d-redesign`). Written 23 December 2026, updated 25 December 202
 
 Do not run a version before 1.2.0: a crafted DEM upload can read other raster files on the server.
 
-**Where Signals stands**
+**Where Signals stands** (`main` at `59e82689`, 27 December 2026)
 
-| Part | State at `b755cac4` |
+| Part | State |
 |---|---|
-| Setup, Runs, Results and Guide for simulations | Built as a mockup with recorded data, for Titan3D 1.1.0. Its scenarios also pass against 1.3.0; see [The mockup](#3-the-mockup) |
-| Signals backend: connection, token, storage, permissions | Not started. See [Connecting to Titan3D](#6-connecting-to-titan3d) |
-| Lahars, including everything new in 1.3.0 | Not started, no design yet. See [Lahars](#8-lahars) |
+| Simulations: pages and backend | Working. Signals requires Titan3D 1.2.0 for them. Its [Titan3D page](https://github.com/martanto/signals/blob/main/docs/Titan3D.md) describes the life of a run, permissions, the token and failures |
+| Lahars: settings, preview, progress, zones, files and the list | Mockup with recorded answers of 1.3.0, on a page of its own (`/dashboard/lahars`). It is not in the production build |
+| Lahars from a simulation, the combined map, chance maps, cross-sections, points from a file, YAML | Planned: first as a mockup, then in the backend |
+| Lahars: backend | Not started |
+
+**Decided for lahars**
+
+- They get their own page beside the Titan3D page, with all features of 1.3.0. Signals will require Titan3D 1.3.0 for new lahars.
+- A user starts a lahar from a simulation by hand. Signals does not run both in one go.
+- A lahar stays in Titan3D until it is deleted in Signals, because cross-sections and combined maps are read from there.
 
 **Changed in this update**
 
-- Section 3 now describes the mockup. The list of changes to the old prototype is gone, because they are made.
-- [New in 1.3.0](#new-in-130) says how to offer, show and store each new lahar feature.
-- [Done when](#10-done-when) separates the finished pages from the backend and lahars.
+- Simulations are connected, so section 3 describes the pages as they are, and the list of work on them is gone.
+- [Done when](#10-done-when) ticks what the code and tests of Signals cover.
+- The questions about lahars are answered, above.
 
 This document covers the pages, the connection to Titan3D, and lahars. For the requests the Signals backend sends, with every field, default and
-response, use the **[API Reference](../wiki/API-Reference.md)**. In Signals, `assets/titan3d-mockups/live/API-INTEGRATION.md` maps each page to a request; it covers 1.1.0, so it has no lahars.
+response, use the **[API Reference](../wiki/API-Reference.md)**.
 
 ## 1. The decision
 
@@ -44,7 +50,7 @@ the default single-phase engine.
 
 ## 2. Interface
 
-Two sets of radio cards ask two questions: what flows, and what calculates it. The mockup has them.
+Two sets of radio cards ask two questions: what flows, and what calculates it.
 
 ```
 Flow model
@@ -100,27 +106,20 @@ Two-phase flow always uses Coulomb friction.
 - **Second order with vents** can crash the original Titan2D. The API accepts it, so show a warning. Titan3D does not have this problem.
 - **Rules the friction law fixes itself** are sent as `stopping: none`. Pouliquen–Forterre rejects any other value.
 
-## 3. The mockup
+## 3. The pages in Signals
 
-The mockup (`frontend/src/features/titan3d/`) follows the rules in sections 2, 4 and 5. It replays recorded runs and never calls a solver.
+The simulation pages (`frontend/src/features/titan3d/`) follow the rules in sections 2, 4 and 5. They talk to the Signals backend, never to Titan3D.
 
 | File | Holds |
 |---|---|
-| `scenario.ts` | Rules by flow model, friction law and engine; limits; volumes; the local estimate; `restoreDraft`, which converts old drafts |
+| `scenario.ts` | Rules by flow model, friction law and engine; limits; volumes; the local estimate |
 | `config.ts` | Reads and writes Titan3D's YAML, and refuses fields it does not know |
-| `capabilities.ts` | Engines, CPUs and limits of the server. **It has no `max_lahar_cells` yet** |
-| `services.ts` | `TitanServices`, the only way the pages get data. A real adapter replaces the demo here |
-| `solver-format.ts` | Decodes `/result`, `/frames/{k}/map` and `/preview` of simulations. Lahars use the same compression |
-| `contract.test.ts` | Compares the rules with a running Titan3D |
+| `capabilities.ts` | Engines, CPUs and limits of the server |
+| `api.ts`, `hooks.ts` | Requests to the Signals backend, and what a refusal shows |
+| `solver-format.ts` | Decodes `/result` and `/frames/{k}/map` |
 
-**Checked on 25 December 2026 against Titan3D 1.3.0:** the contract test passes, so both accept the same scenarios and agree on volume, cells and memory. The other tests of the feature pass too.
-No page needs a change for 1.3.0, because the scenario format and the answers of `/simulations` are the same as in 1.1.0.
-
-Still to do on these pages:
-
-- Connect `TitanServices` to the Signals backend, and remove the demo runs and the **Prototype** menu.
-- Add a state for a token that Titan3D refuses (`401`).
-- Use `POST /api/v1/scenarios/estimate?preflight=true` before submitting. The local `estimate()` does not check the terrain.
+The lahar mockup is in `frontend/src/features/lahars/`; its recorded answers are in `frontend/src/mocks/fixtures/`.
+The scenario format and the answers of `/simulations` are the same in 1.1.0 and 1.3.0.
 
 ### Scenario format
 
@@ -338,8 +337,8 @@ Delete a run in Titan3D only after copying it, and only when Signals has checked
 Signals depends on this API, so test it automatically:
 
 - Generate the types from [`backend/openapi.json`](../backend/openapi.json) of the version you run, and fail the build when they no longer fit.
-- Run `contract.test.ts` with `TITAN3D_URL` set to the API of the version you use, such as `http://127.0.0.1:8020/api/v1`. Without that variable it is skipped. It sends scenarios to `POST /api/v1/scenarios/import`: each friction law in both engines, and two-phase.
-- Do the same for lahars, with `POST /api/v1/lahars/import` (from 1.3.0).
+- Run `backend/tests/integration/test_titan3d_live.py` in Signals with `TEST_TITAN3D_URL` set to a Titan3D without other runs, such as `http://127.0.0.1:8099`. Without that variable it is skipped, so start it by hand for each new version of Titan3D.
+- Extend it for lahars.
 - Test the answers in the table above, and a renewal whose answer is lost.
 
 ## 7. Edge cases
@@ -367,7 +366,7 @@ Signals depends on this API, so test it automatically:
 
 ## 8. Lahars
 
-New in **Titan3D 1.2.0**; optional for Signals. Titan3D maps the ground that lahars of given volumes can cover, after LaharZ. Read [Lahar zones](../wiki/Laharz.md)
+New in **Titan3D 1.2.0**. Titan3D maps the ground that lahars of given volumes can cover, after LaharZ. Read [Lahar zones](../wiki/Laharz.md)
 for the method and its limits, and [Lahars](../wiki/API-Reference.md#lahars) for every request, field and answer. Everything in [Connecting to Titan3D](#6-connecting-to-titan3d) applies, except where this section says otherwise.
 
 **Say on every map, table and file view:** the zones are areas, without depth, speed or arrival time; they are not an official hazard map; and they have not been compared with a real lahar.
@@ -375,7 +374,7 @@ Show all `warnings` of a preview and a result next to the map.
 
 ### Separate, or one after the other
 
-Titan3D and Laharz are **independent**: each runs without the other, with its own settings, status and results. Signals must offer all three ways:
+Titan3D and Laharz are **independent**: each runs without the other, with its own settings, status and results. Signals offers the first now, and will offer all three:
 
 | Way | What runs | How |
 |---|---|---|
@@ -384,12 +383,12 @@ Titan3D and Laharz are **independent**: each runs without the other, with its ow
 | **Titan3D, then Laharz** | A simulation, then lahars from its deposit | Submit the simulation, wait until it is `completed`, then submit a lahar with its `id` in `source.simulation_id` |
 
 - **The order is fixed:** the deposit of Titan3D feeds Laharz, never the reverse.
-- **They are always two jobs.** Titan3D does not start the lahar by itself. Offer **Start a lahar from this run** on a completed simulation. To run both in one go, let the Signals backend submit the lahar when the simulation is completed; before that, the API answers `409`.
+- **They are always two jobs.** Titan3D does not start the lahar by itself. Offer **Start a lahar from this run** on a completed simulation. Before the simulation is completed, the API answers `409`.
 - **A failed or cancelled simulation has no deposit to use,** so do not submit its lahar. A failed lahar does not affect the simulation.
 - **Check the preview between the two.** It warns when the flow had not stopped, because its last state is then not yet a deposit.
 - **Results made separately can still share a map:** the combined map takes any completed pair whose areas meet.
 
-To run both in one go, the Signals backend does this:
+Signals does not run both in one go. If that changes, its backend must do this:
 
 1. Save **two IDs** before sending anything: one for the simulation, one for the lahar.
 2. `POST /api/v1/simulations?external_ref=<simulation ID>`, and follow it until it ends.
@@ -487,7 +486,7 @@ A cross-section shows the valley at one place on a lahar's channel, with the lev
 
 ## 9. Also in the API
 
-- **Material map**: bed friction per surface class, Coulomb only. The mockup has it. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
+- **Material map**: bed friction per surface class, Coulomb only. Signals has it. One GeoTIFF per DEM, uploaded to `/api/v1/dems/{dem_id}/material`; scenario field `material.bed_classes`. See the [Material Map](../wiki/Material-Map.md) page.
 - **Estimate**: `/api/v1/scenarios/estimate` returns grid, memory, volume, frames and a rough run time. With `preflight=true` it also checks the terrain, the engine and the CPUs. Lahars have no estimate; their [preview](#requests) shows what will run.
 - **Defaults**: `/api/v1/scenarios/default`. The API default is Coulomb 24°/34°.
 
@@ -495,7 +494,7 @@ A cross-section shows the valley at one place on a lahar's channel, with the lev
 
 ### Pages for simulations
 
-Ticked: the mockup has it, with recorded data.
+Ticked: the pages had it as a mockup, before they were connected.
 
 - [x] Flow model shows two cards. Engine shows two cards, or only Titan3D when the original is not available. Titan2D-compatible is gone.
 - [x] Two-phase forces the original engine, asks first, and is named on the page.
@@ -513,26 +512,30 @@ Ticked: the mockup has it, with recorded data.
 
 ### Connection
 
-- [ ] The Signals backend checks who owns a run, and the browser never receives the token or the address of Titan3D.
-- [ ] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
-- [ ] The grid limits come from the server's `/capabilities`, and a larger grid shows a message before submitting.
-- [ ] A `422` from submitting shows in the form, and the draft stays.
-- [ ] Without a token, Signals works with a local Titan3D and shows no token warning.
-- [ ] The token renews itself, also after a lost answer, and an administrator is warned 14 days before it ends.
-- [ ] While Titan3D is stopped, runs keep their last status and are not shown as failed. They continue to update when it is back.
-- [ ] Results of a completed run still open in Signals after the run is deleted in Titan3D.
-- [ ] The contract test runs automatically.
+Ticked: the code has it, and automated tests cover it, against a fake Titan3D.
+
+- [x] The Signals backend checks who owns a run, and the browser never receives the token. Only administrators see the address of Titan3D.
+- [x] A submission whose answer is lost is sent again with the same `external_ref` and starts one run.
+- [x] The grid limits come from the server's `/capabilities`, and a larger grid shows a message before submitting.
+- [x] A `422` from submitting shows in the form, and the draft stays.
+- [x] Without a token, Signals works with a local Titan3D and shows no token warning.
+- [x] The token renews itself, also after a lost answer, and an administrator is warned 14 days before it ends.
+- [x] While Titan3D is stopped, runs keep their last status and are not shown as failed. They continue to update when it is back.
+- [x] Results of a completed run still open in Signals after the run is deleted in Titan3D.
+- [ ] The contract test runs automatically. Today `test_titan3d_live.py` is started by hand.
 
 ### Lahars
 
+Open until the backend is connected and checked with a real Titan3D.
+
 - [ ] Every lahar view says: areas only, not an official hazard map, not compared with a real lahar.
 - [ ] A simulation runs without a lahar, a lahar without a simulation, and a lahar after a simulation, from its deposit.
-- [ ] When both run in one go, the lahar is submitted only after the simulation is completed, and not at all if it fails.
+- [ ] **Start a lahar from this run** appears only on a completed simulation.
 - [ ] A lahar whose answer is lost is sent again with the same `external_ref` and starts one lahar.
 - [ ] A user cannot use or combine a simulation that they may not see.
 - [ ] Warnings, `meta.problem` and lahars cut off at the edge are visible.
 
-If Signals offers the features of 1.3.0:
+Features of 1.3.0:
 
 - [ ] They are hidden or disabled, with the reason, when the server runs an older version.
 - [ ] A chance map says "if a lahar starts", and pyroclastic and custom flows ask for both factors.
@@ -541,7 +544,4 @@ If Signals offers the features of 1.3.0:
 
 ## 11. Still open
 
-1. Whether Titan3D's own two-phase solver ever appears on this page. For now it does not.
-2. Where lahars go in Signals: a page of their own, or part of the Titan3D pages.
-3. Which features of 1.3.0 Signals offers first.
-4. How long lahars stay in Titan3D, because cross-sections and later combined maps need them there.
+Whether Titan3D's own two-phase solver ever appears on the simulation pages. For now it does not.
